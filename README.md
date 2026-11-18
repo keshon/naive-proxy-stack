@@ -1,0 +1,43 @@
+# NaïveProxy stack
+
+Deploy NaïveProxy with Docker Compose, Caddy and Traefik. Traefik passes TLS
+through to Caddy, which serves a public website and an authenticated forward
+proxy on the same hostname. The stack uses HTTP/2 over TCP, with automatic
+Let's Encrypt certificates and private client configuration files.
+
+## Quick start
+
+On a Linux VPS with Docker Engine and the Compose v2 plugin installed, point a
+domain or subdomain directly at the VPS and allow inbound TCP 80 and 443.
+Upload or clone this project, enter its directory, then run:
+
+```sh
+sh stack.sh
+```
+
+Enter the hostname and certificate contact email when prompted. The script
+generates credentials, builds Caddy with the NaïveProxy plugin, validates the
+configuration and starts the bundled Traefik and Caddy services. Repeat runs
+keep the existing credentials and certificates.
+
+```sh
+sh stack.sh check
+sh stack.sh status
+```
+
+Client files are saved under `clients/`; their contents are not printed by the
+helper. Replace the starter page under `site/` with your own public content.
+Successful container health checks do not establish that a tunnel works from
+your ISP. No transport here guarantees passage through censorship or allowlists.
+
+## Guides
+
+- [Running and recovery](docs/running.md): prerequisites, settings, existing
+  Traefik, commands, certificates, updates and backups.
+- [Clients](docs/clients.md): desktop and Android setup and tunnel verification.
+- [Architecture](docs/architecture.md): routing, certificate ownership and state.
+- [Development](docs/conventions.md): checks, pinned dependencies and CI.
+
+Traefik conventions are adapted from `traefik-compose-generator`. This is a
+self-contained project; the reference checkout is not required at deployment.
+See [NOTICE](NOTICE) for provenance and [LICENSE](LICENSE) for the license.

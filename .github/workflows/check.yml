@@ -1,0 +1,26 @@
+name: Check stack
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shell checks
+        run: |
+          sh -n stack.sh tests/run.sh
+          sh tests/run.sh
+      - name: Generate test configuration
+        run: NAIVE_DOMAIN=notes.example.com ACME_EMAIL=test@example.com sh stack.sh generate
+      - name: Render both Compose modes
+        run: |
+          docker compose --profile bundled config --quiet
+          docker compose config --quiet
+      - name: Build and validate Caddy
+        run: sh stack.sh validate

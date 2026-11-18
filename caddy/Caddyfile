@@ -1,0 +1,40 @@
+{
+	admin off
+	email {$ACME_EMAIL}
+	order forward_proxy before file_server
+	servers {
+		protocols h1 h2
+	}
+	log {
+		exclude http.log.error
+	}
+}
+
+:443, {$NAIVE_DOMAIN} {
+	tls {
+		issuer acme {
+			disable_tlsalpn_challenge
+		}
+	}
+	forward_proxy {
+		import /run/secrets/auth.caddy
+		hide_ip
+		hide_via
+		probe_resistance
+		acl {
+			deny 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8
+			deny 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16
+			deny 224.0.0.0/4 240.0.0.0/4 ::/128 ::1/128
+			deny fc00::/7 fe80::/10 ff00::/8
+			allow all
+		}
+	}
+	root * /srv
+	encode gzip
+	file_server
+}
+
+# Container-local liveness only; neither this port nor Caddy's admin API is public.
+http://127.0.0.1:8080 {
+	respond /healthz "ok" 200
+}

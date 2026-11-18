@@ -1,0 +1,83 @@
+name: naive-proxy-stack
+
+services:
+  traefik:
+    profiles: [bundled]
+    image: ${TRAEFIK_IMAGE:-traefik:v3.7.17}
+    restart: unless-stopped
+    networks: [proxy]
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+    environment:
+      TZ: ${TZ:-UTC}
+      TRAEFIK_PROVIDERS_DOCKER_ENDPOINT: unix:///var/run/docker.sock
+      TRAEFIK_PROVIDERS_DOCKER_NETWORK: ${PROXY_NETWORK:-proxy}
+      TRAEFIK_PROVIDERS_DOCKER_EXPOSEDBYDEFAULT: "false"
+      TRAEFIK_PROVIDERS_FILE_DIRECTORY: /dynamic
+      TRAEFIK_PROVIDERS_FILE_WATCH: "true"
+      TRAEFIK_ENTRYPOINTS_HTTP_ADDRESS: ":80"
+      TRAEFIK_ENTRYPOINTS_HTTPS_ADDRESS: ":443"
+      TRAEFIK_PING: "true"
+      TRAEFIK_LOG_LEVEL: WARN
+      TRAEFIK_LOG_FORMAT: json
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./traefik/dynamic:/dynamic:ro
+    healthcheck:
+      test: [CMD, traefik, healthcheck, --ping]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+  naive:
+    image: naive-proxy-caddy:local
+    build:
+      context: .
+    restart: unless-stopped
+    networks: [proxy]
+    environment:
+      NAIVE_DOMAIN: ${NAIVE_DOMAIN:?Run sh stack.sh setup}
+      ACME_EMAIL: ${ACME_EMAIL:?Run sh stack.sh setup}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./.state/auth.caddy:/run/secrets/auth.caddy:ro
+      - ./site:/srv:ro
+      - ./data/caddy:/data
+      - ./data/config:/config
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${PROXY_NETWORK:-proxy}
+      traefik.tcp.routers.naive-tls.entrypoints: ${HTTPS_ENTRYPOINT:-https}
+      traefik.tcp.routers.naive-tls.rule: HostSNI(`${NAIVE_DOMAIN}`)
+      traefik.tcp.routers.naive-tls.tls.passthrough: "true"
+      traefik.tcp.routers.naive-tls.service: naive-tls
+      traefik.tcp.services.naive-tls.loadbalancer.server.port: "443"
+      traefik.http.routers.naive-http.entrypoints: ${HTTP_ENTRYPOINT:-http}
+      traefik.http.routers.naive-http.rule: Host(`${NAIVE_DOMAIN}`)
+      traefik.http.routers.naive-http.service: naive-http
+      traefik.http.services.naive-http.loadbalancer.server.port: "80"
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 15s
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    logging: *logging
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:-proxy}

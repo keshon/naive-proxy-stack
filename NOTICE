@@ -1,0 +1,7 @@
+Traefik service conventions and the shell-wrapper approach were adapted from
+Keshon's traefik-compose-generator, reference commit:
+b54c3786b438e1e0a254b1b100c3314b54923314
+Copyright (c) 2025 Innokentiy Sokolov; MIT License.
+
+Caddy, Traefik and klzgrad/forwardproxy are downloaded or built separately.
+Their respective licenses apply to those components.

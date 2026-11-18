@@ -1,0 +1,9 @@
+ARG CADDY_VERSION=2.11.9
+FROM caddy:${CADDY_VERSION}-builder-alpine AS builder
+ARG CADDY_VERSION
+ARG FORWARDPROXY_REF=e747854e78743dba85c039b38ed185fb11d93667
+RUN xcaddy build v${CADDY_VERSION} \
+    --with github.com/caddyserver/forwardproxy=github.com/klzgrad/forwardproxy@${FORWARDPROXY_REF}
+
+FROM caddy:${CADDY_VERSION}-alpine
+COPY --from=builder /usr/bin/caddy /usr/bin/caddy

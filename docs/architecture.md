@@ -1,0 +1,50 @@
+# Architecture
+
+```text
+Client -- TCP 443 / TLS --> Traefik -- encrypted TCP --> Caddy + forwardproxy
+                                                         |-- public site
+                                                         `-- authenticated tunnel --> Internet
+ACME   -- TCP 80 / HTTP --> Traefik -- HTTP -----------> Caddy HTTP-01 handler
+```
+
+Traefik uses a TCP HostSNI router for the configured hostname. It never terminates
+that TLS connection. Caddy terminates TLS and provides the NaïveProxy padding
+protocol through klzgrad's forwardproxy fork. An unauthenticated browser receives
+the public site. `probe_resistance` conceals the usual proxy authentication
+challenge; it does not establish invisibility to traffic analysis.
+
+Bundled Traefik follows the reference project's Docker discovery, `proxy` network,
+`http`/`https` entrypoint names, optional file routes and bounded Docker logs.
+It has no dashboard or certificate resolver because this stack delegates its
+certificate to Caddy. External mode uses another Traefik with the same discovery
+contract. Neither mode supports QUIC/HTTP3 in this recipe.
+
+## State ownership
+
+| Path | Owner and lifetime |
+| --- | --- |
+| `.env` | Operator settings; created once, then edited by the operator |
+| `.state/credentials` | Generated username/password, preserved across runs |
+| `.state/auth.caddy` | Derived Caddy authentication snippet |
+| `.state/deployed-mode` | Last successfully started mode; removed by `down` |
+| `clients/` | Derived private client configuration and share link |
+| `data/caddy/` | Caddy certificate keys, ACME account and renewal state |
+| `data/config/` | Caddy runtime configuration storage |
+| `site/` | Operator-owned public files |
+| `traefik/dynamic/` | Optional operator-owned Traefik file-provider routes |
+
+Private files use restrictive POSIX permissions when generated on Linux. Docker
+containers run with dropped capabilities except binding low ports. Only Traefik
+publishes host ports; the Caddy admin endpoint is disabled and its liveness
+endpoint listens on container loopback. Website access logging is not enabled;
+Caddy HTTP error logs are excluded following upstream's example. Operational
+logs and public certificate records can still reveal deployment information.
+
+The forward proxy requires authentication and denies local/private destination
+ranges in its ACL, including cloud link-local metadata addresses. This is not an
+egress firewall or tenant isolation boundary. Only give credentials to trusted
+users. Keep private files outside `site/`.
+
+An IP block affects every protocol sharing that IP. Traefik does not change this
+failure domain. This deployment provides one endpoint and no automatic failover,
+multi-hop chain, censorship measurement or anonymity guarantee.
