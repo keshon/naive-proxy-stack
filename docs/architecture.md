@@ -24,10 +24,10 @@ contract. Neither mode supports QUIC/HTTP3 in this recipe.
 | Path | Owner and lifetime |
 | --- | --- |
 | `.env` | Operator settings; created once, then edited by the operator |
-| `.state/credentials` | Generated username/password, preserved across runs |
+| `.state/users` | Named users and random logins/passwords, preserved across runs |
 | `.state/auth.caddy` | Derived Caddy authentication snippet |
 | `.state/deployed-mode` | Last successfully started mode; removed by `down` |
-| `clients/` | Derived private client configuration and share link |
+| `clients/NAME/` | Derived private client configuration and share link per user |
 | `data/caddy/` | Caddy certificate keys, ACME account and renewal state |
 | `data/config/` | Caddy runtime configuration storage |
 | `site/` | Operator-owned public files |
@@ -47,6 +47,13 @@ The forward proxy requires authentication and denies local/private destination
 ranges in its ACL, including cloud link-local metadata addresses. This is not an
 egress firewall or tenant isolation boundary. Only give credentials to trusted
 users. Keep private files outside `site/`.
+
+`lib/users.sh` owns the registry, migration from the old two-line credential file,
+client exports and user changes. Mutations share the deployment lock, atomically
+replace the registry and authentication snippet, and recreate running Caddy to
+remount the new file and disconnect revoked sessions. Failed validation/startup
+restores the previous registry and regenerates exports. There are no per-user
+quotas, expiry dates or device limits.
 
 An IP block affects every protocol sharing that IP. Traefik does not change this
 failure domain. This deployment provides one endpoint and no automatic failover,

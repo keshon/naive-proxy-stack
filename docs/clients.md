@@ -1,7 +1,8 @@
 # Clients
 
-The helper writes `clients/naive.json` and `clients/share-link.txt`, both containing
-credentials. Transfer them privately. The JSON is the upstream NaïveProxy command-
+The helper writes `clients/NAME/naive.json` and `clients/NAME/share-link.txt`, both
+containing credentials. Run `sh stack.sh user link NAME` to display that person's
+link. Transfer it privately. The JSON is the upstream NaïveProxy command-
 line configuration; the share link uses `naive+https://` for compatible GUI clients.
 Import support can vary by client release; use manual entry when needed.
 
@@ -14,7 +15,7 @@ mechanism, then import `share-link.txt` or add a NaïveProxy profile manually:
 - Server: your `NAIVE_DOMAIN` value.
 - Port: `443`.
 - Transport: HTTPS / HTTP2, with certificate verification enabled.
-- Username and password: saved in `.state/credentials`, one value per line.
+- Username and password: embedded in that person's private client export.
 
 Select the profile and enable the appropriate proxy or TUN mode. System proxy
 mode only covers applications that honor the system proxy. Whole-device and UDP
@@ -25,11 +26,13 @@ Alternatively download the current [upstream NaïveProxy binary](https://github.
 place the JSON alongside it and run:
 
 ```sh
-naive clients/naive.json
+naive clients/default/naive.json
 ```
 
 On Windows the executable is `naive.exe`; use the actual path to the transferred
 JSON. It listens only on `127.0.0.1:1080` as a SOCKS5 proxy.
+Use your own account name in place of `default`. The original top-level exports
+remain available for the default account on existing installations.
 
 ## Android
 

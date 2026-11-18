@@ -55,7 +55,7 @@ or use `down` to stop this project's containers.
 | `TZ` | Container timezone, default `Europe/Moscow` in the helper |
 
 Bundled mode requires the default entrypoint names. Image and plugin build pins
-live in `Dockerfile`. This stack currently supports one hostname and one user.
+live in `Dockerfile`. This stack supports one hostname and multiple named users.
 
 ## Existing Traefik
 
@@ -96,7 +96,11 @@ running deployment's mode without stopping it first. `down` targets only the
 | `sh stack.sh up` | Build, validate and start configured services |
 | `sh stack.sh status` | Show this project's containers |
 | `sh stack.sh logs` | Show the last 100 lines of container logs |
-| `sh stack.sh client` | Regenerate client files using saved credentials |
+| `sh stack.sh client` | Regenerate all users' client files using saved credentials |
+| `sh stack.sh user add NAME` | Create credentials and client files for one user |
+| `sh stack.sh user remove NAME` | Revoke a user and remove their generated client files |
+| `sh stack.sh user link NAME` | Print that user's private connection link |
+| `sh stack.sh user list` / `sh stack.sh users` | List names without passwords |
 | `sh stack.sh check` | Request the public website with normal certificate verification |
 | `sh stack.sh down` | Remove this project's containers; keep external network and persistent files |
 
@@ -105,6 +109,45 @@ print client contents, but the exported files contain the proxy password. Its
 `.state/lock` directory prevents overlapping credential generation and deployment.
 If a process was killed, verify it has stopped before removing that empty lock
 directory with `rmdir .state/lock`.
+
+## Users
+
+Fresh installations create a `default` account. Existing installations migrate
+the old `.state/credentials` file to `.state/users` on the first generation or
+user command, keeping the login and password as `default`. The obsolete file is
+removed after the registry is validated. Existing imported profiles keep working.
+
+```sh
+sh stack.sh user add mom
+sh stack.sh user add dad
+sh stack.sh user list
+# The shorter alias:
+sh stack.sh users
+sh stack.sh user link mom
+sh stack.sh user remove dad
+```
+
+Names are local labels of 1-32 lowercase letters, digits, underscores or hyphens,
+starting with a letter. Each receives an independent random login and password.
+The same person's profile can be used on several devices. Duplicate names,
+unknown users and removal of the last remaining user are rejected.
+
+Exports live at `clients/NAME/naive.json` and `clients/NAME/share-link.txt`.
+The original `clients/naive.json` and `clients/share-link.txt` remain aliases for
+`default` while that account exists. Removing `default` removes those exports.
+Listing users shows names only; `user link NAME` deliberately prints a secret.
+
+For a running deployment, add/remove validates the new Caddy config and recreates
+only Caddy. This briefly interrupts all users' tunnels; clients may reconnect.
+Recreation also disconnects sessions authenticated with revoked credentials.
+Traefik is left running. A validation or startup failure restores the previous
+registry and exports and attempts to restart Caddy with the previous credentials.
+If recovery cannot start Caddy, the command reports that `up` is needed.
+
+Before initial deployment, or while Caddy is stopped, changes are saved for the
+next `up`. User commands do not build images or start a stopped deployment.
+If a deployment is recorded but Docker is unavailable, mutations fail before
+changing users. Listing and exporting links do not need Docker.
 
 ## Certificates and public content
 
@@ -142,7 +185,7 @@ Complete the [authenticated client test](clients.md#verification) separately.
 
 ## Updates, backups and recovery
 
-Back up `.env`, `.state/credentials`, `data/caddy/`, `site/` and any local config
+Back up `.env`, `.state/users`, `data/caddy/`, `site/` and any local config
 changes to private storage. Stop the stack for a consistent file backup; start
 again with `up`. `clients/` and `.state/auth.caddy` can be regenerated from the
 saved credentials. On another host, restore these files, secure their permissions,
@@ -153,7 +196,6 @@ Review dependency changes, update the image/plugin pins, then run `validate` and
 Dockerfile but does not automatically select newer dependency versions. For a
 rollback, restore the previous source/pins and run `up`; preserve certificate data.
 
-To rotate the single user's credentials: stop the stack, move `.state/credentials`
-and `.state/auth.caddy` together to a private backup outside the project, then
-run `up` and redistribute the newly generated client files. Old credentials stop
-working. Deleting only the client exports does not rotate credentials.
+To replace a person's credentials, remove and re-add that user, then distribute
+their new link. Keep at least one other account while doing this; removal of the
+last account is blocked. Deleting only client exports does not rotate credentials.

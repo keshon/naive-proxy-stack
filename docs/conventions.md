@@ -2,18 +2,20 @@
 
 `compose.yaml` owns service wiring. `Dockerfile` owns the Caddy and forwardproxy
 pins. `caddy/Caddyfile` owns TLS, authentication, destination ACLs and public site
-handling. `stack.sh` owns setup and commands; it parses `.env` as data and never
+handling. `lib/users.sh` owns user storage, migration, exports and mutation
+rollback. `stack.sh` owns setup and commands; it parses `.env` as data and never
 sources it. Keep new settings in its allowlist and document them in `running.md`.
 
 ## Checks
 
 ```sh
-sh -n stack.sh tests/run.sh
+for script in stack.sh lib/users.sh tests/run.sh; do sh -n "$script"; done
 sh tests/run.sh
 ```
 
 The shell tests use isolated temporary directories and a Docker command stub.
-They check credential persistence, client generation, input rejection, command
+They check credential persistence, legacy migration, per-user exports, list/link
+commands, revocation, validation failure rollback, input rejection, command
 selection and mode-switch handling. They do not establish that Docker, ACME,
 Traefik or an authenticated public tunnel works.
 

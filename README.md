@@ -25,8 +25,20 @@ sh stack.sh check
 sh stack.sh status
 ```
 
-Client files are saved under `clients/`; their contents are not printed by the
-helper. Replace the starter page under `site/` with your own public content.
+The first account is named `default`. Add family members and list accounts with:
+
+```sh
+sh stack.sh user add mom
+sh stack.sh user add dad
+sh stack.sh users
+sh stack.sh user link mom
+```
+
+Client files are saved under `clients/NAME/`. Only `user link NAME` explicitly
+prints a connection link, which contains a password. User changes apply
+automatically when Caddy is running and may briefly reconnect other users.
+See [user management](docs/running.md#users) for removal and existing deployments.
+Replace the starter page under `site/` with your own public content.
 Successful container health checks do not establish that a tunnel works from
 your ISP. No transport here guarantees passage through censorship or allowlists.
 

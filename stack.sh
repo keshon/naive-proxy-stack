@@ -5,19 +5,38 @@ ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 cd "$ROOT"
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 usage() {
-    printf '%s\n' 'Usage: sh stack.sh [setup|generate|validate|up|down|status|logs|client|check]' \
+    printf '%s\n' 'Usage: sh stack.sh [setup|generate|validate|up|down|status|logs|client|check|users|user ...]' \
         '  setup     Prompt for initial settings, build and start (default).' \
         '  generate  Prepare private credentials and client files without Docker.' \
         '  validate  Build image, validate Compose and Caddy; do not start services.' \
         '  up        Build, validate and start configured services.' \
         '  down      Stop this project; preserve certificates and credentials.' \
         '  client    Regenerate private client files; print their paths only.' \
-        '  check     Check the public HTTPS site; not an authenticated tunnel test.'
+        '  check     Check the public HTTPS site; not an authenticated tunnel test.' \
+        '  user add NAME     Create a user and private client exports.' \
+        '  user remove NAME  Revoke a user; at least one user must remain.' \
+        '  user link NAME    Print the private connection link.' \
+        '  user list | users List user names without credentials.'
 }
 action=${1:-setup}
-[ "$#" -le 1 ] || die 'Expected one command'
+user_action=
+user_name=
 case "$action" in
-    setup|generate|validate|up|down|status|logs|client|check) ;;
+    user)
+        user_action=${2:-list}
+        case "$user_action" in
+            list) [ "$#" -le 2 ] || die 'Usage: sh stack.sh user list' ;;
+            add|remove|link)
+                [ "$#" -eq 3 ] || die "Usage: sh stack.sh user $user_action NAME"
+                user_name=$3
+                ;;
+            *) die 'User commands: add, remove, link, list' ;;
+        esac
+        ;;
+    users) [ "$#" -eq 1 ] || die 'Usage: sh stack.sh users'; user_action=list ;;
+    setup|generate|validate|up|down|status|logs|client|check)
+        [ "$#" -le 1 ] || die 'Expected one command'
+        ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; exit 1 ;;
 esac
@@ -84,38 +103,6 @@ configure() {
     fi
 }
 
-credentials() {
-    [ ! -L .state ] && [ ! -L clients ] || die 'Private directories must not be symlinks'
-    mkdir -p .state clients
-    chmod 700 .state clients
-    if [ ! -e .state/credentials ]; then
-        [ ! -e .state/auth.caddy ] || die 'auth.caddy exists without credentials; restore matching credentials from backup'
-        username="u$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
-        password=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
-        [ "${#username}:${#password}" = 17:64 ] || die 'Could not generate credentials'
-        credential_tmp=$(mktemp "$ROOT/.state/credentials.XXXXXX")
-        printf '%s\n%s\n' "$username" "$password" > "$credential_tmp"
-        mv "$credential_tmp" .state/credentials
-    fi
-    [ ! -L .state/credentials ] && [ ! -L .state/auth.caddy ] || die 'Credential files must not be symlinks'
-    username=$(sed -n '1p' .state/credentials)
-    password=$(sed -n '2p' .state/credentials)
-    printf '%s\n' "$username" | grep -Eq '^u[0-9a-f]{16}$' || die 'Invalid saved username'
-    printf '%s\n' "$password" | grep -Eq '^[0-9a-f]{64}$' || die 'Invalid saved password'
-    chmod 600 .state/credentials
-    auth_tmp=$(mktemp "$ROOT/.state/auth.XXXXXX")
-    printf 'basic_auth %s %s\n' "$username" "$password" > "$auth_tmp"
-    mv "$auth_tmp" .state/auth.caddy
-    client_tmp=$(mktemp "$ROOT/clients/.naive.XXXXXX")
-    printf '{\n  "listen": "socks://127.0.0.1:1080",\n  "proxy": "https://%s:%s@%s"\n}\n' \
-        "$username" "$password" "$NAIVE_DOMAIN" > "$client_tmp"
-    mv "$client_tmp" clients/naive.json
-    link_tmp=$(mktemp "$ROOT/clients/.link.XXXXXX")
-    printf 'naive+https://%s:%s@%s:443#NaiveProxy\n' "$username" "$password" "$NAIVE_DOMAIN" > "$link_tmp"
-    mv "$link_tmp" clients/share-link.txt
-    printf 'Private client files: %s/clients/naive.json and share-link.txt\n' "$ROOT"
-}
-
 docker_required() {
     command -v docker >/dev/null 2>&1 || die 'Install Docker Engine and Compose v2 first; see docs/running.md'
     docker compose version >/dev/null 2>&1 || die 'Docker Compose v2 is required'
@@ -141,6 +128,8 @@ validate_caddy() {
     compose run --rm --no-deps naive caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 }
 
+. "$ROOT/lib/users.sh"
+
 load_env
 defaults
 if [ "$action" = setup ] || [ "$action" = generate ]; then configure; fi
@@ -148,12 +137,20 @@ if [ "$action" = setup ] || [ "$action" = generate ]; then configure; fi
 validate_settings
 
 case "$action" in
-    setup|generate|client|validate|up)
+    setup|generate|client|validate|up|user|users)
         [ ! -L .state ] || die '.state must not be a symlink'
         mkdir -p .state
         mkdir .state/lock 2>/dev/null || die 'Another setup is running (or remove a stale .state/lock after checking)'
-        trap 'rmdir "$ROOT/.state/lock"' EXIT
-        credentials
+        trap users_cleanup EXIT
+        trap 'exit 130' INT
+        trap 'exit 143' TERM HUP
+        users_prepare
+        if [ "$action" = user ] || [ "$action" = users ]; then
+            users_command
+            exit 0
+        fi
+        users_generate
+        printf 'Private client files: %s/clients/ (one directory per user).\n' "$ROOT"
         ;;
 esac
 
