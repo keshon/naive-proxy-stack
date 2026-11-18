@@ -27,7 +27,8 @@ sh stack.sh validate
 Validation builds the pinned plugin image and validates the real Caddy config.
 It creates the configured network if needed in bundled mode but starts no service
 listeners. CI runs the shell tests, renders both Compose profiles, builds the
-image and validates Caddy. Public certificate issuance and ISP connectivity
+image, validates Caddy, and checks read/write access to the private bind mounts.
+Public certificate issuance and ISP connectivity
 require the separate deployment/client checks in the operating guides.
 
 Keep the forwardproxy reference pinned to a reviewed commit on its `naive`

@@ -33,8 +33,11 @@ contract. Neither mode supports QUIC/HTTP3 in this recipe.
 | `site/` | Operator-owned public files |
 | `traefik/dynamic/` | Optional operator-owned Traefik file-provider routes |
 
-Private files use restrictive POSIX permissions when generated on Linux. Docker
-containers run with dropped capabilities except binding low ports. Only Traefik
+Private files use restrictive POSIX permissions when generated on Linux. Caddy
+runs as container root with `NET_BIND_SERVICE` and `DAC_OVERRIDE`; the latter
+allows it to read owner-only credentials and write owner-only certificate
+directories belonging to the deploying host user. The credential mount is still
+read-only. Traefik retains only `NET_BIND_SERVICE`. Only Traefik
 publishes host ports; the Caddy admin endpoint is disabled and its liveness
 endpoint listens on container loopback. Website access logging is not enabled;
 Caddy HTTP error logs are excluded following upstream's example. Operational

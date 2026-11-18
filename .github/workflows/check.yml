@@ -24,3 +24,12 @@ jobs:
           docker compose config --quiet
       - name: Build and validate Caddy
         run: sh stack.sh validate
+      - name: Check private bind mount access
+        run: |
+          test "$(stat -c %a .state/auth.caddy)" = 600
+          test "$(stat -c %a data/caddy)" = 700
+          docker compose run --rm --no-deps --entrypoint sh naive -ec '
+            test -r /run/secrets/auth.caddy
+            touch /data/.permissions-check /config/.permissions-check
+            rm /data/.permissions-check /config/.permissions-check
+          '

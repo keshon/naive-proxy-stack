@@ -40,6 +40,7 @@ services:
 
   naive:
     image: naive-proxy-caddy:local
+    user: "0:0"
     build:
       context: .
     restart: unless-stopped
@@ -74,7 +75,9 @@ services:
       start_period: 15s
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
-    cap_add: [NET_BIND_SERVICE]
+    # Bind mounts remain owned by the deploying user and private on the host.
+    # Container root needs DAC_OVERRIDE to read auth and write certificate data.
+    cap_add: [NET_BIND_SERVICE, DAC_OVERRIDE]
     logging: *logging
 
 networks:
