@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Users · NaïveProxy</title>
+  <link rel="stylesheet" href="/panel.css">
+  <script src="/panel.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <span class="mark" aria-hidden="true">✓</span>
+    <div><p class="product">NaïveProxy</p><h1>Users</h1></div>
+  </header>
+  <section class="summary" aria-label="Profile summary">
+    <div><span>Users</span><strong id="count">—</strong></div>
+    <div><span>Link types</span><strong id="routes">—</strong></div>
+  </section>
+  <div class="toolbar">
+    <input type="search" id="search" aria-label="Find a user" placeholder="Search users" autocomplete="off">
+    <button type="button" class="primary" id="new-user" disabled>+ Add user</button>
+  </div>
+  <ul id="users" aria-label="Users"></ul>
+  <p id="empty" hidden>No matching users.</p>
+  <p id="status" role="status"></p>
+  <footer>Profile links contain passwords. Share them privately.</footer>
+</main>
+<dialog id="create" aria-labelledby="create-title">
+  <form id="create-form">
+    <h2 id="create-title">Add user</h2>
+    <label for="username">Username</label>
+    <input id="username" autocomplete="off" autocapitalize="none" spellcheck="false" required autofocus maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}" aria-describedby="name-help">
+    <p id="name-help">Use 1–32 lowercase letters, digits, underscores or hyphens. Start with a letter.</p>
+    <div class="dialog-actions">
+      <button type="button" id="cancel-create">Cancel</button><button class="primary">Add user</button>
+    </div>
+    <p class="feedback" role="status"></p>
+  </form>
+</dialog>
+<dialog id="revoke" aria-labelledby="revoke-title">
+  <form id="revoke-form">
+    <h2 id="revoke-title">Revoke access</h2>
+    <p id="revoke-note"></p>
+    <div class="dialog-actions">
+      <button type="button" id="cancel-revoke" autofocus>Cancel</button><button class="danger">Revoke user</button>
+    </div>
+    <p class="feedback" role="status"></p>
+  </form>
+</dialog>
+<dialog id="manual" aria-labelledby="copy-title">
+  <form method="dialog">
+    <h2 id="copy-title">Copy this link</h2>
+    <textarea id="link" aria-label="Profile link" rows="3" readonly></textarea>
+    <div class="dialog-actions"><button>Done</button></div>
+  </form>
+</dialog>
+</body>
+</html>

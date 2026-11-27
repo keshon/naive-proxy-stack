@@ -51,6 +51,7 @@ your ISP. No transport here guarantees passage through censorship or allowlists.
   network, website routing, release updates and rollback to the starter page.
 - [Architecture](docs/architecture.md): routing, certificate ownership and state.
 - [Optional TCP relay](relay/README.md) for a two-hop path through a second VPS.
+- [Optional users panel](docs/users-panel.md) for local browser-based account management.
 - [Development](docs/conventions.md): checks, pinned dependencies and CI.
 
 Traefik conventions are adapted from `traefik-compose-generator`. This is a
