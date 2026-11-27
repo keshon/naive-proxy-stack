@@ -34,6 +34,7 @@ func main() {
 	root := flag.String("stack", ".", "directory containing stack.sh")
 	shell := flag.String("shell", "sh", "shell executable")
 	port := flag.Uint("port", 8090, "IPv4 loopback port (0 picks a free port)")
+	publicHost := flag.String("public-host", "", "optional public hostname used by the HTTPS reverse proxy")
 	flag.Parse()
 
 	rootPath, err := filepath.Abs(*root)
@@ -56,7 +57,7 @@ func main() {
 	address := listener.Addr().String()
 	app := &panel{root: rootPath, shell: shellPath}
 	server := &http.Server{
-		Handler:           app.handler(address),
+		Handler:           app.handler(address, *publicHost),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		IdleTimeout:       time.Minute,
@@ -65,7 +66,7 @@ func main() {
 	log.Fatal(server.Serve(listener))
 }
 
-func (p *panel) handler(host string) http.Handler {
+func (p *panel) handler(host, publicHost string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", serveAsset("index.html", "text/html; charset=utf-8"))
 	mux.HandleFunc("GET /panel.css", serveAsset("panel.css", "text/css; charset=utf-8"))
@@ -80,7 +81,7 @@ func (p *panel) handler(host string) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'")
-		if r.Host != host {
+		if r.Host != host && (publicHost == "" || r.Host != publicHost) {
 			http.Error(w, "Use the panel's loopback address.", http.StatusForbidden)
 			return
 		}

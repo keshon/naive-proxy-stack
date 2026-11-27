@@ -21,7 +21,7 @@ async function request(path, data) {
 }
 
 function userPath(name) {
-  return "/users/" + encodeURIComponent(name);
+  return "./users/" + encodeURIComponent(name);
 }
 
 function action(label, name, handler) {
@@ -73,7 +73,7 @@ function render() {
 }
 
 async function refresh() {
-  const names = await request("/users");
+  const names = await request("./users");
   const routes = names.length ? await request(userPath(names[0]) + "/link/routes", {}) : {};
   users = names;
   relay = Boolean(routes.relay);
@@ -106,7 +106,7 @@ function mutation(dialog, form, operation) {
     event.preventDefault();
     const controls = [...form.elements];
     const feedback = dialog.querySelector(".feedback");
-    feedback.textContent = "Applying change…";
+    feedback.textContent = "Applying change...";
     controls.forEach(control => { control.disabled = true; });
     try {
       const message = await operation();
@@ -139,7 +139,7 @@ manual.addEventListener("close", () => { $("#link").value = ""; });
 
 mutation(create, $("#create-form"), async () => {
   const name = username.value;
-  await request("/users", { name });
+  await request("./users", { name });
   search.value = "";
   return name + " added.";
 });
