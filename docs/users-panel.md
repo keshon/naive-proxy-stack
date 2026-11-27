@@ -4,22 +4,28 @@ Run the proxy bootstrap on the Linux host as described in [Running and recovery]
 The panel uses the same stack directory, users and credentials. A server used
 only as an entry relay does not need the panel.
 
-Build the binary from the repository root on a machine with Go 1.25 or later.
-For a Linux VPS on an x86-64 processor, run this in a POSIX shell:
+Build the panel with Docker from the repository root on the exit VPS.
+The builder runs as your operator account and writes the binary into the
+checkout. The build runs on the VPS architecture by default.
 
 ```sh
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o users-panel ./panel
+docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  -e CGO_ENABLED=0 -e GOCACHE=/tmp/go-build \
+  --mount "type=bind,src=$PWD,dst=/src" \
+  --workdir /src \
+  golang:1.26 \
+  go build -o users-panel ./panel
+
+./users-panel -stack "$PWD" -port 8090
 ```
 
-Use `GOARCH=arm64` for an ARM64 VPS. Copy the binary to the exit VPS and
-run it as the operator who owns the stack and can run its Docker commands:
-
-```sh
-./users-panel -stack /opt/naive-proxy-stack -port 8090
-```
+Run the binary as the operator who owns the stack and can run its Docker
+commands. The build container needs no Docker socket. If you already have
+Go 1.25 or later locally, `go build -o users-panel ./panel` also works.
 
 The HTML, CSS and JavaScript are embedded. The VPS needs the binary and the
-existing shell stack. Go is only needed where you build it. For evaluation,
+existing shell stack. The Docker image supplies Go for the build. For evaluation,
 run it in an SSH session. If you want it running continuously, use a host
 service manager with that command and the same operator account.
 
