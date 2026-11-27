@@ -15,7 +15,7 @@ usage() {
         '  check     Check the public HTTPS site; not an authenticated tunnel test.' \
         '  user add NAME     Create a user and private client exports.' \
         '  user remove NAME  Revoke a user; at least one user must remain.' \
-        '  user link NAME    Print the private connection link.' \
+        '  user link NAME    Print the direct link and optional relay link.' \
         '  user list | users List user names without credentials.'
 }
 action=${1:-setup}
@@ -49,7 +49,7 @@ load_env() {
         case "$line" in *=*) ;; *) die '.env requires KEY=value lines' ;; esac
         key=${line%%=*}; value=${line#*=}
         case "$key" in
-            NAIVE_DOMAIN|ACME_EMAIL|TRAEFIK_MODE|PROXY_NETWORK|HTTP_ENTRYPOINT|HTTPS_ENTRYPOINT|TRAEFIK_IMAGE|TZ) ;;
+            NAIVE_DOMAIN|ACME_EMAIL|TRAEFIK_MODE|PROXY_NETWORK|HTTP_ENTRYPOINT|HTTPS_ENTRYPOINT|TRAEFIK_IMAGE|TZ|RELAY_ADDRESS) ;;
             *) die "Unknown .env setting: $key" ;;
         esac
         # Deliberately no sourcing, expansion, quoted strings or inline comments.
@@ -60,7 +60,7 @@ load_env() {
 defaults() {
     : "${NAIVE_DOMAIN:=}" "${ACME_EMAIL:=}" "${TRAEFIK_MODE:=bundled}"
     : "${PROXY_NETWORK:=proxy}" "${HTTP_ENTRYPOINT:=http}" "${HTTPS_ENTRYPOINT:=https}"
-    : "${TRAEFIK_IMAGE:=traefik:v3.7.17}" "${TZ:=Europe/Moscow}"
+    : "${TRAEFIK_IMAGE:=traefik:v3.7.17}" "${TZ:=Europe/Moscow}" "${RELAY_ADDRESS:=}"
 }
 
 validate_settings() {
@@ -79,6 +79,10 @@ validate_settings() {
     fi
     printf '%s\n' "$TRAEFIK_IMAGE" | grep -Eq '^[a-zA-Z0-9][a-zA-Z0-9_./:@-]*$' || die 'Invalid TRAEFIK_IMAGE'
     printf '%s\n' "$TZ" | grep -Eq '^[A-Za-z0-9_+/-]+$' || die 'Invalid TZ'
+    if [ -n "$RELAY_ADDRESS" ]; then
+        printf '%s\n' "$RELAY_ADDRESS" | awk -F. 'NF != 4 {exit 1} {for (i=1; i<=4; i++) if ($i !~ /^[0-9]+$/ || length($i)>3 || $i>255 || (length($i)>1 && $i ~ /^0/)) exit 1}' ||
+            die 'RELAY_ADDRESS must be an IPv4 address'
+    fi
     export NAIVE_DOMAIN ACME_EMAIL TRAEFIK_MODE PROXY_NETWORK HTTP_ENTRYPOINT HTTPS_ENTRYPOINT TRAEFIK_IMAGE TZ
 }
 
@@ -98,6 +102,7 @@ configure() {
             printf 'NAIVE_DOMAIN=%s\nACME_EMAIL=%s\nTRAEFIK_MODE=%s\n' "$NAIVE_DOMAIN" "$ACME_EMAIL" "$TRAEFIK_MODE"
             printf 'PROXY_NETWORK=%s\nHTTP_ENTRYPOINT=%s\nHTTPS_ENTRYPOINT=%s\n' "$PROXY_NETWORK" "$HTTP_ENTRYPOINT" "$HTTPS_ENTRYPOINT"
             printf 'TRAEFIK_IMAGE=%s\nTZ=%s\n' "$TRAEFIK_IMAGE" "$TZ"
+            printf 'RELAY_ADDRESS=%s\n' "$RELAY_ADDRESS"
         } > "$config_tmp"
         mv "$config_tmp" .env
     fi

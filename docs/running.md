@@ -45,6 +45,7 @@ or use `down` to stop this project's containers.
 
 | Setting | Purpose |
 | --- | --- |
+| `RELAY_ADDRESS` | Optional entry VPS IPv4 address for two-hop links |
 | `NAIVE_DOMAIN` | Required lowercase public hostname; also used for the site and client connection |
 | `ACME_EMAIL` | Required certificate contact email |
 | `TRAEFIK_MODE` | `bundled` starts the included Traefik; `external` starts only Caddy |
@@ -133,6 +134,10 @@ The same person's profile can be used on several devices. Duplicate names,
 unknown users and removal of the last remaining user are rejected.
 
 Exports live at `clients/NAME/naive.json` and `clients/NAME/share-link.txt`.
+With `RELAY_ADDRESS` configured, `sh stack.sh client` also creates
+`clients/NAME/share-link-2hop.txt` for every existing user. This command
+uses saved credentials and requires no proxy restart. See the
+[two-hop client setup](clients.md#optional-two-hop-profile).
 The original `clients/naive.json` and `clients/share-link.txt` remain aliases for
 `default` while that account exists. Removing `default` removes those exports.
 Listing users shows names only; `user link NAME` deliberately prints a secret.

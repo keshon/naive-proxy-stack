@@ -16,6 +16,18 @@
 			disable_tlsalpn_challenge
 		}
 	}
+	@uot {
+		method CONNECT
+		host sp.v2.udp-over-tcp.arpa
+	}
+	forward_proxy @uot {
+		import /run/secrets/auth.caddy
+		hide_ip
+		hide_via
+		probe_resistance
+		disable_insecure_upstreams_check
+		upstream http://uot:1080
+	}
 	forward_proxy {
 		import /run/secrets/auth.caddy
 		hide_ip

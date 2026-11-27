@@ -69,6 +69,14 @@ write_client() {
     link_tmp=$(mktemp "$target/.link.XXXXXX")
     printf 'naive+https://%s:%s@%s:443#NaiveProxy-%s\n' "$login" "$secret" "$NAIVE_DOMAIN" "$name" > "$link_tmp"
     mv "$link_tmp" "$target/share-link.txt"
+    if [ -n "$RELAY_ADDRESS" ]; then
+        link_tmp=$(mktemp "$target/.link.XXXXXX")
+        printf 'naive+https://%s:%s@%s:443?sni=%s#NaiveProxy-%s-2hop\n' \
+            "$login" "$secret" "$RELAY_ADDRESS" "$NAIVE_DOMAIN" "$name" > "$link_tmp"
+        mv "$link_tmp" "$target/share-link-2hop.txt"
+    else
+        rm -f "$target/share-link-2hop.txt"
+    fi
 }
 
 users_generate() {
@@ -81,18 +89,23 @@ users_generate() {
         # Keep old paths working for existing deployments until default is removed.
         if [ "$name" = default ]; then write_client "$ROOT/clients"; fi
     done < .state/users
-    mv "$auth_tmp" .state/auth.caddy
+    # Keep the live bind mount on the same inode when credentials are unchanged.
+    if cmp -s "$auth_tmp" .state/auth.caddy; then
+        rm -f "$auth_tmp"
+    else
+        mv "$auth_tmp" .state/auth.caddy
+    fi
     for directory in clients/*/; do
         [ -d "$directory" ] || continue
         folder=${directory%/}; folder=${folder##*/}
         valid_user_name "$folder" || continue
         if ! grep -q "^$folder:" .state/users; then
-            rm -f "$directory/naive.json" "$directory/share-link.txt"
+            rm -f "$directory/naive.json" "$directory/share-link.txt" "$directory/share-link-2hop.txt"
             rmdir "$directory" 2>/dev/null || :
         fi
     done
     if ! grep -q '^default:' .state/users; then
-        rm -f clients/naive.json clients/share-link.txt
+        rm -f clients/naive.json clients/share-link.txt clients/share-link-2hop.txt
     fi
 }
 
@@ -133,6 +146,9 @@ users_command() {
     if [ "$user_action" = link ]; then
         users_generate
         cat "clients/$user_name/share-link.txt"
+        if [ -n "$RELAY_ADDRESS" ]; then
+            cat "clients/$user_name/share-link-2hop.txt"
+        fi
         return
     fi
     if [ "$user_action" = remove ]; then

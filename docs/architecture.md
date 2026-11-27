@@ -19,6 +19,11 @@ It has no dashboard or certificate resolver because this stack delegates its
 certificate to Caddy. External mode uses another Traefik with the same discovery
 contract. Neither mode supports QUIC/HTTP3 in this recipe.
 
+The public website can also be a separate Go service on the shared network.
+The optional [blog integration](notes-blog.md) replaces only Caddy's static
+website handler with a reverse proxy and explicitly orders `forward_proxy`
+before it. The generic configuration in this repository keeps the static site.
+
 ## State ownership
 
 | Path | Owner and lifetime |
@@ -56,5 +61,5 @@ restores the previous registry and regenerates exports. There are no per-user
 quotas, expiry dates or device limits.
 
 An IP block affects every protocol sharing that IP. Traefik does not change this
-failure domain. This deployment provides one endpoint and no automatic failover,
-multi-hop chain, censorship measurement or anonymity guarantee.
+failure domain. The default deployment provides one endpoint. The [optional TCP relay](../relay/README.md)
+adds a second path to the same exit.

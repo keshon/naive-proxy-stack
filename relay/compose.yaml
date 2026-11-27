@@ -1,0 +1,26 @@
+services:
+  relay:
+    image: haproxy:3.2-alpine
+    restart: unless-stopped
+    user: "65534:65534"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    environment:
+      NAIVE_UPSTREAM: ${NAIVE_UPSTREAM:?Set the exit VPS address and port}
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    networks: [proxy]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${PROXY_NETWORK:-proxy}
+      traefik.tcp.routers.naive-entry.rule: "HostSNI(`${NAIVE_DOMAIN:?Set the exit TLS hostname}`)"
+      traefik.tcp.routers.naive-entry.entrypoints: ${HTTPS_ENTRYPOINT:-https}
+      traefik.tcp.routers.naive-entry.tls.passthrough: "true"
+      traefik.tcp.routers.naive-entry.service: naive-entry
+      traefik.tcp.services.naive-entry.loadbalancer.server.port: "8443"
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:-proxy}

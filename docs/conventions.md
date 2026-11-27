@@ -6,6 +6,14 @@ handling. `lib/users.sh` owns user storage, migration, exports and mutation
 rollback. `stack.sh` owns setup and commands; it parses `.env` as data and never
 sources it. Keep new settings in its allowlist and document them in `running.md`.
 
+## Public examples
+
+This repository is public. Use reserved example domains (`example.com`) and
+documentation IP addresses (`192.0.2.0/24`) in guides and sample configurations.
+Do not include real deployment domains, server IP addresses, SSH key names,
+workstation paths or deployment records. Keep those in private operator notes
+outside this repository.
+
 ## Checks
 
 ```sh

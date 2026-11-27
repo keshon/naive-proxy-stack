@@ -6,6 +6,21 @@ link. Transfer it privately. The JSON is the upstream NaïveProxy command-
 line configuration; the share link uses `naive+https://` for compatible GUI clients.
 Import support can vary by client release; use manual entry when needed.
 
+### Optional two-hop profile
+
+After deploying the entry relay, set `RELAY_ADDRESS` to its IPv4 address in the
+exit stack's `.env`, then run `sh stack.sh client`. Each user gets a
+`share-link-2hop.txt` alongside the existing direct link. `sh stack.sh user link NAME`
+prints the direct link first and the relay link second. Both use the same credentials.
+Clear `RELAY_ADDRESS` and regenerate to remove the relay exports.
+
+After import, verify that the server is the relay address, the port is `443`,
+and SNI is the original `NAIVE_DOMAIN`. Keep certificate verification enabled.
+In Exclave, enable **UDP over TCP** on the new profile explicitly, including
+after duplicating a working profile. The `singuot=true` flag exposes the toggle.
+The upstream CLI JSON remains a direct profile.
+
+
 ## Desktop
 
 Use [v2rayN releases](https://github.com/2dust/v2rayN/releases), which supports the
@@ -18,9 +33,11 @@ mechanism, then import `share-link.txt` or add a NaïveProxy profile manually:
 - Username and password: embedded in that person's private client export.
 
 Select the profile and enable the appropriate proxy or TUN mode. System proxy
-mode only covers applications that honor the system proxy. Whole-device and UDP
-behavior depend on the client; this server recipe is a TCP stream proxy, not a
-promise of arbitrary IP or UDP tunneling.
+mode only covers applications that honor the system proxy. For Discord voice, use TUN mode and a Naïve profile with the sing-box core.
+Enable UDP over TCP (UoT v2) in the profile and keep the HTTPS transport.
+The public connection uses TCP 443. Caddy authenticates the request and
+forwards the UoT stream to the internal relay. The relay needs nftables
+support in the host kernel and sends UDP packets to their public destinations.
 
 Alternatively download the current [upstream NaïveProxy binary](https://github.com/klzgrad/naiveproxy/releases),
 place the JSON alongside it and run:
@@ -45,6 +62,10 @@ Import the share link, or enter the same hostname, port and credentials manually
 Use HTTPS rather than QUIC for this stack, then enable Android VPN mode and grant
 the system VPN permission. HAPP's documented protocol list does not include
 NaïveProxy; this project does not generate a HAPP-compatible alternative.
+
+For voice, open About and long-press the app version to enable developer mode.
+Open Settings → Misc settings → Experimental flags, add `singuot=true` on its own line, then
+turn on **Enable UDP over TCP** in the Naïve profile and reconnect the VPN.
 
 ## Verification
 
