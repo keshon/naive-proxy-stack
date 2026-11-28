@@ -100,14 +100,15 @@ legacy_login=$(cut -d: -f2 .state/users)
 printf '%s\n%s\n' "$legacy_login" "$password" > .state/credentials
 rm .state/users
 sh stack.sh client >/dev/null
-cmp .state/users "$work/credentials" || fail 'Migration changed credentials'
+cut -d: -f1-3 "$work/credentials" > "$work/legacy-registry"
+cmp .state/users "$work/legacy-registry" || fail 'Migration changed credentials'
 [ ! -e .state/credentials ] || fail 'Migration left the obsolete credential store'
 grep -Fq "$legacy_login:$password@" clients/naive.json || fail 'Migration broke the legacy client path'
 
 sh stack.sh user add mom > "$work/output"
 [ -s clients/mom/naive.json ] && [ -s clients/mom/share-link.txt ] || fail 'Missing per-user exports'
 [ "$(wc -l < .state/auth.caddy | tr -d ' ')" = 2 ] || fail 'Caddy does not include both users'
-mom_password=$(sed -n 's/^mom:[^:]*://p' .state/users)
+mom_password=$(awk -F: '$1 == "mom" {print $3}' .state/users)
 [ "$mom_password" != "$password" ] || fail 'Users share a password'
 if grep -Fq "$mom_password" "$work/output"; then fail 'Add printed a password'; fi
 sh stack.sh users > "$work/list"
@@ -160,4 +161,20 @@ sh stack.sh users > "$work/list"
 grep -qx mom "$work/list" || fail 'Last-user guard lost mom'
 sh stack.sh generate >/dev/null
 [ "$(wc -l < .state/users | tr -d ' ')" = 1 ] || fail 'Generation recreated default'
+# Account metadata and mutations use the same registry and preserve credentials.
+sh stack.sh user add spare >/dev/null
+sh stack.sh user link spare > "$work/spare-link"
+sh stack.sh user rename spare renamed >/dev/null
+[ ! -e clients/spare/share-link.txt ] || fail 'Rename left the old export'
+sed 's/#NaiveProxy-spare$/#NaiveProxy-renamed/' "$work/spare-link" > "$work/renamed-link"
+cmp "$work/renamed-link" clients/renamed/share-link.txt || fail 'Rename changed credentials'
+sh stack.sh user disable renamed >/dev/null
+[ ! -e clients/renamed/share-link.txt ] || fail 'Disable left an export'
+reject user link renamed
+sh stack.sh user details > "$work/details"
+grep -Eq '^renamed:disabled:[0-9]{4}-[0-9]{2}-[0-9]{2}$' "$work/details" || fail 'Missing account status or creation date'
+reject user disable mom
+sh stack.sh user enable renamed >/dev/null
+cmp "$work/renamed-link" clients/renamed/share-link.txt || fail 'Enable changed credentials'
+
 printf 'PASS: generation, migration, users, rollback, lifecycle and external mode\n'

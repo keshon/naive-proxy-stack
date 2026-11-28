@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -25,9 +26,11 @@ var assets embed.FS
 var username = regexp.MustCompile("^[a-z][a-z0-9_-]{0,31}$")
 
 type panel struct {
-	root  string
-	shell string
-	mu    sync.Mutex
+	root     string
+	shell    string
+	mu       sync.Mutex
+	sessions sessions
+	changes  changes
 }
 
 func main() {
@@ -71,22 +74,37 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("GET /{$}", serveAsset("index.html", "text/html; charset=utf-8"))
 	mux.HandleFunc("GET /panel.css", serveAsset("panel.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /panel.js", serveAsset("panel.js", "text/javascript; charset=utf-8"))
+	mux.HandleFunc("GET /session", p.sessionStatus)
+	mux.HandleFunc("POST /session", p.signIn)
+	mux.HandleFunc("POST /logout", p.signOut)
+	mux.HandleFunc("GET /details", p.details)
+	mux.HandleFunc("GET /operations/{id}", p.operation)
 	mux.HandleFunc("GET /users", p.users)
 	mux.HandleFunc("POST /users", p.add)
 	mux.HandleFunc("POST /users/{name}/revoke", p.revoke)
+	mux.HandleFunc("POST /users/{name}/rename", p.rename)
+	mux.HandleFunc("POST /users/{name}/access/{action}", p.access)
 	mux.HandleFunc("POST /users/{name}/link/{route}", p.link)
 
 	checked := http.NewCrossOriginProtection().Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'")
 		if r.Host != host && (publicHost == "" || r.Host != publicHost) {
 			http.Error(w, "Use the panel's loopback address.", http.StatusForbidden)
 			return
 		}
 		if r.Method == http.MethodPost && r.Header.Get("Content-Type") != "application/json" {
 			http.Error(w, "Expected JSON.", http.StatusUnsupportedMediaType)
+			return
+		}
+		if r.Host == publicHost {
+			r = r.WithContext(context.WithValue(r.Context(), httpsPanel{}, true))
+		}
+		isUserRequest := r.URL.Path == "/details" || r.URL.Path == "/users" || strings.HasPrefix(r.URL.Path, "/users/") || strings.HasPrefix(r.URL.Path, "/operations/")
+		if isUserRequest && !p.sessions.valid(r) {
+			http.Error(w, "Sign in to manage users.", http.StatusUnauthorized)
 			return
 		}
 		checked.ServeHTTP(w, r)
@@ -103,6 +121,34 @@ func serveAsset(name, contentType string) http.HandlerFunc {
 		w.Header().Set("Content-Type", contentType)
 		w.Write(data)
 	}
+}
+
+func (p *panel) details(w http.ResponseWriter, _ *http.Request) {
+	type user struct {
+		Name    string `json:"name"`
+		Enabled bool   `json:"enabled"`
+		Created string `json:"created,omitempty"`
+	}
+	output, err := p.command("details")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	users := []user{}
+	for _, line := range lines[1:] {
+		fields := strings.Split(strings.TrimSpace(line), ":")
+		if len(fields) != 3 {
+			http.Error(w, "Unexpected user details.", http.StatusInternalServerError)
+			return
+		}
+		users = append(users, user{Name: fields[0], Enabled: fields[1] == "enabled", Created: fields[2]})
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Users []user `json:"users"`
+		Relay bool   `json:"relay"`
+	}{Users: users, Relay: lines[0] == "relay"})
 }
 
 func (p *panel) users(w http.ResponseWriter, _ *http.Request) {
@@ -128,19 +174,54 @@ func (p *panel) add(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Use a lowercase username of 1–32 characters.", http.StatusBadRequest)
 		return
 	}
-	p.change(w, "add", input.Name)
+	p.change(w, r, "add", input.Name)
 }
 
 func (p *panel) revoke(w http.ResponseWriter, r *http.Request) {
-	p.change(w, "remove", r.PathValue("name"))
+	p.change(w, r, "remove", r.PathValue("name"))
 }
 
-func (p *panel) change(w http.ResponseWriter, action, name string) {
+func (p *panel) access(w http.ResponseWriter, r *http.Request) {
+	action := r.PathValue("action")
+	if action != "enable" && action != "disable" {
+		http.NotFound(w, r)
+		return
+	}
+	p.change(w, r, action, r.PathValue("name"))
+}
+
+func (p *panel) rename(w http.ResponseWriter, r *http.Request) {
+	name := readUsername(w, r)
+	if name == "" {
+		return
+	}
+	p.change(w, r, "rename", r.PathValue("name"), name)
+}
+
+func readUsername(w http.ResponseWriter, r *http.Request) string {
+	var input struct{ Name string }
+	body := http.MaxBytesReader(w, r.Body, 1024)
+	decoder := json.NewDecoder(body)
+	err := decoder.Decode(&input)
+	if err != nil || decoder.Decode(new(any)) != io.EOF || !username.MatchString(input.Name) {
+		http.Error(w, "Use 1-32 lowercase letters, digits, underscores or hyphens. Start with a letter.", http.StatusBadRequest)
+		return ""
+	}
+	return input.Name
+}
+
+func (p *panel) change(w http.ResponseWriter, r *http.Request, action, name string, extra ...string) {
 	if !username.MatchString(name) {
 		http.Error(w, "Invalid username.", http.StatusBadRequest)
 		return
 	}
-	_, err := p.command(action, name)
+	args := append([]string{action, name}, extra...)
+	if id := r.Header.Get("X-Panel-Operation"); id != "" {
+		p.startOperation(w, r, id, args)
+		return
+	}
+
+	_, err := p.command(args...)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -195,7 +276,7 @@ func (p *panel) command(args ...string) (string, error) {
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		message := strings.TrimSpace(string(exit.Stderr))
-		for _, prefix := range []string{"Error: User already exists:", "Error: Unknown user:", "Error: Cannot remove the last user", "Error: Another setup is running"} {
+		for _, prefix := range []string{"Error: User already exists:", "Error: Unknown user:", "Error: Cannot remove the last user", "Error: Keep at least one enabled user", "Error: User is disabled:", "Error: Another setup is running"} {
 			if strings.HasPrefix(message, prefix) {
 				return "", errors.New(strings.TrimPrefix(message, "Error: "))
 			}

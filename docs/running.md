@@ -99,6 +99,10 @@ running deployment's mode without stopping it first. `down` targets only the
 | `sh stack.sh logs` | Show the last 100 lines of container logs |
 | `sh stack.sh client` | Regenerate all users' client files using saved credentials |
 | `sh stack.sh user add NAME` | Create credentials and client files for one user |
+| `sh stack.sh user rename NAME NEW_NAME` | Rename an account and keep its credentials |
+| `sh stack.sh user disable NAME` | Suspend proxy access and remove the account's exports |
+| `sh stack.sh user enable NAME` | Restore proxy access and exports using the same credentials |
+| `sh stack.sh user details` | List account status and known creation dates without credentials |
 | `sh stack.sh user remove NAME` | Revoke a user and remove their generated client files |
 | `sh stack.sh user link NAME` | Print that user's private connection link |
 | `sh stack.sh user list` / `sh stack.sh users` | List names without passwords |
@@ -142,7 +146,7 @@ The original `clients/naive.json` and `clients/share-link.txt` remain aliases fo
 `default` while that account exists. Removing `default` removes those exports.
 Listing users shows names only; `user link NAME` deliberately prints a secret.
 
-For a running deployment, add/remove validates the new Caddy config and recreates
+For a running deployment, adding, revoking, enabling or disabling a user validates the new Caddy config and recreates
 only Caddy. This briefly interrupts all users' tunnels; clients may reconnect.
 Recreation also disconnects sessions authenticated with revoked credentials.
 Traefik is left running. A validation or startup failure restores the previous

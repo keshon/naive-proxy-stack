@@ -1,58 +1,97 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>NaïveProxy UI</title>
-  <link rel="stylesheet" href="./panel.css">
-  <script src="./panel.js" defer></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NaïveProxy UI</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232459e6'/%3E%3Cpath d='M9 23V13l14 10V13' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='13' cy='7.5' r='1.8' fill='%23fff'/%3E%3Ccircle cx='19' cy='7.5' r='1.8' fill='%23fff'/%3E%3C/svg%3E">
+
+
+<link rel="stylesheet" href="./panel.css">
+<script src="./panel.js" defer></script>
 </head>
 <body>
-<main>
-  <header>
-    <h1>NaïveProxy <span>UI</span></h1>
-  </header>
-  <section class="summary" aria-label="Profile summary">
-    <div><span>Users</span><strong id="count">—</strong></div>
-    <div><span>Link types</span><strong id="routes">—</strong></div>
-  </section>
-  <div class="toolbar">
-    <input type="search" id="search" aria-label="Find a user" placeholder="Search users" autocomplete="off">
-    <button type="button" class="primary" id="new-user" disabled>+ Add user</button>
+
+<header class="topbar"><div class="in">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+      <rect class="tile" width="32" height="32" rx="9"/>
+      <g class="grid"><circle cx="8" cy="8" r=".9"/><circle cx="16" cy="8" r=".9"/><circle cx="24" cy="8" r=".9"/>
+        <circle cx="8" cy="16" r=".9"/><circle cx="16" cy="16" r=".9"/><circle cx="24" cy="16" r=".9"/>
+        <circle cx="8" cy="24" r=".9"/><circle cx="16" cy="24" r=".9"/><circle cx="24" cy="24" r=".9"/></g>
+      <path class="ink" d="M9 23V13l14 10V13"/>
+      <circle class="dot" cx="9" cy="23" r="2"/><circle class="dot" cx="23" cy="13" r="2"/>
+      <circle class="dot" cx="13" cy="7" r="1.7"/><circle class="dot" cx="19" cy="7" r="1.7"/>
+    </svg>
+    <span>NaïveProxy UI</span>
   </div>
-  <ul id="users" aria-label="Users"></ul>
-  <p id="empty" hidden>No matching users.</p>
-  <p id="status" role="status"></p>
-  <footer>Profile links contain passwords. Share them privately.</footer>
+  <div class="top-actions">
+    <button class="icon-btn" id="theme" aria-label="Toggle theme"></button>
+    <button class="btn sm" id="logout" hidden></button>
+  </div>
+</div></header>
+
+<main id="signed-out" hidden>
+  <h1>NaïveProxy UI</h1>
+  <p class="lead">Sign in to manage proxy access.</p>
+  <button class="btn primary" id="sign-in" type="button">Sign in</button>
 </main>
-<dialog id="create" aria-labelledby="create-title">
-  <form id="create-form">
-    <h2 id="create-title">Add user</h2>
-    <label for="username">Username</label>
-    <input id="username" autocomplete="off" autocapitalize="none" spellcheck="false" required autofocus maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}" aria-describedby="name-help">
-    <p id="name-help">Use 1–32 lowercase letters, digits, underscores or hyphens. Start with a letter.</p>
-    <div class="dialog-actions">
-      <button type="button" id="cancel-create">Cancel</button><button class="primary">Add user</button>
+<main id="workspace" hidden>
+  <h1>Users</h1>
+  <p class="lead">Manage access to the proxy. Disabled users keep their account but cannot connect.</p>
+
+  <section class="stats" id="stats" aria-label="Summary"></section>
+
+  <div class="toolbar">
+    <label class="search"><span class="i-slot"></span>
+      <input id="q" type="search" placeholder="Search users" aria-label="Search users" autocomplete="off">
+    </label>
+    <div class="seg" role="group" aria-label="Filter by status" id="filter">
+      <button data-f="all" aria-pressed="true">All</button>
+      <button data-f="active" aria-pressed="false">Active</button>
+      <button data-f="disabled" aria-pressed="false">Disabled</button>
     </div>
-    <p class="feedback" role="status"></p>
-  </form>
-</dialog>
-<dialog id="revoke" aria-labelledby="revoke-title">
-  <form id="revoke-form">
-    <h2 id="revoke-title">Revoke access</h2>
-    <p id="revoke-note"></p>
-    <div class="dialog-actions">
-      <button type="button" id="cancel-revoke" autofocus>Cancel</button><button class="danger">Revoke user</button>
-    </div>
-    <p class="feedback" role="status"></p>
-  </form>
-</dialog>
-<dialog id="manual" aria-labelledby="copy-title">
-  <form method="dialog">
-    <h2 id="copy-title">Copy this link</h2>
-    <textarea id="link" aria-label="Profile link" rows="3" readonly></textarea>
-    <div class="dialog-actions"><button>Done</button></div>
-  </form>
-</dialog>
+    <button class="btn primary" id="add"></button>
+  </div>
+
+  <div class="panel"><div class="scroll">
+    <table>
+      <thead><tr>
+        <th>User</th><th>Status</th><th class="col-created">Created</th><th class="r">Links</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div><div id="empty" class="empty" hidden></div></div>
+
+  <p class="foot" id="foot"></p>
+</main>
+
+<footer class="sitefoot"><div class="in">
+  <span>NaïveProxy UI</span>
+  <nav>
+    <a href="https://github.com/keshon/naive-proxy-stack" target="_blank" rel="noopener noreferrer">GitHub</a>
+    <a href="https://github.com/keshon/naive-proxy-stack/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a>
+  </nav>
+</div></footer>
+
+<dialog id="dlg" aria-labelledby="dlgTitle"><form method="dialog" id="dlgForm" novalidate>
+  <h2 id="dlgTitle"></h2><p id="dlgDesc"></p>
+  <div id="dlgField"><label for="dlgInput" id="dlgLabel">Username</label>
+    <input id="dlgInput" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32"></div>
+  <div class="err" id="dlgErr" role="alert"></div>
+  <div class="dlg-foot">
+    <button class="btn" type="button" id="dlgCancel">Cancel</button>
+    <button class="btn primary" type="submit" id="dlgOk"></button>
+  </div>
+</form></dialog>
+<dialog id="link-dialog" aria-labelledby="link-title"><form method="dialog">
+  <h2 id="link-title">Copy this link</h2>
+  <p>Automatic copying is unavailable. Copy the selected link.</p>
+  <textarea id="link-value" aria-label="Profile link" rows="4" readonly></textarea>
+  <div class="dlg-foot"><button class="btn">Done</button></div>
+</form></dialog>
+<div class="toast" id="toast" role="status"></div>
+
+
 </body>
 </html>

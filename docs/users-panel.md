@@ -40,8 +40,18 @@ ssh -N -L 8090:127.0.0.1:8090 user@exit.example.com
 
 The panel listens on IPv4 loopback. SSH controls remote access, and users
 with access to that loopback listener can manage proxy accounts. For optional
-HTTPS access, use the authenticated Caddy route below. Add and revoke may recreate Caddy and
-interrupt existing connections. Link responses contain passwords.
+HTTPS access, use the authenticated Caddy route below. The panel issues an
+eight-hour browser session after sign-in. Logging out invalidates that panel
+session. Caddy's separate Basic Auth challenge remains subject to the
+browser's credential cache.
+
+The panel uses the same registry as the CLI. Renaming an account keeps its
+credentials. Disabling removes access and exports while preserving the account,
+so enabling it again restores its existing credentials. Add, enable, disable
+and revoke can recreate Caddy and interrupt connections. The panel waits for
+these changes to finish across a Caddy reconnect. The stack keeps at
+least one enabled account. Link responses contain passwords. Legacy accounts
+have no recorded creation date.
 
 To evaluate locally, point the panel at a scratch copy of the stack with
 an example `.env` and run `sh stack.sh generate` in that copy. Then run

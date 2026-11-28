@@ -55,8 +55,9 @@ users. Keep private files outside `site/`.
 
 `lib/users.sh` owns the registry, migration from the old two-line credential file,
 client exports and user changes. Mutations share the deployment lock, atomically
-replace the registry and authentication snippet, and recreate running Caddy to
-remount the new file and disconnect revoked sessions. Failed validation/startup
+replace the registry and update the authentication snippet when credentials or
+access change. Those changes recreate running Caddy to remount its
+authentication file. Renaming updates exports and preserves active sessions. Failed validation/startup
 restores the previous registry and regenerates exports. There are no per-user
 quotas, expiry dates or device limits.
 

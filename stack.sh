@@ -14,6 +14,9 @@ usage() {
         '  client    Regenerate private client files; print their paths only.' \
         '  check     Check the public HTTPS site; not an authenticated tunnel test.' \
         '  user add NAME     Create a user and private client exports.' \
+        '  user rename NAME NEW_NAME  Rename a user, preserving credentials.' \
+        '  user enable|disable NAME  Change whether a user can connect.' \
+        '  user details      Print relay availability and account status without credentials.' \
         '  user remove NAME  Revoke a user; at least one user must remain.' \
         '  user link NAME    Print the direct link and optional relay link.' \
         '  user list | users List user names without credentials.'
@@ -21,16 +24,22 @@ usage() {
 action=${1:-setup}
 user_action=
 user_name=
+new_name=
 case "$action" in
     user)
         user_action=${2:-list}
         case "$user_action" in
-            list) [ "$#" -le 2 ] || die 'Usage: sh stack.sh user list' ;;
-            add|remove|link)
+            list|details) [ "$#" -le 2 ] || die "Usage: sh stack.sh user $user_action" ;;
+            add|remove|link|enable|disable)
                 [ "$#" -eq 3 ] || die "Usage: sh stack.sh user $user_action NAME"
                 user_name=$3
                 ;;
-            *) die 'User commands: add, remove, link, list' ;;
+            rename)
+                [ "$#" -eq 4 ] || die 'Usage: sh stack.sh user rename NAME NEW_NAME'
+                user_name=$3
+                new_name=$4
+                ;;
+            *) die 'User commands: add, remove, rename, enable, disable, link, list, details' ;;
         esac
         ;;
     users) [ "$#" -eq 1 ] || die 'Usage: sh stack.sh users'; user_action=list ;;
