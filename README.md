@@ -12,7 +12,7 @@ domain or subdomain directly at the VPS and allow inbound TCP 80 and 443.
 Upload or clone this project, enter its directory, then run:
 
 ```sh
-sh stack.sh
+sh ctl setup
 ```
 
 Enter the hostname and certificate contact email when prompted. The script
@@ -21,17 +21,17 @@ configuration and starts the bundled Traefik and Caddy services. Repeat runs
 keep the existing credentials and certificates.
 
 ```sh
-sh stack.sh check
-sh stack.sh status
+sh ctl check
+sh ctl status
 ```
 
 The first account is named `default`. Add family members and list accounts with:
 
 ```sh
-sh stack.sh user add mom
-sh stack.sh user add dad
-sh stack.sh users
-sh stack.sh user link mom
+sh ctl user add mom
+sh ctl user add dad
+sh ctl users
+sh ctl user link mom
 ```
 
 Client files are saved under `clients/NAME/`. Only `user link NAME` explicitly

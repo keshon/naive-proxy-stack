@@ -58,8 +58,8 @@ services:
     restart: unless-stopped
     networks: [proxy, uot]
     environment:
-      NAIVE_DOMAIN: ${NAIVE_DOMAIN:?Run sh stack.sh setup}
-      ACME_EMAIL: ${ACME_EMAIL:?Run sh stack.sh setup}
+      NAIVE_DOMAIN: ${NAIVE_DOMAIN:?Run sh ctl setup}
+      ACME_EMAIL: ${ACME_EMAIL:?Run sh ctl setup}
       TZ: ${TZ:-UTC}
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro

@@ -54,7 +54,7 @@ least one enabled account. Link responses contain passwords. Legacy accounts
 have no recorded creation date.
 
 To evaluate locally, point the panel at a scratch copy of the stack with
-an example `.env` and run `sh stack.sh generate` in that copy. Then run
+an example `.env` and run `sh ctl generate` in that copy. Then run
 `go run ./panel -stack /path/to/scratch-stack` from this repository. Set
 `RELAY_ADDRESS` in the scratch `.env` to try both copy buttons.
 
@@ -129,8 +129,8 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now naive-users-panel.service naive-users-panel-bridge.socket
 ```
 
-Add the following inside the existing proxy site block. Keep its existing
-forward-proxy and website handlers in place. The Basic Auth snippet should
+Copy the Caddyfile to `.state/Caddyfile` and add the following inside its proxy
+site block. Keep its existing forward-proxy and website handlers in place. The Basic Auth snippet should
 contain a dedicated username and a hash generated interactively with
 `docker compose exec naive caddy hash-password --algorithm bcrypt`.
 Save the line as `USERNAME HASH` in `data/caddy/panel-auth.caddy`, readable
@@ -148,12 +148,23 @@ handle_path /panel/* {
 }
 ```
 
+In the stack checkout, add the following to `compose.override.yaml` so
+`sh ctl` and direct Compose commands use the same host-specific Caddyfile.
+This override and the files under `.state/` are ignored by Git.
+
+```yaml
+services:
+  naive:
+    volumes:
+      - ./.state/Caddyfile:/etc/caddy/Caddyfile:ro
+```
+
 From the same checkout, verify the socket and validate the Caddyfile before
 recreating Caddy:
 
 ```sh
 curl --unix-socket data/caddy/panel.sock -H 'Host: notes.example.com' http://localhost/
-sh stack.sh validate
+sh ctl validate
 docker compose up -d --no-deps --force-recreate --wait naive
 ```
 

@@ -3,7 +3,7 @@
 `compose.yaml` owns service wiring. `Dockerfile` owns the Caddy and forwardproxy
 pins. `caddy/Caddyfile` owns TLS, authentication, destination ACLs and public site
 handling. `lib/users.sh` owns user storage, migration, exports and mutation
-rollback. `stack.sh` owns setup and commands; it parses `.env` as data and never
+rollback. `ctl` owns setup and commands; it parses `.env` as data and never
 sources it. Keep new settings in its allowlist and document them in `running.md`.
 
 ## Public examples
@@ -17,7 +17,7 @@ outside this repository.
 ## Checks
 
 ```sh
-for script in stack.sh lib/users.sh tests/run.sh; do sh -n "$script"; done
+for script in ctl lib/users.sh tests/run.sh; do sh -n "$script"; done
 sh tests/run.sh
 ```
 
@@ -30,8 +30,8 @@ Traefik or an authenticated public tunnel works.
 On a Docker host:
 
 ```sh
-NAIVE_DOMAIN=notes.example.com ACME_EMAIL=you@example.com sh stack.sh generate
-sh stack.sh validate
+NAIVE_DOMAIN=notes.example.com ACME_EMAIL=you@example.com sh ctl generate
+sh ctl validate
 ```
 
 Validation builds the pinned plugin image and validates the real Caddy config.

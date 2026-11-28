@@ -21,16 +21,16 @@ bundled Traefik uses it for discovery, following the reference project's model.
 ## Initial setup
 
 ```sh
-sh stack.sh setup
+sh ctl setup
 ```
 
 For unattended setup, set the two required values before the first run:
 
 ```sh
-NAIVE_DOMAIN=notes.example.com ACME_EMAIL=you@example.com sh stack.sh setup
+NAIVE_DOMAIN=notes.example.com ACME_EMAIL=you@example.com sh ctl setup
 ```
 
-Or copy `.env.example` to `.env`, edit it, then run `sh stack.sh up`.
+Or copy `.env.example` to `.env`, edit it, then run `sh ctl up`.
 An existing `.env` takes precedence over inherited settings. Values are literal
 unquoted strings: do not use shell expressions, inline comments or `export`.
 Unknown setting names are rejected. Credentials are generated independently of
@@ -38,7 +38,7 @@ Unknown setting names are rejected. Credentials are generated independently of
 
 Setup builds and validates before starting containers. A failed setup leaves its
 configuration and credentials in place for correction and retry. If startup
-partially succeeds, inspect `sh stack.sh logs`, correct the issue and rerun `up`,
+partially succeeds, inspect `sh ctl logs`, correct the issue and rerun `up`,
 or use `down` to stop this project's containers.
 
 ## Settings
@@ -82,7 +82,7 @@ Traefik behind Xray on a private port; that topology is not supported by this
 stack's external-mode recipe. Use a Traefik instance directly reachable on
 public 443 for the passthrough route.
 
-When switching modes, run `sh stack.sh down` first, edit `.env`, arrange the
+When switching modes, run `sh ctl down` first, edit `.env`, arrange the
 external Traefik if needed, and run `up`. The helper refuses to switch a recorded
 running deployment's mode without stopping it first. `down` targets only the
 `naive-proxy-stack` Compose project, never an independently deployed Traefik.
@@ -91,23 +91,24 @@ running deployment's mode without stopping it first. `down` targets only the
 
 | Command | Effect |
 | --- | --- |
-| `sh stack.sh setup` | Configure a fresh deployment, build, validate and start |
-| `sh stack.sh generate` | Configure and generate private client files without Docker |
-| `sh stack.sh validate` | Generate client files, ensure network, build image and validate Caddy without starting services |
-| `sh stack.sh up` | Build, validate and start configured services |
-| `sh stack.sh status` | Show this project's containers |
-| `sh stack.sh logs` | Show the last 100 lines of container logs |
-| `sh stack.sh client` | Regenerate all users' client files using saved credentials |
-| `sh stack.sh user add NAME` | Create credentials and client files for one user |
-| `sh stack.sh user rename NAME NEW_NAME` | Rename an account and keep its credentials |
-| `sh stack.sh user disable NAME` | Suspend proxy access and remove the account's exports |
-| `sh stack.sh user enable NAME` | Restore proxy access and exports using the same credentials |
-| `sh stack.sh user details` | List account status and known creation dates without credentials |
-| `sh stack.sh user remove NAME` | Revoke a user and remove their generated client files |
-| `sh stack.sh user link NAME` | Print that user's private connection link |
-| `sh stack.sh user list` / `sh stack.sh users` | List names without passwords |
-| `sh stack.sh check` | Request the public website with normal certificate verification |
-| `sh stack.sh down` | Remove this project's containers; keep external network and persistent files |
+| `sh ctl` | Show command help |
+| `sh ctl setup` | Configure a fresh deployment, build, validate and start |
+| `sh ctl generate` | Configure and generate private client files without Docker |
+| `sh ctl validate` | Generate client files, ensure network, build image and validate Caddy without starting services |
+| `sh ctl up` | Build, validate and start configured services |
+| `sh ctl status` | Show this project's containers |
+| `sh ctl logs` | Show the last 100 lines of container logs |
+| `sh ctl client` | Regenerate all users' client files using saved credentials |
+| `sh ctl user add NAME` | Create credentials and client files for one user |
+| `sh ctl user rename NAME NEW_NAME` | Rename an account and keep its credentials |
+| `sh ctl user disable NAME` | Suspend proxy access and remove the account's exports |
+| `sh ctl user enable NAME` | Restore proxy access and exports using the same credentials |
+| `sh ctl user details` | List account status and known creation dates without credentials |
+| `sh ctl user remove NAME` | Revoke a user and remove their generated client files |
+| `sh ctl user link NAME` | Print that user's private connection link |
+| `sh ctl user list` / `sh ctl users` | List names without passwords |
+| `sh ctl check` | Request the public website with normal certificate verification |
+| `sh ctl down` | Remove this project's containers; keep external network and persistent files |
 
 Do not use shell tracing (`sh -x`) when handling credentials. The helper does not
 print client contents, but the exported files contain the proxy password. Its
@@ -123,13 +124,13 @@ user command, keeping the login and password as `default`. The obsolete file is
 removed after the registry is validated. Existing imported profiles keep working.
 
 ```sh
-sh stack.sh user add mom
-sh stack.sh user add dad
-sh stack.sh user list
+sh ctl user add mom
+sh ctl user add dad
+sh ctl user list
 # The shorter alias:
-sh stack.sh users
-sh stack.sh user link mom
-sh stack.sh user remove dad
+sh ctl users
+sh ctl user link mom
+sh ctl user remove dad
 ```
 
 Names are local labels of 1-32 lowercase letters, digits, underscores or hyphens,
@@ -138,7 +139,7 @@ The same person's profile can be used on several devices. Duplicate names,
 unknown users and removal of the last remaining user are rejected.
 
 Exports live at `clients/NAME/naive.json` and `clients/NAME/share-link.txt`.
-With `RELAY_ADDRESS` configured, `sh stack.sh client` also creates
+With `RELAY_ADDRESS` configured, `sh ctl client` also creates
 `clients/NAME/share-link-2hop.txt` for every existing user. This command
 uses saved credentials and requires no proxy restart. See the
 [two-hop client setup](clients.md#optional-two-hop-profile).
@@ -172,7 +173,7 @@ Static content changes do not require an image rebuild.
 
 ## Verification and troubleshooting
 
-Run `sh stack.sh check` after certificate issuance. A trusted public HTTPS
+Run `sh ctl check` after certificate issuance. A trusted public HTTPS
 response checks DNS, reachability, the TLS route and the website, but does not
 check authentication, proxy forwarding or your Russian ISP's filtering.
 Complete the [authenticated client test](clients.md#verification) separately.

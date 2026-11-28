@@ -34,7 +34,7 @@ type panel struct {
 }
 
 func main() {
-	root := flag.String("stack", ".", "directory containing stack.sh")
+	root := flag.String("stack", ".", "directory containing ctl")
 	shell := flag.String("shell", "sh", "shell executable")
 	port := flag.Uint("port", 8090, "IPv4 loopback port (0 picks a free port)")
 	publicHost := flag.String("public-host", "", "optional public hostname used by the HTTPS reverse proxy")
@@ -44,7 +44,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	_, err = os.Stat(filepath.Join(rootPath, "stack.sh"))
+	_, err = os.Stat(filepath.Join(rootPath, "ctl"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -263,10 +263,10 @@ func (p *panel) link(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *panel) command(args ...string) (string, error) {
-	// Allow stack.sh to finish its transaction even if the browser disconnects.
+	// Allow ctl to finish its transaction even if the browser disconnects.
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	cmd := exec.Command(p.shell, append([]string{"stack.sh", "user"}, args...)...)
+	cmd := exec.Command(p.shell, append([]string{"ctl", "user"}, args...)...)
 	cmd.Dir = p.root
 	output, err := cmd.Output()
 	if err == nil {
@@ -282,7 +282,7 @@ func (p *panel) command(args ...string) (string, error) {
 			}
 		}
 	}
-	log.Printf("stack.sh user %s: %v", args[0], err)
+	log.Printf("ctl user %s: %v", args[0], err)
 	return "", errors.New("The stack command failed. Check the stack from its terminal.")
 }
 

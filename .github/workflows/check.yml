@@ -14,16 +14,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Shell checks
         run: |
-          for script in stack.sh lib/users.sh tests/run.sh; do sh -n "$script"; done
+          for script in ctl lib/users.sh tests/run.sh; do sh -n "$script"; done
           sh tests/run.sh
       - name: Generate test configuration
-        run: NAIVE_DOMAIN=notes.example.com ACME_EMAIL=test@example.com sh stack.sh generate
+        run: NAIVE_DOMAIN=notes.example.com ACME_EMAIL=test@example.com sh ctl generate
       - name: Render both Compose modes
         run: |
           docker compose --profile bundled config --quiet
           docker compose config --quiet
       - name: Build and validate Caddy
-        run: sh stack.sh validate
+        run: sh ctl validate
       - name: Check private bind mount access
         run: |
           test "$(stat -c %a .state/auth.caddy)" = 600
@@ -35,9 +35,9 @@ jobs:
           '
       - name: Validate multiple users
         run: |
-          sh stack.sh user add mom
-          sh stack.sh user add dad
-          sh stack.sh users
-          sh stack.sh validate
-          sh stack.sh user remove dad
-          sh stack.sh validate
+          sh ctl user add mom
+          sh ctl user add dad
+          sh ctl users
+          sh ctl validate
+          sh ctl user remove dad
+          sh ctl validate

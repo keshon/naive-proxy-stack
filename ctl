@@ -5,8 +5,8 @@ ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 cd "$ROOT"
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 usage() {
-    printf '%s\n' 'Usage: sh stack.sh [setup|generate|validate|up|down|status|logs|client|check|users|user ...]' \
-        '  setup     Prompt for initial settings, build and start (default).' \
+    printf '%s\n' 'Usage: sh ctl COMMAND [ARG]' \
+        '  setup     Prompt for initial settings, build and start.' \
         '  generate  Prepare private credentials and client files without Docker.' \
         '  validate  Build image, validate Compose and Caddy; do not start services.' \
         '  up        Build, validate and start configured services.' \
@@ -21,7 +21,7 @@ usage() {
         '  user link NAME    Print the direct link and optional relay link.' \
         '  user list | users List user names without credentials.'
 }
-action=${1:-setup}
+action=${1:-help}
 user_action=
 user_name=
 new_name=
@@ -29,24 +29,24 @@ case "$action" in
     user)
         user_action=${2:-list}
         case "$user_action" in
-            list|details) [ "$#" -le 2 ] || die "Usage: sh stack.sh user $user_action" ;;
+            list|details) [ "$#" -le 2 ] || die "Usage: sh ctl user $user_action" ;;
             add|remove|link|enable|disable)
-                [ "$#" -eq 3 ] || die "Usage: sh stack.sh user $user_action NAME"
+                [ "$#" -eq 3 ] || die "Usage: sh ctl user $user_action NAME"
                 user_name=$3
                 ;;
             rename)
-                [ "$#" -eq 4 ] || die 'Usage: sh stack.sh user rename NAME NEW_NAME'
+                [ "$#" -eq 4 ] || die 'Usage: sh ctl user rename NAME NEW_NAME'
                 user_name=$3
                 new_name=$4
                 ;;
             *) die 'User commands: add, remove, rename, enable, disable, link, list, details' ;;
         esac
         ;;
-    users) [ "$#" -eq 1 ] || die 'Usage: sh stack.sh users'; user_action=list ;;
+    users) [ "$#" -eq 1 ] || die 'Usage: sh ctl users'; user_action=list ;;
     setup|generate|validate|up|down|status|logs|client|check)
         [ "$#" -le 1 ] || die 'Expected one command'
         ;;
-    -h|--help) usage; exit 0 ;;
+    help|-h|--help) usage; exit 0 ;;
     *) usage >&2; exit 1 ;;
 esac
 
@@ -125,7 +125,10 @@ docker_required() {
 
 compose() {
     if [ "$TRAEFIK_MODE" = bundled ]; then set -- --profile bundled "$@"; fi
-    # Ignore an inherited COMPOSE_FILE or implicit override from another project.
+    if [ -f "$ROOT/compose.override.yaml" ]; then
+        set -- -f "$ROOT/compose.override.yaml" "$@"
+    fi
+    # Select this checkout's files even if COMPOSE_FILE was inherited.
     docker compose --project-directory "$ROOT" --env-file "$ROOT/.env" -p naive-proxy-stack \
         -f "$ROOT/compose.yaml" "$@"
 }
@@ -147,7 +150,7 @@ validate_caddy() {
 load_env
 defaults
 if [ "$action" = setup ] || [ "$action" = generate ]; then configure; fi
-[ -f .env ] || die 'Run sh stack.sh setup or copy .env.example to .env'
+[ -f .env ] || die 'Run sh ctl setup or copy .env.example to .env'
 validate_settings
 
 case "$action" in
@@ -184,7 +187,7 @@ case "$action" in
     setup|up|validate)
         if [ "$action" != validate ] && [ -f .state/deployed-mode ] &&
             [ "$(cat .state/deployed-mode)" != "$TRAEFIK_MODE" ]; then
-            die 'Stop the previous deployment with sh stack.sh down before switching TRAEFIK_MODE'
+            die 'Stop the previous deployment with sh ctl down before switching TRAEFIK_MODE'
         fi
         prepare_network
         [ ! -L data ] && [ ! -L data/caddy ] && [ ! -L data/config ] || die 'Data directories must not be symlinks'
@@ -195,7 +198,7 @@ case "$action" in
         [ "$action" != validate ] || exit 0
         compose up -d --wait --wait-timeout 180
         printf '%s\n' "$TRAEFIK_MODE" > .state/deployed-mode
-        printf 'Containers are healthy. Certificate issuance may still be in progress.\nRun: sh stack.sh check\n'
+        printf 'Containers are healthy. Certificate issuance may still be in progress.\nRun: sh ctl check\n'
         ;;
     down)
         compose --profile bundled down

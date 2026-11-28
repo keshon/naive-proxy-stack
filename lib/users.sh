@@ -134,9 +134,9 @@ users_cleanup() {
     result=$?
     if [ -n "$user_backup" ]; then
         mv "$user_backup" "$ROOT/.state/users"
-        users_generate || printf 'Could not regenerate restored client files; run sh stack.sh client.\n' >&2
+        users_generate || printf 'Could not regenerate restored client files; run sh ctl client.\n' >&2
         if [ "$users_running" = true ]; then
-            users_restart || printf 'Could not restart restored Caddy; run sh stack.sh up.\n' >&2
+            users_restart || printf 'Could not restart restored Caddy; run sh ctl up.\n' >&2
         fi
         printf 'User change failed; previous credentials restored.\n' >&2
     fi
@@ -234,6 +234,6 @@ users_command() {
     if [ "$users_running" = true ]; then
         printf 'Applied to Caddy. Existing connections may reconnect.\n'
     else
-        printf 'Saved locally. Run sh stack.sh up to apply when the server is ready.\n'
+        printf 'Saved locally. Run sh ctl up to apply when the server is ready.\n'
     fi
 }

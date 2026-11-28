@@ -251,8 +251,8 @@ cd /opt/dockers/notes-blog
 docker compose stop notes-blog
 ```
 
-Do not run `stack.sh down` to update or remove the blog; that would stop the
-separate proxy stack. If the blog is unavailable while Caddy still points to it,
+To stop the blog independently, run the command above from the blog checkout.
+Running `sh ctl down` from the proxy checkout stops the proxy stack. If the blog is unavailable while Caddy still points to it,
 ordinary website requests can return 502; use the static-site rollback to restore
 the starter page.
 

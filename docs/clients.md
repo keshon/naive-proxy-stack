@@ -1,7 +1,7 @@
 # Clients
 
 The helper writes `clients/NAME/naive.json` and `clients/NAME/share-link.txt`, both
-containing credentials. Run `sh stack.sh user link NAME` to display that person's
+containing credentials. Run `sh ctl user link NAME` to display that person's
 link. Transfer it privately. The JSON is the upstream NaïveProxy command-
 line configuration; the share link uses `naive+https://` for compatible GUI clients.
 Import support can vary by client release; use manual entry when needed.
@@ -9,8 +9,8 @@ Import support can vary by client release; use manual entry when needed.
 ### Optional two-hop profile
 
 After deploying the entry relay, set `RELAY_ADDRESS` to its IPv4 address in the
-exit stack's `.env`, then run `sh stack.sh client`. Each user gets a
-`share-link-2hop.txt` alongside the existing direct link. `sh stack.sh user link NAME`
+exit stack's `.env`, then run `sh ctl client`. Each user gets a
+`share-link-2hop.txt` alongside the existing direct link. `sh ctl user link NAME`
 prints the direct link first and the relay link second. Both use the same credentials.
 Clear `RELAY_ADDRESS` and regenerate to remove the relay exports.
 

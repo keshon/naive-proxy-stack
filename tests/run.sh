@@ -4,7 +4,7 @@ ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/project" "$work/bin"
-cp "$ROOT/stack.sh" "$ROOT/compose.yaml" "$work/project/"
+cp "$ROOT/ctl" "$ROOT/compose.yaml" "$work/project/"
 cp -R "$ROOT/lib" "$work/project/"
 cd "$work/project"
 export NAIVE_DOMAIN=notes.example.com ACME_EMAIL=test@example.com
@@ -31,10 +31,16 @@ chmod +x "$work/bin/docker"
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 reject() {
-    if sh stack.sh "$@" > "$work/rejected" 2>&1; then fail "Unexpected success: $*"; fi
+    if sh ctl "$@" > "$work/rejected" 2>&1; then fail "Unexpected success: $*"; fi
 }
 
-sh stack.sh generate > "$work/output"
+sh ctl > "$work/help"
+grep -Fq 'Usage: sh ctl COMMAND' "$work/help" || fail 'Bare ctl did not show help'
+sh ctl help > "$work/explicit-help"
+cmp "$work/help" "$work/explicit-help" || fail 'Bare ctl differs from help'
+[ ! -e .env ] && [ ! -e .state ] && [ ! -e "$DOCKER_CALLS" ] || fail 'Help changed deployment state'
+
+sh ctl generate > "$work/output"
 [ -s .state/users ] && [ -s .state/auth.caddy ] && [ -s clients/naive.json ] || fail 'Missing generated files'
 cp .state/users "$work/credentials"
 cp .env "$work/env"
@@ -42,7 +48,7 @@ password=$(cut -d: -f3 .state/users)
 if grep -Fq "$password" "$work/output"; then fail 'Password printed during generation'; fi
 grep -Fq '"listen": "socks://127.0.0.1:1080"' clients/naive.json || fail 'Client listener is not loopback'
 grep -Fq '@notes.example.com' clients/share-link.txt || fail 'Share link hostname missing'
-sh stack.sh generate >/dev/null
+sh ctl generate >/dev/null
 cmp .state/users "$work/credentials" || fail 'Repeat generation rotated credentials'
 [ ! -e .state/lock ] || fail 'Lock was not released'
 [ ! -e "$DOCKER_CALLS" ] || fail 'Generate invoked Docker'
@@ -67,19 +73,19 @@ rmdir .state/lock
 printf 'malformed\n' > .state/users
 reject client
 cp "$work/credentials" .state/users
-sh stack.sh client >/dev/null
+sh ctl client >/dev/null
 
-sh stack.sh validate > "$work/output"
+sh ctl validate > "$work/output"
 grep -Fq -- '--profile bundled build naive' "$DOCKER_CALLS" || fail 'Bundled build profile missing'
 grep -Fq 'caddy validate --config /etc/caddy/Caddyfile' "$DOCKER_CALLS" || fail 'Caddy validation missing'
 if grep -Fq 'up -d' "$DOCKER_CALLS"; then fail 'Validation started services'; fi
 
-sh stack.sh up >/dev/null
+sh ctl up >/dev/null
 grep -Fq 'up -d --wait --wait-timeout 180' "$DOCKER_CALLS" || fail 'Startup does not wait'
 [ "$(cat .state/deployed-mode)" = bundled ] || fail 'Missing deployed-mode marker'
 printf '\nTRAEFIK_MODE=external\n' >> .env
 reject up
-sh stack.sh down >/dev/null
+sh ctl down >/dev/null
 [ ! -e .state/deployed-mode ] || fail 'Down retained deployed-mode marker'
 cmp .state/users "$work/credentials" || fail 'Down changed credentials'
 if grep -Eq 'down .*--volumes|down .*-v' "$DOCKER_CALLS"; then fail 'Down deletes volumes'; fi
@@ -90,7 +96,7 @@ reject up
 if grep -Fq 'network create' "$DOCKER_CALLS"; then fail 'External mode created a network'; fi
 export MISSING_NETWORK=false
 : > "$DOCKER_CALLS"
-sh stack.sh up >/dev/null
+sh ctl up >/dev/null
 if grep -Fq -- '--profile bundled' "$DOCKER_CALLS"; then fail 'External startup enabled bundled Traefik'; fi
 cmp .state/users "$work/credentials" || fail 'External deployment changed credentials'
 if grep -Fq "$password" "$DOCKER_CALLS"; then fail 'Password exposed in Docker arguments'; fi
@@ -99,24 +105,24 @@ if grep -Fq "$password" "$DOCKER_CALLS"; then fail 'Password exposed in Docker a
 legacy_login=$(cut -d: -f2 .state/users)
 printf '%s\n%s\n' "$legacy_login" "$password" > .state/credentials
 rm .state/users
-sh stack.sh client >/dev/null
+sh ctl client >/dev/null
 cut -d: -f1-3 "$work/credentials" > "$work/legacy-registry"
 cmp .state/users "$work/legacy-registry" || fail 'Migration changed credentials'
 [ ! -e .state/credentials ] || fail 'Migration left the obsolete credential store'
 grep -Fq "$legacy_login:$password@" clients/naive.json || fail 'Migration broke the legacy client path'
 
-sh stack.sh user add mom > "$work/output"
+sh ctl user add mom > "$work/output"
 [ -s clients/mom/naive.json ] && [ -s clients/mom/share-link.txt ] || fail 'Missing per-user exports'
 [ "$(wc -l < .state/auth.caddy | tr -d ' ')" = 2 ] || fail 'Caddy does not include both users'
 mom_password=$(awk -F: '$1 == "mom" {print $3}' .state/users)
 [ "$mom_password" != "$password" ] || fail 'Users share a password'
 if grep -Fq "$mom_password" "$work/output"; then fail 'Add printed a password'; fi
-sh stack.sh users > "$work/list"
-sh stack.sh user list > "$work/list2"
+sh ctl users > "$work/list"
+sh ctl user list > "$work/list2"
 cmp "$work/list" "$work/list2" || fail 'List aliases differ'
 grep -qx mom "$work/list" || fail 'User list missing mom'
 if grep -Fq "$mom_password" "$work/list"; then fail 'List contains credentials'; fi
-sh stack.sh user link mom > "$work/link"
+sh ctl user link mom > "$work/link"
 cmp "$work/link" clients/mom/share-link.txt || fail 'Link command differs from export'
 reject user add mom
 reject user remove missing
@@ -129,10 +135,10 @@ cp .state/users "$work/two-users"
 # A running deployment must validate and recreate Caddy to activate credentials.
 export RUNNING_NAIVE=true
 : > "$DOCKER_CALLS"
-sh stack.sh user add dad >/dev/null
+sh ctl user add dad >/dev/null
 grep -Fq 'caddy validate --config' "$DOCKER_CALLS" || fail 'Live change skipped validation'
 grep -Fq 'up -d --no-deps --force-recreate --wait --wait-timeout 180 naive' "$DOCKER_CALLS" || fail 'Live change did not recreate Caddy'
-sh stack.sh user remove dad >/dev/null
+sh ctl user remove dad >/dev/null
 cmp .state/users "$work/two-users" || fail 'Removal changed remaining users'
 [ ! -e clients/dad/share-link.txt ] || fail 'Removal left a client link'
 
@@ -154,27 +160,34 @@ cmp .state/auth.caddy "$work/auth" || fail 'Failed startup changed auth'
 cmp clients/mom/share-link.txt "$work/mom-link" || fail 'Failed startup lost restored client export'
 export FAIL_RESTART_ONCE=false
 
-sh stack.sh user remove default >/dev/null
+sh ctl user remove default >/dev/null
 [ ! -e clients/naive.json ] && [ ! -e clients/share-link.txt ] || fail 'Removing default left legacy exports'
 reject user remove mom
-sh stack.sh users > "$work/list"
+sh ctl users > "$work/list"
 grep -qx mom "$work/list" || fail 'Last-user guard lost mom'
-sh stack.sh generate >/dev/null
+sh ctl generate >/dev/null
 [ "$(wc -l < .state/users | tr -d ' ')" = 1 ] || fail 'Generation recreated default'
 # Account metadata and mutations use the same registry and preserve credentials.
-sh stack.sh user add spare >/dev/null
-sh stack.sh user link spare > "$work/spare-link"
-sh stack.sh user rename spare renamed >/dev/null
+sh ctl user add spare >/dev/null
+sh ctl user link spare > "$work/spare-link"
+sh ctl user rename spare renamed >/dev/null
 [ ! -e clients/spare/share-link.txt ] || fail 'Rename left the old export'
 sed 's/#NaiveProxy-spare$/#NaiveProxy-renamed/' "$work/spare-link" > "$work/renamed-link"
 cmp "$work/renamed-link" clients/renamed/share-link.txt || fail 'Rename changed credentials'
-sh stack.sh user disable renamed >/dev/null
+sh ctl user disable renamed >/dev/null
 [ ! -e clients/renamed/share-link.txt ] || fail 'Disable left an export'
 reject user link renamed
-sh stack.sh user details > "$work/details"
+sh ctl user details > "$work/details"
 grep -Eq '^renamed:disabled:[0-9]{4}-[0-9]{2}-[0-9]{2}$' "$work/details" || fail 'Missing account status or creation date'
 reject user disable mom
-sh stack.sh user enable renamed >/dev/null
+sh ctl user enable renamed >/dev/null
 cmp "$work/renamed-link" clients/renamed/share-link.txt || fail 'Enable changed credentials'
+
+# Explicit Compose arguments must retain this checkout's private override.
+printf 'services: {}\n' > compose.override.yaml
+: > "$DOCKER_CALLS"
+COMPOSE_FILE=unrelated.yaml sh ctl status >/dev/null
+grep -Fq -- "-f $(pwd)/compose.yaml -f $(pwd)/compose.override.yaml" "$DOCKER_CALLS" ||
+    fail 'ctl ignored the local Compose override'
 
 printf 'PASS: generation, migration, users, rollback, lifecycle and external mode\n'
