@@ -67,6 +67,49 @@ For voice, open About and long-press the app version to enable developer mode.
 Open Settings → Misc settings → Experimental flags, add `singuot=true` on its own line, then
 turn on **Enable UDP over TCP** in the Naïve profile and reconnect the VPN.
 
+## Split tunneling for Russian sites
+
+Apply these rules on the device after importing your NaïveProxy profiles. The
+same rules work with the one-hop and two-hop profiles. Destinations matched by
+a direct rule see your ISP's public IP. Proxied destinations see the exit VPS IP.
+
+### v2rayN on Windows
+
+1. In **Settings → Regional presets**, select **Russia** to use the RunetFreedom
+   geo sources.
+2. In **Settings → Routing settings**, select **Всё, кроме РФ**. If the preset
+   is missing, create a ruleset and use **Import rules from URL** with the
+   [preset JSON](https://raw.githubusercontent.com/runetfreedom/russia-v2ray-custom-routing-list/main/v2rayN/all_except_ru.json).
+   Save and select that ruleset.
+3. Review the bundled rules. The preset also bypasses private networks and
+   BitTorrent, and blocks ads. Disable the BitTorrent and ad rules if you want
+   those connections to follow the proxy default.
+4. Keep **TUN mode** enabled if the rules should apply to apps that ignore the
+   system proxy.
+
+See the [v2rayN routing settings](https://github.com/2dust/v2rayN/wiki/Description-of-some-ui#路由设置).
+
+### Exclave on Android
+
+1. In **Settings**, set **geosite.dat URL** to
+   [RunetFreedom geosite.dat](https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geosite.dat)
+   and **geoip.dat URL** to
+   [RunetFreedom geoip.dat](https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geoip.dat).
+   Update both assets.
+2. In **Route**, create two enabled rules with outbound **Bypass / Обход**.
+   Put `geosite:ru-available-only-inside` in the **Domain** field of the first
+   rule and `geoip:ru` in the **IP** field of the second.
+3. Keep unmatched traffic on **Proxy** and reconnect in VPN mode. Place explicit
+   proxy exceptions above the bypass rules if an app such as Discord or Telegram
+   must always use the tunnel.
+
+See the [Exclave routing guide](https://github.com/ExclaveNetwork/Exclave/wiki/Route).
+
+With either profile connected, open a site covered by the bypass rules and an
+unmatched site. Check the client log for `direct` or `bypass` on the first
+connection and `proxy` on the second. To return to full tunneling, select your
+previous routing ruleset in v2rayN or disable the two bypass rules in Exclave.
+
 ## Verification
 
 With the upstream client running on local SOCKS port 1080:

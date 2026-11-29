@@ -46,7 +46,7 @@ your ISP. No transport here guarantees passage through censorship or allowlists.
 
 - [Running and recovery](docs/running.md): prerequisites, settings, existing
   Traefik, commands, certificates, updates and backups.
-- [Clients](docs/clients.md): desktop and Android setup and tunnel verification.
+- [Clients](docs/clients.md): desktop and Android setup, [split tunneling](docs/clients.md#split-tunneling-for-russian-sites), and tunnel verification.
 - [Go blog behind Caddy](docs/notes-blog.md): separate Compose deployment, shared
   network, website routing, release updates and rollback to the starter page.
 - [Architecture](docs/architecture.md): routing, certificate ownership and state.
