@@ -25,3 +25,8 @@ relay and its Traefik route.
 
 Set `RELAY_ADDRESS` on the exit stack to generate
 [optional relay links](../docs/clients.md#optional-two-hop-profile).
+
+For a chained route, point `NAIVE_UPSTREAM` to the next relay's reachable
+listener. Keep each relay's TLS routing configured for the exit hostname.
+Only the final endpoint terminates TLS. Use one upstream per listener and
+document the path in the exit's [named routes](../docs/running.md#named-routes).

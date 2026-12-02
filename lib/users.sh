@@ -1,6 +1,8 @@
 #!/bin/sh
 # Legacy rows end at password. New rows add enabled/disabled and an optional creation date and subscription token.
 candidate=
+route_candidate=
+route_exports_dirty=false
 
 valid_user_name() {
     case "$1" in ''|[!a-z]*|*[!a-z0-9_-]*) return 1 ;; esac
@@ -77,12 +79,20 @@ users_prepare() {
 }
 
 share_link() {
-    if [ "$1" = relay ]; then
-        printf 'naive+https://%s:%s@%s:443?sni=%s#NaiveProxy-%s-2hop\n' \
-            "$login" "$secret" "$RELAY_ADDRESS" "$NAIVE_DOMAIN" "$name"
+    fragment=$(route_label_fragment "$1")
+    if [ -n "$fragment" ]; then
+        if [ "$1" = direct ]; then
+            printf 'naive+https://%s:%s@%s:443#%s\n' "$login" "$secret" "$NAIVE_DOMAIN" "$fragment"
+        else
+            printf 'naive+https://%s:%s@%s?sni=%s#%s\n' "$login" "$secret" "$2" "$NAIVE_DOMAIN" "$fragment"
+        fi
         return
     fi
-    printf 'naive+https://%s:%s@%s:443#NaiveProxy-%s\n' "$login" "$secret" "$NAIVE_DOMAIN" "$name"
+    case "$1" in
+        direct) printf 'naive+https://%s:%s@%s:443#NaiveProxy-%s\n' "$login" "$secret" "$NAIVE_DOMAIN" "$name" ;;
+        relay) printf 'naive+https://%s:%s@%s?sni=%s#NaiveProxy-%s-2hop\n' "$login" "$secret" "$2" "$NAIVE_DOMAIN" "$name" ;;
+        *) printf 'naive+https://%s:%s@%s?sni=%s#NaiveProxy-%s-via-%s\n' "$login" "$secret" "$2" "$NAIVE_DOMAIN" "$name" "$1" ;;
+    esac
 }
 
 subscription_feed() {
@@ -94,8 +104,7 @@ subscription_feed() {
     IFS=: read -r name login secret state created token <<EOF
 $account
 EOF
-    share_link direct
-    if [ -n "$RELAY_ADDRESS" ]; then share_link relay; fi
+    route_links
 }
 
 subscription_command() {
@@ -137,11 +146,24 @@ write_client() {
     mv "$link_tmp" "$target/share-link.txt" || return 1
     if [ -n "$RELAY_ADDRESS" ]; then
         link_tmp=$(mktemp "$target/.link.XXXXXX") || return 1
-        share_link relay > "$link_tmp" || return 1
+        share_link relay "$RELAY_ADDRESS:443" > "$link_tmp" || return 1
         mv "$link_tmp" "$target/share-link-2hop.txt" || return 1
     else
         rm -f "$target/share-link-2hop.txt" || return 1
     fi
+    for export_file in "$target"/share-link-route-*.txt; do
+        [ -f "$export_file" ] || continue
+        rm -f "$export_file" || return 1
+    done
+    [ -n "$routes" ] || return 0
+    while read -r route_id entry following; do
+        [ "$route_id" != relay ] || continue
+        link_tmp=$(mktemp "$target/.link.XXXXXX") || return 1
+        share_link "$route_id" "$entry" > "$link_tmp" || return 1
+        mv "$link_tmp" "$target/share-link-route-$route_id.txt" || return 1
+    done <<EOF
+$routes
+EOF
 }
 
 user_enabled() {
@@ -163,12 +185,12 @@ users_generate() (
         folder=${directory%/}; folder=${folder##*/}
         valid_user_name "$folder" || continue
         if ! user_enabled "$folder" "$registry"; then
-            rm -f "$directory/naive.json" "$directory/share-link.txt" "$directory/share-link-2hop.txt" || exit 1
+            rm -f "$directory/naive.json" "$directory/share-link.txt" "$directory/share-link-2hop.txt" "$directory"/share-link-route-*.txt || exit 1
             rmdir "$directory" 2>/dev/null || :
         fi
     done
     if ! user_enabled default "$registry"; then
-        rm -f clients/naive.json clients/share-link.txt clients/share-link-2hop.txt || exit 1
+        rm -f clients/naive.json clients/share-link.txt clients/share-link-2hop.txt clients/share-link-route-*.txt || exit 1
     fi
 )
 
@@ -177,6 +199,13 @@ users_cleanup() {
     if [ -n "$candidate" ]; then
         rm -f "$candidate" || printf 'Could not remove the unpublished registry candidate.\n' >&2
         users_generate .state/users || printf 'Could not restore client files; run sh ctl client.\n' >&2
+    fi
+    if [ -n "$route_candidate" ]; then
+        rm -f "$route_candidate" || :
+        if [ "$route_exports_dirty" = true ]; then
+            (routes_load; users_generate .state/users) ||
+                printf 'Could not restore route exports; run sh ctl client.\n' >&2
+        fi
     fi
     rmdir "$ROOT/.state/lock"
     exit "$result"
@@ -207,11 +236,18 @@ users_command() {
     esac
     if [ "$user_action" = link ]; then
         user_enabled "$user_name" || die "User is disabled: $user_name"
-        users_generate .state/users
-        cat "clients/$user_name/share-link.txt"
-        if [ -n "$RELAY_ADDRESS" ]; then
-            cat "clients/$user_name/share-link-2hop.txt"
-        fi
+        IFS=: read -r name login secret state created token <<EOF
+$(awk -F: -v user="$user_name" '$1 == user {print; exit}' .state/users)
+EOF
+        case "$profile_route" in
+            direct) share_link direct ;;
+            '') route_links ;;
+            *)
+                valid_user_name "$profile_route" || die 'Invalid route ID'
+                entry=$(printf '%s\n' "$routes" | awk -v id="$profile_route" '$1==id {print $2; exit}')
+                [ -n "$entry" ] || die "Unknown route: $profile_route"
+                share_link "$profile_route" "$entry" ;;
+        esac
         return
     fi
     if [ "$user_action" = remove ]; then

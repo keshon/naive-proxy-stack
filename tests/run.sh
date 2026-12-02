@@ -191,4 +191,27 @@ COMPOSE_FILE=unrelated.yaml sh ctl status >/dev/null
 grep -Fq -- "-f $(pwd)/compose.yaml -f $(pwd)/compose.override.yaml" "$DOCKER_CALLS" ||
     fail 'ctl ignored the local Compose override'
 
+sh ctl user link mom direct > "$work/direct-before"
+printf '%s\n' 'entry-b 192.0.2.20' 'chain 192.0.2.30 192.0.2.20' > routes.conf
+sh ctl client >/dev/null
+sh ctl user link mom > "$work/all-routes"
+[ "$(wc -l < "$work/all-routes" | tr -d ' ')" = 3 ] || fail 'Named routes missing from exports'
+sh ctl user link mom direct > "$work/direct-after"
+cmp "$work/direct-before" "$work/direct-after" || fail 'Named routes changed the direct profile'
+sh ctl user link mom chain > "$work/chain"
+grep -Fq '@192.0.2.30:443?sni=notes.example.com' "$work/chain" || fail 'Chained link did not select its entry'
+cmp "$work/chain" clients/mom/share-link-route-chain.txt || fail 'Named file and selected link differ'
+reject user link mom unknown
+for bad in 'loop 192.0.2.20 192.0.2.20' 'direct 192.0.2.22' 'invalid 192.0.2.22:99999'; do
+    printf '%s\n' "$bad" > routes.conf
+    reject topology
+done
+printf '%s\n' 'a 192.0.2.20' 'b 192.0.2.20:443' > routes.conf
+reject topology
+printf '%s\n' 'a 192.0.2.20' 'b 192.0.2.30 192.0.2.20 192.0.2.40' > routes.conf
+reject topology
+rm routes.conf
+sh ctl client >/dev/null
+test ! -e clients/mom/share-link-route-chain.txt || fail 'Removed route left a generated export'
+
 printf 'PASS: generation, migration, users, rollback, lifecycle and external mode\n'

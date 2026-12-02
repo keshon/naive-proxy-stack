@@ -83,6 +83,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("POST /logout", p.signOut)
 	mux.HandleFunc("GET /details", p.details)
 	mux.HandleFunc("GET /setup", p.setup)
+	mux.HandleFunc("POST /setup/routes", p.saveRoute)
 	mux.HandleFunc("GET /operations/{id}", p.operation)
 	mux.HandleFunc("GET /users", p.users)
 	mux.HandleFunc("POST /users", p.add)
@@ -112,7 +113,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 		if r.Host == publicHost {
 			r = r.WithContext(context.WithValue(r.Context(), httpsPanel{}, true))
 		}
-		requiresSession := r.URL.Path == "/setup" || r.URL.Path == "/details" || r.URL.Path == "/users" || strings.HasPrefix(r.URL.Path, "/users/") || strings.HasPrefix(r.URL.Path, "/operations/")
+		requiresSession := r.URL.Path == "/setup" || strings.HasPrefix(r.URL.Path, "/setup/") || r.URL.Path == "/details" || r.URL.Path == "/users" || strings.HasPrefix(r.URL.Path, "/users/") || strings.HasPrefix(r.URL.Path, "/operations/")
 		if requiresSession && !p.sessions.valid(r) {
 			http.Error(w, "Sign in to manage users.", http.StatusUnauthorized)
 			return
@@ -171,17 +172,44 @@ func (p *panel) setup(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unable to read stack configuration.", http.StatusServiceUnavailable)
 		return
 	}
-	fields := strings.Split(strings.TrimSpace(string(output)), "\t")
+	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+	fields := strings.Split(lines[0], "\t")
 	if len(fields) != 3 {
 		http.Error(w, "Unexpected stack configuration.", http.StatusInternalServerError)
 		return
 	}
 
+	type route struct {
+		ID   string   `json:"id"`
+		Hops []string `json:"hops"`
+	}
+	routes := make([]route, 0, len(lines)-1)
+	labels := make(map[string]string)
+	for _, line := range lines[1:] {
+		if strings.HasPrefix(line, "@label\t") {
+			record := strings.SplitN(line, "\t", 3)
+			if len(record) != 3 {
+				http.Error(w, "Unexpected route label.", http.StatusInternalServerError)
+				return
+			}
+			labels[record[1]] = record[2]
+			continue
+		}
+		parts := strings.Fields(line)
+		if len(parts) < 2 {
+			http.Error(w, "Unexpected route configuration.", http.StatusInternalServerError)
+			return
+		}
+		routes = append(routes, route{ID: parts[0], Hops: parts[1:]})
+	}
+
 	writeJSON(w, http.StatusOK, struct {
-		Exit    string `json:"exit"`
-		Relay   string `json:"relay"`
-		Ingress string `json:"ingress"`
-	}{Exit: fields[0], Relay: fields[1], Ingress: fields[2]})
+		Exit    string            `json:"exit"`
+		Relay   string            `json:"relay"`
+		Ingress string            `json:"ingress"`
+		Routes  []route           `json:"routes"`
+		Labels  map[string]string `json:"labels,omitempty"`
+	}{Exit: fields[0], Relay: fields[1], Ingress: fields[2], Routes: routes, Labels: labels})
 }
 
 func (p *panel) users(w http.ResponseWriter, _ *http.Request) {
@@ -265,34 +293,35 @@ func (p *panel) change(w http.ResponseWriter, r *http.Request, action, name stri
 func (p *panel) link(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	route := r.PathValue("route")
-	if !username.MatchString(name) || (route != "direct" && route != "relay" && route != "routes") {
+	if !username.MatchString(name) || !username.MatchString(route) {
 		http.Error(w, "Invalid user or route.", http.StatusBadRequest)
 		return
 	}
-	output, err := p.command("link", name)
+	if route == "routes" {
+		_, err := p.command("link", name, "relay")
+		if err != nil && err.Error() != "Unknown route: relay" {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"relay": err == nil})
+		return
+	}
+
+	output, err := p.command("link", name, route)
+	if err != nil && strings.HasPrefix(err.Error(), "Unknown route: ") {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	links := strings.Fields(output)
-	if len(links) < 1 || len(links) > 2 {
+	link := strings.TrimSpace(output)
+	if !strings.HasPrefix(link, "naive+https://") || strings.ContainsAny(link, "\r\n") {
 		http.Error(w, "Unexpected link export.", http.StatusInternalServerError)
 		return
 	}
-
-	if route == "routes" {
-		writeJSON(w, http.StatusOK, map[string]bool{"relay": len(links) == 2})
-		return
-	}
-	if route == "relay" && len(links) == 1 {
-		http.Error(w, "Relay links are disabled.", http.StatusNotFound)
-		return
-	}
-	index := 0
-	if route == "relay" {
-		index = 1
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"link": links[index]})
+	writeJSON(w, http.StatusOK, map[string]string{"link": link})
 }
 
 func (p *panel) command(args ...string) (string, error) {
@@ -317,7 +346,7 @@ func (p *panel) command(args ...string) (string, error) {
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		message := strings.TrimSpace(string(exit.Stderr))
-		for _, prefix := range []string{"Error: User already exists:", "Error: Unknown user:", "Error: Cannot remove the last user", "Error: Keep at least one enabled user", "Error: User is disabled:", "Error: Another setup is running"} {
+		for _, prefix := range []string{"Error: User already exists:", "Error: Unknown user:", "Error: Unknown route:", "Error: Cannot remove the last user", "Error: Keep at least one enabled user", "Error: User is disabled:", "Error: Another setup is running"} {
 			if strings.HasPrefix(message, prefix) {
 				return "", errors.New(strings.TrimPrefix(message, "Error: "))
 			}

@@ -1,0 +1,61 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os/exec"
+	"regexp"
+	"strings"
+	"unicode"
+)
+
+var routeID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+
+func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Action string   `json:"action"`
+		ID     string   `json:"id"`
+		Label  string   `json:"label"`
+		Hops   []string `json:"hops"`
+	}
+	body := http.MaxBytesReader(w, r.Body, 4096)
+	decoder := json.NewDecoder(body)
+	err := decoder.Decode(&input)
+	if err != nil || decoder.Decode(new(any)) != io.EOF {
+		http.Error(w, "Invalid route data.", http.StatusBadRequest)
+		return
+	}
+
+	label := strings.TrimSpace(input.Label)
+	validAction := input.Action == "create" || input.Action == "edit" || input.Action == "rename"
+	validLabel := label != "" && len(label) <= 192 && strings.IndexFunc(label, unicode.IsControl) == -1
+	if !validAction || !validLabel || !routeID.MatchString(input.ID) || len(input.Hops) > 8 {
+		http.Error(w, "Invalid route action, ID, name or hop count.", http.StatusBadRequest)
+		return
+	}
+
+	// Let ctl complete publication or recovery even if the browser disconnects.
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
+
+	args := append([]string{"route", input.Action, input.ID, label}, input.Hops...)
+	cmd := p.ctlCommand(ctx, args...)
+	_, err = cmd.Output()
+	if err == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		message := strings.TrimSpace(string(exit.Stderr))
+		if strings.HasPrefix(message, "Error: ") {
+			http.Error(w, strings.TrimPrefix(message, "Error: "), http.StatusConflict)
+			return
+		}
+	}
+	http.Error(w, "Unable to save the route. Refresh Setup before retrying.", http.StatusServiceUnavailable)
+}

@@ -194,15 +194,18 @@ endpoint. Recreating Caddy can interrupt existing tunnels.
 
 ## Setup view
 
-Open **Setup** to see how the stack's configuration maps to the direct and
-two-hop profiles. The relay path appears when `RELAY_ADDRESS` is set. Both
-paths identify the same exit. The view also shows the ingress mode and the
-relay profile's TLS server name. It reads `.env` through `sh ctl topology`
-and does not run network health checks.
+Open **Setup** to see the configured routes branch from the device and converge
+at the same exit. Relay endpoints appear in connection order. **Copy profile**
+selects an individual route. Use **Add entry** for a relay that forwards to the
+exit, **Extend route** to prepend an entry to an existing path, and **Edit** to
+change a named route. **Rename** on Direct and the legacy relay changes only
+their displayed names. Review the path and relay settings before saving, then
+apply any wiring changes to the relays separately. See [named routes](running.md#named-routes) for
+configuration. Setup does not run network health checks.
 
 ## Private subscriptions
 
-In a user's row, **Direct** and **Two-hop** copy individual profiles.
+In a user's row, **Copy profile** lets you select Direct or a configured relay route.
 **Subscription** copies the private URL for all configured profiles. Use the
 row menu to replace or revoke that URL. The equivalents over SSH are:
 
@@ -213,7 +216,7 @@ sh ctl user subscription-revoke NAME
 ```
 
 Creating or copying reuses the same URL until you replace or revoke it. The
-feed contains the current direct profile plus the relay profile when configured.
+feed contains the direct profile and all configured relay routes.
 Renaming preserves the URL, disabling pauses it, and removing the account
 invalidates it. The token is backed up as part of `.state/users`.
 
@@ -237,5 +240,5 @@ user or replace their proxy credentials. See [subscription imports](clients.md#s
 ## UI preview
 
 Open the [UI kit preview](uikit/naive-proxy-stack.html) in a browser to try the
-Users page with sample accounts. Add `?relay=off` to preview a direct-only
-stack. Changes in the preview are reset when you refresh the page.
+Users page with sample accounts. Add `?relay=off` for direct-only or `?routes=parallel` for parallel entries.
+The default example includes a chain. Changes in the preview are reset when you refresh the page.

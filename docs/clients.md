@@ -21,6 +21,11 @@ after duplicating a working profile. The `singuot=true` flag exposes the toggle.
 The upstream CLI JSON remains a direct profile.
 
 
+If the stack uses [named routes](running.md#named-routes), the subscription also
+lists those profiles. Each relay profile uses its first relay endpoint and the
+exit's TLS hostname as SNI. In the panel, use **Copy profile** to choose one
+route or **Subscription** to import them all.
+
 ## Desktop
 
 Use [v2rayN releases](https://github.com/2dust/v2rayN/releases), which supports the

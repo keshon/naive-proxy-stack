@@ -12,6 +12,8 @@ usage() {
         '  up        Build, validate and start configured services.' \
         '  down      Stop this project; preserve certificates and credentials.' \
         '  topology  Print configured exit, relay and ingress mode.' \
+        '  route create|edit ID LABEL HOP...  Save a named relay path.' \
+        '  route rename ID LABEL             Change only a profile name.' \
         '  client    Regenerate private client files; print their paths only.' \
         '  check     Check the public HTTPS site; not an authenticated tunnel test.' \
         '  user add NAME     Create a user and private client exports.' \
@@ -19,7 +21,7 @@ usage() {
         '  user enable|disable NAME  Change whether a user can connect.' \
         '  user details      Print relay availability and account status without credentials.' \
         '  user remove NAME  Revoke a user; at least one user must remain.' \
-        '  user link NAME    Print the direct link and optional relay link.' \
+        '  user link NAME    Print all profiles, or select a route with user link NAME ROUTE.' \
         '  user subscription NAME         Create or show the private subscription URL.' \
         '  user subscription-rotate NAME  Replace its URL.' \
         '  user subscription-revoke NAME  Disable its URL.' \
@@ -28,15 +30,21 @@ usage() {
 action=${1:-help}
 user_action=
 user_name=
+profile_route=
 new_name=
 case "$action" in
     user)
         user_action=${2:-list}
         case "$user_action" in
             list|details) [ "$#" -le 2 ] || die "Usage: sh ctl user $user_action" ;;
-            add|remove|link|enable|disable|subscription|subscription-rotate|subscription-revoke)
+            add|remove|enable|disable|subscription|subscription-rotate|subscription-revoke)
                 [ "$#" -eq 3 ] || die "Usage: sh ctl user $user_action NAME"
                 user_name=$3
+                ;;
+            link)
+                [ "$#" -eq 3 ] || [ "$#" -eq 4 ] || die 'Usage: sh ctl user link NAME [ROUTE]'
+                user_name=$3
+                profile_route=${4:-}
                 ;;
             rename)
                 [ "$#" -eq 4 ] || die 'Usage: sh ctl user rename NAME NEW_NAME'
@@ -49,6 +57,13 @@ case "$action" in
     users) [ "$#" -eq 1 ] || die 'Usage: sh ctl users'; user_action=list ;;
     setup|generate|validate|up|down|status|logs|client|check|topology)
         [ "$#" -le 1 ] || die 'Expected one command'
+        ;;
+    route)
+        case "${2:-}" in
+            create|edit) [ "$#" -ge 5 ] || die 'Usage: sh ctl route create|edit ID LABEL HOP...' ;;
+            rename) [ "$#" -eq 4 ] || die 'Usage: sh ctl route rename ID LABEL' ;;
+            *) die 'Route commands: create, edit, rename' ;;
+        esac
         ;;
     subscription-feed) [ "$#" -eq 1 ] || die 'Expected no arguments' ;;
     help|-h|--help) usage; exit 0 ;;
@@ -151,6 +166,7 @@ validate_caddy() {
 }
 
 . "$ROOT/lib/users.sh"
+. "$ROOT/lib/routes.sh"
 
 load_env
 defaults
@@ -158,8 +174,16 @@ if [ "$action" = setup ] || [ "$action" = generate ]; then configure; fi
 [ -f .env ] || die 'Run sh ctl setup or copy .env.example to .env'
 validate_settings
 
+case "$action" in
+    topology|subscription-feed) routes_load ;;
+esac
+
 if [ "$action" = topology ]; then
     printf '%s\t%s\t%s\n' "$NAIVE_DOMAIN" "$RELAY_ADDRESS" "$TRAEFIK_MODE"
+    if [ -n "$routes" ]; then printf '%s\n' "$routes"; fi
+    if [ -n "$route_labels" ]; then
+        printf '%s\n' "$route_labels" | awk '{print "@label\t" $0}'
+    fi
     exit 0
 fi
 
@@ -169,14 +193,20 @@ if [ "$action" = subscription-feed ]; then
 fi
 
 case "$action" in
-    setup|generate|client|validate|up|user|users)
+    setup|generate|client|validate|up|user|users|route)
         [ ! -L .state ] || die '.state must not be a symlink'
         mkdir -p .state
         mkdir .state/lock 2>/dev/null || die 'Another setup is running (or remove a stale .state/lock after checking)'
         trap users_cleanup EXIT
         trap 'exit 130' INT
         trap 'exit 143' TERM HUP
+        routes_load
         users_prepare
+        if [ "$action" = route ]; then
+            shift
+            route_command "$@"
+            exit 0
+        fi
         if [ "$action" = user ] || [ "$action" = users ]; then
             users_command
             exit 0

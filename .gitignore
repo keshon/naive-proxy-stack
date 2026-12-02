@@ -5,3 +5,5 @@ clients/
 compose.override.yaml
 /users-panel
 /users-panel.exe
+
+/routes.conf

@@ -7,7 +7,7 @@ import contextlib
 import select
 import socketserver
 import uuid
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 import http.client
 import json
 import os
@@ -187,7 +187,7 @@ def credentials(directory):
     return result
 
 
-def exercise(directory, sh, direct, relay, origin, udp, auth, panel):
+def exercise(directory, sh, direct, relay, parallel, chain, tail, origin, udp, auth, panel):
     def stack(*args):
         return subprocess.check_output([sh, str(directory / "ctl"), *args], cwd=directory, timeout=30)
 
@@ -209,7 +209,12 @@ def exercise(directory, sh, direct, relay, origin, udp, auth, panel):
     assert call("GET", "/setup")[0] == 401
     status, config, _ = call("GET", "/setup", cookie=cookie)
     assert status == 200 and json.loads(config) == {
-        "exit": "notes.example.com", "relay": "192.0.2.10", "ingress": "bundled"
+        "exit": "notes.example.com", "relay": "192.0.2.10", "ingress": "bundled",
+        "routes": [
+            {"id": "relay", "hops": ["192.0.2.10:443"]},
+            {"id": "parallel", "hops": [f"127.0.0.1:{parallel.server_address[1]}"]},
+            {"id": "chain", "hops": [f"127.0.0.1:{chain.server_address[1]}", f"127.0.0.1:{tail.server_address[1]}"]},
+        ]
     }
 
     subscription = "/users/temporary/subscription/"
@@ -231,6 +236,13 @@ def exercise(directory, sh, direct, relay, origin, udp, auth, panel):
         assert base64.b64decode(message, validate=True).splitlines() == stack("user", "link", username).splitlines()
 
     check_feed(feed)
+    all_links = stack("user", "link", "temporary").splitlines()
+    for route_id, expected in zip(("direct", "relay", "parallel", "chain"), all_links, strict=True):
+        status, message, _ = call("POST", "/users/temporary/link/" + route_id, "{}", cookie)
+        assert status == 200 and json.loads(message)["link"].encode() == expected
+    routes_file = directory / "routes.conf"
+    saved_routes = routes_file.read_text()
+    routes_file.unlink()
     env = directory / ".env"
     settings = env.read_text()
     env.write_text(settings.replace("RELAY_ADDRESS=192.0.2.10", "RELAY_ADDRESS="))
@@ -241,7 +253,30 @@ def exercise(directory, sh, direct, relay, origin, udp, auth, panel):
         assert len(base64.b64decode(call("GET", feed)[1]).splitlines()) == 1
     finally:
         env.write_text(settings)
+        routes_file.write_text(saved_routes)
     check_feed(feed)
+    def save_route(action, route_id, label, hops, session=cookie):
+        payload = json.dumps({"action": action, "id": route_id, "label": label, "hops": hops})
+        return call("POST", "/setup/routes", payload, session)[0]
+
+    assert save_route("rename", "direct", "Home exit", [], session=None) == 401
+    assert save_route("rename", "direct", "Home exit", []) == 204
+    assert save_route("rename", "chain", "Chained entry", []) == 204
+    assert save_route("create", "preview", "Alternate entry", ["192.0.2.45:8443"]) == 204
+    assert save_route("edit", "preview", "Alternate chained", ["192.0.2.46", f"127.0.0.1:{tail.server_address[1]}"]) == 204
+    assert save_route("edit", "preview", "Broken", ["192.0.2.46", "192.0.2.46"]) == 409
+    assert save_route("create", "preview", "Duplicate", ["192.0.2.47"]) == 409
+    assert routes_file.read_text() == saved_routes
+    assert (directory / ".state/routes.conf").is_file()
+    status, config, _ = call("GET", "/setup", cookie=cookie)
+    assert status == 200 and json.loads(config)["labels"] == {
+        "direct": "Home exit", "chain": "Chained entry", "preview": "Alternate chained"
+    }
+    assert stack("user", "subscription", "temporary").decode().strip() == url
+    check_feed(feed)
+    link = stack("user", "link", "temporary", "preview").decode().strip()
+    assert urlsplit(link).hostname == "192.0.2.46" and unquote(urlsplit(link).fragment) == "Alternate chained"
+
     stack("user", "rename", "temporary", "renamed")
     check_feed(feed, "renamed")
     stack("user", "rename", "renamed", "temporary")
@@ -262,7 +297,7 @@ def exercise(directory, sh, direct, relay, origin, udp, auth, panel):
     accounts = credentials(directory)
     target = f"127.0.0.1:{origin}"
     uot_target = "sp.v2.udp-over-tcp.arpa:0"
-    connections = [Proxy(direct), Proxy(relay)]
+    connections = [Proxy(port) for port in (direct, relay, parallel.server_address[1], chain.server_address[1])]
     checks = []
 
     def datagram(proxy, stream, message):
@@ -322,6 +357,13 @@ def exercise(directory, sh, direct, relay, origin, udp, auth, panel):
         assert call("GET", feed)[0] == 404
         for proxy in connections:
             proxy.open(target, accounts["temporary"], accepted=False)
+        parallel.shutdown()
+        parallel.server_close()
+        alternate = Proxy(chain.server_address[1])
+        try:
+            alternate.open(target, accounts["default"])
+        finally:
+            alternate.socket.close()
         auth.terminate()
         auth.wait(timeout=10)
         for proxy in connections:
@@ -380,8 +422,17 @@ def main():
         relay["inbounds"][0].update(listen="127.0.0.1", listen_port=relay_port)
         (directory / "uot.json").write_text(json.dumps(relay))
         hop = Hop(blog_port)
-        hop_worker = threading.Thread(target=hop.serve_forever)
-        hop_worker.start()
+        parallel = Hop(blog_port)
+        tail = Hop(blog_port)
+        chain = Hop(tail.server_address[1])
+        relays = [hop, parallel, tail, chain]
+        route_workers = [threading.Thread(target=proxy.serve_forever) for proxy in relays]
+        for route_worker in route_workers:
+            route_worker.start()
+        (directory / "routes.conf").write_text(
+            f"parallel 127.0.0.1:{parallel.server_address[1]}\n"
+            f"chain 127.0.0.1:{chain.server_address[1]} 127.0.0.1:{tail.server_address[1]}\n"
+        )
         (directory / "Caddyfile").write_text(caddy_config(auth_port, blog_port, origin_port, relay_port, panel_port))
         env = {**os.environ, "XDG_DATA_HOME": str(directory / "data"),
                "XDG_CONFIG_HOME": str(directory / "config")}
@@ -408,7 +459,7 @@ def main():
                     time.sleep(.1)
             else:
                 raise RuntimeError("Caddy did not open the test listener")
-            exercise(directory, args.shell, blog_port, hop.server_address[1], origin_port, udp_port, processes[0][0], panel_port)
+            exercise(directory, args.shell, blog_port, hop.server_address[1], parallel, chain, tail, origin_port, udp_port, processes[0][0], panel_port)
             assert all(child.poll() is None for child, _ in processes[1:])
         except Exception:
             for _, log in processes:
@@ -421,10 +472,12 @@ def main():
                 child.wait(timeout=10)
             done.set()
             worker.join()
-            hop.shutdown()
-            hop.server_close()
-            hop_worker.join()
-    print("PASS: direct and two-hop HTTPS/UoT, live panel disable, CLI enable/revoke, subscriptions, blog, and authorizer outage")
+            for proxy in relays:
+                proxy.shutdown()
+                proxy.server_close()
+            for route_worker in route_workers:
+                route_worker.join()
+    print("PASS: direct, parallel and chained HTTPS/UoT, live panel disable, CLI enable/revoke, subscriptions, blog, and authorizer outage")
 
 
 if __name__ == "__main__":

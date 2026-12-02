@@ -9,8 +9,24 @@
 <link rel="stylesheet" href="./tokens.css">
 <link rel="stylesheet" href="./base.css">
 <link rel="stylesheet" href="./components.css">
+<link rel="stylesheet" href="./patterns.css">
 <style>
 /* App-specific layout. Everything else comes from the Big M UI kit. */
+.preview-nav { margin-bottom: 20px; }
+.route-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.route-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.route-row strong { overflow-wrap: anywhere; min-width: 0; }
+.route-row button { flex: none; }
+.route-form-fields { display: grid; gap: 12px; }
+#route-dialog { width: min(520px, calc(100vw - 32px)); }
+.route-review { display: grid; gap: 12px; }
+.route-review section { padding: 12px; border: 1px solid var(--bm-border); border-radius: 8px; background: var(--bm-subtle); }
+.route-review h3 { margin: 0 0 6px; font-size: 13px; }
+.route-review pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.route-order { display: flex; flex-wrap: wrap; gap: 4px 8px; list-style: none; margin: 0; padding: 0; }
+.route-order li + li::before { content: "→"; margin-right: 8px; color: var(--bm-accent); }
+#route-error { color: var(--bm-danger); margin: 8px 0 0; }
+#route-error:empty { display: none; }
 .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
 .toolbar { display: flex; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
 .toolbar .bm-with-icon { flex: 1 1 220px; }
@@ -45,9 +61,7 @@ tr.bm-off .nm { color: var(--bm-muted); }
   .bm-av { flex: none; }
   .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .acts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: 8px; width: 100%; }
-  .acts .subscription-btn { grid-column: 1 / 3; }
   .acts [data-act="menu"] { grid-column: 3; grid-row: 1; }
-  .acts.direct-only .subscription-btn { grid-column: 1; }
   .acts .bm-btn { height: 38px; justify-content: center; }
   .acts .bm-icon-btn { width: 38px; height: 38px; border-color: var(--bm-border); }
   .bm-sw { width: 40px; height: 24px; }
@@ -77,6 +91,11 @@ tr.bm-off .nm { color: var(--bm-muted); }
 </div></header>
 
 <main class="bm-page">
+  <nav class="bm-seg preview-nav" aria-label="Panel views">
+    <button data-view="users" aria-pressed="true">Users</button>
+    <button data-view="setup" aria-pressed="false">Setup</button>
+  </nav>
+  <section id="users-view">
   <h1 class="bm-h1">Users</h1>
   <p class="bm-lead">Manage access to the proxy. Disabled users keep their account but cannot connect.</p>
 
@@ -103,8 +122,47 @@ tr.bm-off .nm { color: var(--bm-muted); }
     </table>
   </div><div id="empty" class="bm-empty" hidden></div></div>
 
-  <p class="foot"><i data-icon="lock"></i><span>Direct and Two-hop copy individual profiles. Subscription copies a URL for all configured profiles. Share these links privately.</span></p>
+  <p class="foot"><i data-icon="lock"></i><span>Copy profile selects one route. Subscription includes all configured profiles. Share these links privately.</span></p>
+  </section>
+  <section id="setup-view" hidden>
+    <h1 class="bm-h1">Setup</h1>
+    <p class="bm-lead">Changes in this preview reset when you refresh.</p>
+    <div class="route-toolbar">
+      <button class="bm-btn bm-primary" type="button" data-route-action="add"><i data-icon="plus"></i>Add entry</button>
+      <button class="bm-btn" type="button" data-route-action="extend">Extend route</button>
+    </div>
+    <div id="topology"></div>
+  </section>
 </main>
+
+<dialog class="bm-dialog" id="route-dialog" aria-labelledby="route-title">
+  <form id="route-form" novalidate>
+    <h2 id="route-title"></h2>
+    <p id="route-description"></p>
+    <div class="route-form-fields" id="route-fields">
+      <label class="bm-field" id="route-base-field">
+        <span>Forward into</span>
+        <select class="bm-select" id="route-base"></select>
+      </label>
+      <label class="bm-field">
+        <span>Profile name</span>
+        <input class="bm-input" id="route-name" maxlength="48" autocomplete="off" placeholder="e.g. Backup entry">
+      </label>
+      <label class="bm-field" id="route-endpoint-field">
+        <span>Entry relay address</span>
+        <input class="bm-input bm-mono" id="route-endpoint" autocomplete="off" placeholder="192.0.2.40:443" spellcheck="false">
+        <small>IPv4 address. The port defaults to 443.</small>
+      </label>
+    </div>
+    <div class="route-review" id="route-review" hidden></div>
+    <p id="route-error" role="alert"></p>
+    <div class="bm-dlg-foot">
+      <button class="bm-btn" type="button" id="route-cancel">Cancel</button>
+      <button class="bm-btn" type="button" id="route-back" hidden>Back</button>
+      <button class="bm-btn bm-primary" type="submit" id="route-submit">Review route</button>
+    </div>
+  </form>
+</dialog>
 
 <footer class="bm-sitefoot"><div class="bm-in">
   <span>NaïveProxy UI</span>
@@ -117,7 +175,15 @@ tr.bm-off .nm { color: var(--bm-muted); }
 <script src="./kit.js"></script>
 <script>
 // Standalone preview. Use ?relay=off to preview a direct-only stack.
-const relay = new URLSearchParams(location.search).get('relay') !== 'off';
+const params = new URLSearchParams(location.search);
+const routes = [{ id: 'direct', label: 'Direct', hops: [] }];
+if (params.get('relay') !== 'off') {
+  routes.push({ id: 'relay', label: 'Two-hop', hops: ['192.0.2.10:443'] });
+  if (params.get('routes') !== 'legacy') routes.push({ id: 'entry-b', label: 'entry-b', hops: ['192.0.2.20:443'] });
+  if (params.get('routes') !== 'parallel' && params.get('routes') !== 'legacy') {
+    routes.push({ id: 'via-c', label: 'via-c', hops: ['192.0.2.30:443', '192.0.2.20:443'] });
+  }
+}
 const api = (() => {
   let db = [
     { name: 'default', enabled: true, created: '2026-09-02' },
@@ -132,9 +198,9 @@ const api = (() => {
     setEnabled: async (name, enabled) => { find(name).enabled = enabled; return wait(); },
     revoke: async name => { db = db.filter(x => x.name !== name); return wait(); },
     subscription: async () => wait('https://proxy.example.com/subscriptions/demo'),
-    link: async (name, type) => wait(type === 'direct'
+    link: async (name, route) => wait(route.id === 'direct'
       ? `naive+https://${name}:demo@proxy.example.com:443#${name}`
-      : `naive+https://${name}:demo@relay.example.com:443#${name}-relay`),
+      : `naive+https://${name}:demo@${route.hops[0]}?sni=proxy.example.com#${name}-${route.id}`),
     logout: async () => BM.toast('Mock mode: no session to end'),
   };
 })();
@@ -163,10 +229,9 @@ function render() {
         <button class="bm-sw" role="switch" aria-checked="${u.enabled}" aria-label="${u.enabled ? 'Disable' : 'Enable'} ${esc(u.name)}" data-act="toggle" ${u.enabled && active === 1 ? 'disabled' : ''}></button>
         <span class="bm-badge bm-dot ${u.enabled ? '' : 'bm-off'}">${u.enabled ? 'Active' : 'Disabled'}</span></span></td>
       <td class="col-created bm-mono">${esc(u.created || '—')}</td>
-      <td class="r"><span class="acts ${relay ? '' : 'direct-only'}">
+      <td class="r"><span class="acts">
         <button class="bm-btn bm-sm subscription-btn" data-act="subscription" aria-label="Copy subscription URL for ${esc(u.name)}" ${u.enabled ? '' : 'disabled'}>${icon('copy')}<span>Subscription</span></button>
-        <button class="bm-btn bm-sm" data-act="copy" data-kind="direct" aria-label="Copy direct profile link for ${esc(u.name)}" ${u.enabled ? '' : 'disabled'}>${icon('copy')}<span class="bm-lbl">Direct</span></button>
-        ${relay ? `<button class="bm-btn bm-sm" data-act="copy" data-kind="relay" aria-label="Copy two-hop profile link for ${esc(u.name)}" ${u.enabled ? '' : 'disabled'}>${icon('copy')}<span class="bm-lbl">Two-hop</span></button>` : ''}
+        <button class="bm-btn bm-sm" data-act="profiles" aria-haspopup="menu" aria-label="Copy a profile for ${esc(u.name)}" ${u.enabled ? '' : 'disabled'}>${icon('copy')}<span>Copy profile</span></button>
         <button class="bm-icon-btn" data-act="menu" aria-label="More actions for ${esc(u.name)}" aria-haspopup="menu">${icon('more')}</button>
       </span></td>
     </tr>`).join('');
@@ -206,8 +271,8 @@ function toggleUser(u) {
   const next = !u.enabled;
   run(() => api.setEnabled(u.name, next), `${u.name} ${next ? 'enabled' : 'disabled'}`);
 }
-async function copyLink(u, kind) {
-  try { await BM.copy(await api.link(u.name, kind)); toast(`Copied ${kind} link`); }
+async function copyLink(u, route) {
+  try { await BM.copy(await api.link(u.name, route)); toast(`Copied ${route.label} profile link`); }
   catch (e) { toast('Could not copy: ' + (e.message || 'error')); }
 }
 async function copySubscription() {
@@ -230,7 +295,9 @@ $('#rows').addEventListener('click', e => {
   const u = users.find(x => x.name === b.closest('tr').dataset.name); if (!u) return;
   if (b.dataset.act === 'toggle') toggleUser(u);
   else if (b.dataset.act === 'subscription') copySubscription();
-  else if (b.dataset.act === 'copy') copyLink(u, b.dataset.kind);
+  else if (b.dataset.act === 'profiles') BM.menu(b, routes.map(route => ({
+    label: route.label, icon: 'copy', onSelect: () => copyLink(u, route),
+  })));
   else if (b.dataset.act === 'menu') openMenu(b, u);
 });
 $('#q').addEventListener('input', e => { query = e.target.value; render(); });
@@ -244,6 +311,178 @@ $('#add').addEventListener('click', addUser);
 $('#logout').addEventListener('click', async () => {
   try { await api.logout(); } catch (e) { toast('Log out failed: ' + (e.message || 'error')); }
 });
+const exitHost = 'proxy.example.com';
+const exitEndpoint = exitHost + ':443';
+const editableRoute = route => route.id !== 'direct' && route.id !== 'relay';
+
+function renderRoutes() {
+  $('#topology').innerHTML = `<section class="bm-panel bm-branch-panel">
+    <div class="bm-branch-title"><h2>Connection paths</h2><span class="bm-cap">Configured</span></div>
+    <div class="bm-branch-tree">
+      <div class="bm-branch-end"><strong>Device</strong></div>
+      <ul class="bm-branch-list" aria-label="Available profiles">${routes.map(route => `
+        <li class="bm-branch" data-route-id="${esc(route.id)}">
+          <div class="route-row"><strong>${esc(route.label)}</strong>
+            <button class="bm-btn bm-sm" type="button" data-route-edit="${esc(route.id)}" aria-label="${editableRoute(route) ? 'Edit' : 'Rename'} ${esc(route.label)}">${editableRoute(route) ? 'Edit' : 'Rename'}</button>
+          </div>
+        ${route.hops.length ? `<ol aria-label="Relays in connection order">${route.hops.map(hop => `<li>${esc(hop)}</li>`).join('')}</ol>` : '<span>TCP 443</span>'}</li>`).join('')}</ul>
+      <div class="bm-branch-end"><strong>Exit</strong><span>proxy.example.com:443</span><span>Bundled Traefik</span><span>TLS SNI proxy.example.com</span></div>
+    </div>
+    <p class="bm-branch-egress">All routes reach the internet through this exit.</p>
+  </section>`;
+  $('[data-route-action=extend]').disabled = !routes.some(route => route.hops.length);
+}
+
+const routeDialog = $('#route-dialog');
+let routeEditor;
+let routeDraft;
+
+function openRouteEditor(mode, route) {
+  routeEditor = { mode, route };
+  routeDraft = null;
+  const title = { add: 'Add entry', extend: 'Extend route', edit: 'Edit route', rename: 'Rename profile' };
+  const description = {
+    add: 'Add a relay that forwards straight to the exit.',
+    extend: 'Put a new relay in front of an existing route.',
+    edit: 'Change the profile name, entry address or onward route.',
+    rename: 'Change the name shown in Setup and the profile picker.',
+  };
+  $('#route-title').textContent = title[mode];
+  $('#route-description').textContent = description[mode];
+  const base = $('#route-base');
+  const onward = routes.filter(item => item !== route && (item.hops.length || mode === 'edit'));
+  base.replaceChildren(...onward.map(item => new Option(item.label, item.id)));
+  const suffix = route?.hops.slice(1).join(' ');
+  const currentBase = onward.find(item => item.hops.join(' ') === suffix);
+  base.value = currentBase?.id ?? onward[0]?.id ?? '';
+  if (mode === 'edit' && !currentBase && suffix) {
+    base.add(new Option('Keep current onward path', '@current'));
+    base.value = '@current';
+  }
+  $('#route-base-field').hidden = mode !== 'extend' && mode !== 'edit';
+  $('#route-endpoint-field').hidden = mode === 'rename';
+  $('#route-name').value = route?.label ?? '';
+  $('#route-endpoint').value = route?.hops[0] ?? '';
+  $('#route-fields').hidden = false;
+  $('#route-review').hidden = true;
+  $('#route-back').hidden = true;
+  $('#route-error').textContent = '';
+  $('#route-submit').textContent = mode === 'rename' ? 'Review name' : 'Review route';
+  routeDialog.showModal();
+  (mode === 'extend' ? base : $('#route-name')).focus();
+}
+
+function normalizeEndpoint(value) {
+  const match = /^(\d{1,3}(?:\.\d{1,3}){3})(?::([1-9]\d{0,4}))?$/.exec(value);
+  if (!match || Number(match[2]) > 65535) return '';
+  const parts = match[1].split('.');
+  if (parts.some(part => Number(part) > 255 || (part.length > 1 && part.startsWith('0')))) return '';
+  return match[1] + ':' + (match[2] || '443');
+}
+
+function routeID(label) {
+  const stem = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const prefix = (/^[a-z]/.test(stem) ? stem : 'route-' + stem).slice(0, 27).replace(/-+$/g, '');
+  let id = prefix;
+  for (let suffix = 2; id === 'routes' || routes.some(route => route.id === id); suffix++) id = prefix + '-' + suffix;
+  return id;
+}
+
+function routeConflict(draft, current) {
+  const entries = new Set();
+  const downstream = new Map();
+  for (const { hops } of [...routes.filter(route => route !== current), draft]) {
+    if (!hops.length) continue;
+    if (new Set(hops).size !== hops.length) return 'This path returns to the same relay.';
+    if (entries.has(hops[0])) return 'Another route already uses this entry endpoint.';
+    entries.add(hops[0]);
+    for (const [index, hop] of hops.entries()) {
+      const next = hops[index + 1] ?? exitEndpoint;
+      if (downstream.has(hop) && downstream.get(hop) !== next) return 'A shared relay would need two different upstreams.';
+      downstream.set(hop, next);
+    }
+  }
+  return '';
+}
+
+function reviewRoute() {
+  const { mode, route } = routeEditor;
+  const label = $('#route-name').value.trim();
+  if (!label) return 'Enter a profile name.';
+  if (routes.some(item => item !== route && item.label.toLowerCase() === label.toLowerCase())) return 'This profile name is already in use.';
+  let hops = route?.hops ?? [];
+  if (mode !== 'rename') {
+    const entry = normalizeEndpoint($('#route-endpoint').value.trim());
+    if (!entry) return 'Enter an IPv4 address and an optional port from 1 to 65535.';
+    const baseId = $('#route-base').value;
+    const tail = mode === 'add' ? [] : baseId === '@current' ? route.hops.slice(1) : routes.find(item => item.id === baseId)?.hops ?? [];
+    hops = [entry, ...tail];
+    if (hops.length > 8) return 'A route can include up to eight relays.';
+  }
+  const draft = { id: route?.id ?? routeID(label), label, hops };
+  const conflict = routeConflict(draft, route);
+  if (conflict) return conflict;
+
+  const path = ['Device', ...hops, 'Exit · ' + exitEndpoint];
+  const settings = `NAIVE_DOMAIN=${exitHost}\nNAIVE_UPSTREAM=${hops[1] ?? exitEndpoint}\nPROXY_NETWORK=proxy\nHTTPS_ENTRYPOINT=https`;
+  $('#route-review').innerHTML = `
+    <section><h3>${esc(label)}</h3><ol class="route-order" aria-label="Full hop order">${path.map(hop => `<li>${esc(hop)}</li>`).join('')}</ol></section>
+    ${mode === 'rename'
+      ? '<p>The profile name changes. The route ID, endpoints and subscription URL stay the same.</p>'
+      : `<section><h3>Entry relay · ${esc(hops[0])}</h3><pre class="bm-mono">${esc(settings)}</pre></section>
+         <section><h3>VPS2 · routes.conf</h3><pre class="bm-mono">${esc([draft.id, ...hops].join(' '))}</pre></section>
+         <p>Apply these settings on the entry relay separately. Saving here only records the route in the preview.</p>`}`;
+  if (mode === 'extend') $('#route-review').insertAdjacentHTML('beforeend', '<p>The selected route keeps its existing settings.</p>');
+  routeDraft = draft;
+  $('#route-fields').hidden = true;
+  $('#route-review').hidden = false;
+  $('#route-back').hidden = false;
+  $('#route-submit').textContent = mode === 'rename' ? 'Save name' : 'Save route';
+  $('#route-submit').focus();
+  return '';
+}
+
+$('#route-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (!routeDraft) {
+    $('#route-error').textContent = reviewRoute();
+    return;
+  }
+  const current = routeEditor.route;
+  if (current) Object.assign(current, routeDraft);
+  else routes.push(routeDraft);
+  routeDialog.close();
+  renderRoutes();
+  document.querySelector(`[data-route-edit="${CSS.escape(routeDraft.id)}"]`).focus();
+  toast(current ? 'Profile updated in preview' : 'Route added to preview');
+});
+$('#route-cancel').addEventListener('click', () => routeDialog.close());
+$('#route-back').addEventListener('click', () => {
+  routeDraft = null;
+  $('#route-fields').hidden = false;
+  $('#route-review').hidden = true;
+  $('#route-back').hidden = true;
+  $('#route-submit').textContent = routeEditor.mode === 'rename' ? 'Review name' : 'Review route';
+  $('#route-name').focus();
+});
+for (const button of document.querySelectorAll('[data-route-action]')) {
+  button.addEventListener('click', () => openRouteEditor(button.dataset.routeAction));
+}
+$('#topology').addEventListener('click', event => {
+  const button = event.target.closest('[data-route-edit]');
+  if (!button) return;
+  const route = routes.find(item => item.id === button.dataset.routeEdit);
+  openRouteEditor(editableRoute(route) ? 'edit' : 'rename', route);
+});
+renderRoutes();
+for (const button of document.querySelectorAll('[data-view]')) {
+  button.addEventListener('click', () => {
+    for (const candidate of document.querySelectorAll('[data-view]')) {
+      candidate.setAttribute('aria-pressed', candidate === button);
+      $('#' + candidate.dataset.view + '-view').hidden = candidate !== button;
+    }
+  });
+}
 reload().catch(e => toast('Failed to load users: ' + e.message));
 </script>
 </body>

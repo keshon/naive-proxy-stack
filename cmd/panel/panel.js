@@ -46,6 +46,7 @@ const userPath = name => 'users/' + encodeURIComponent(name);
 const api = {
   list: () => request('details'),
   setup: () => request('setup'),
+  saveRoute: draft => request('setup/routes', draft),
   create: name => change('users', { name }),
   rename: (name, to) => change(userPath(name) + '/rename', { name: to }),
   setEnabled: (name, enabled) => change(userPath(name) + '/access/' + (enabled ? 'enable' : 'disable'), {}),
@@ -78,9 +79,10 @@ const P = {
 };
 const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
 
-let users = [], query = '', filter = 'all', relay = false, busy = false;
+let users = [], query = '', filter = 'all', busy = false;
 let signedIn = false;
-let setupRequest = 0;
+let setupRequest = 0, profileRequest = 0;
+let setupConfig;
 
 function showSession(active) {
   signedIn = active;
@@ -90,10 +92,11 @@ function showSession(active) {
   if (!active) {
     closeMenu();
     showView('users');
+    setupConfig = null;
     $('#topology').replaceChildren();
+    $('#profile-options').replaceChildren();
     $('#setup-status').textContent = '';
     users = [];
-    relay = false;
     query = '';
     filter = 'all';
     $('#q').value = '';
@@ -102,7 +105,7 @@ function showSession(active) {
     }
     $('#toast').classList.remove('show');
     $('#toast').textContent = '';
-    for (const id of ['#dlg', '#link-dialog']) {
+    for (const id of ['#dlg', '#link-dialog', '#profiles-dialog', '#route-dialog']) {
       const dialog = $(id);
       if (dialog.open) {
         if (id === '#dlg') $('#dlgCancel').click();
@@ -123,12 +126,14 @@ async function showView(view) {
   }
   if (view !== 'setup') return;
 
+  setupConfig = null;
   const status = $('#setup-status');
   $('#topology').replaceChildren();
   status.textContent = 'Reading configuration…';
   try {
     const config = await api.setup();
     if (request !== setupRequest || !signedIn) return;
+    setupConfig = config;
     renderTopology(config);
     status.textContent = '';
   } catch {
@@ -136,33 +141,197 @@ async function showView(view) {
   }
 }
 
-function renderTopology({ exit, relay, ingress }) {
-  const node = (glyph, name, address = '', detail = '') => `
-    <li class="map-node" data-node="${glyph}">
-      <span class="map-icon">${icon(glyph)}</span>
-      <div class="map-node-content">
-        <strong>${name}</strong>
-        ${address ? `<span class="map-address">${esc(address)}</span>` : ''}
-        ${detail ? `<span class="map-detail">${detail}</span>` : ''}
+const routeLabel = (id, labels = {}) => Object.hasOwn(labels, id) ? labels[id] : id === 'relay' ? 'Two-hop' : id === 'direct' ? 'Direct' : id;
+const configuredRoutes = ({ routes, labels }) => [{ id: 'direct', hops: [] }, ...routes].map(route => ({ ...route, label: routeLabel(route.id, labels) }));
+
+function renderTopology(config) {
+  const { exit, ingress } = config;
+  const end = (glyph, title, detail) => `<div class="map-node" data-node="${glyph}">
+    <span class="map-icon">${icon(glyph)}</span><div class="map-node-content">
+    <strong>${title}</strong>${detail}</div></div>`;
+  const branches = configuredRoutes(config).map(({ id, label, hops }) => `
+    <li class="map-branch">
+      <div class="route-row"><strong>${esc(label)}</strong>
+        <button class="btn sm" type="button" data-route-edit="${esc(id)}" aria-label="${editableRoute({ id }) ? 'Edit' : 'Rename'} ${esc(label)}">${editableRoute({ id }) ? 'Edit' : 'Rename'}</button>
       </div>
-    </li>`;
-  const edge = (label = '') => `<li class="map-edge" aria-hidden="true">${label ? `<span>${label}</span>` : ''}</li>`;
-  const device = node('device', 'Device');
+      ${hops.length ? `<ol aria-label="Relays in connection order">${hops.map(hop => `<li class="map-address">${esc(hop)}</li>`).join('')}</ol>` : '<span class="map-detail">TCP 443</span>'}
+    </li>`).join('');
   const ingressName = ingress === 'bundled' ? 'Bundled Traefik' : 'External Traefik';
-  const exitNode = node('server', 'Exit', exit + ':443', ingressName);
-  const relayNode = node('relay', 'Relay', relay + ':443', `TLS SNI <span class="map-address">${esc(exit)}</span>`);
-  const internet = node('internet', 'Internet');
-  const path = (title, nodes) => `
-    <section class="panel map-panel">
-      <div class="map-heading"><h2>${title}</h2><span class="map-state">Configured</span></div>
-      <ol class="map-route" aria-label="${title} route">${nodes.join('')}</ol>
-    </section>`;
-  const direct = path('Direct', [device, edge('TCP 443'), exitNode, edge(), internet]);
-  const twoHop = relay ? path('Two-hop', [
-    device, edge('TCP 443'), relayNode, edge('TCP 443'), exitNode, edge(), internet
-  ]) : '';
-  $('#topology').innerHTML = direct + twoHop;
+  $('[data-route-action=extend]').disabled = !config.routes.length;
+  $('#topology').innerHTML = `<section class="panel map-panel">
+    <div class="map-heading"><h2>Connection paths</h2><span class="map-state">Configured</span></div>
+    <div class="map-tree">
+      ${end('device', 'Device', '')}
+      <ul class="map-branches" aria-label="Available profiles">${branches}</ul>
+      ${end('server', 'Exit', `<span class="map-address">${esc(exit)}:443</span>
+        <span class="map-detail">${ingressName}</span><span class="map-detail">TLS SNI <span class="map-address">${esc(exit)}</span></span>`)}
+    </div>
+    <p class="map-egress">${icon('internet')} All routes reach the internet through this exit.</p>
+  </section>`;
 }
+
+const routeDialog = $('#route-dialog');
+let routeEditor;
+let routeDraft;
+
+const editableRoute = route => route.id !== 'direct' && route.id !== 'relay';
+
+function openRouteEditor(mode, route) {
+  if (!setupConfig) return;
+  const routes = configuredRoutes(setupConfig);
+  routeEditor = { mode, route };
+  routeDraft = null;
+  const title = { add: 'Add entry', extend: 'Extend route', edit: 'Edit route', rename: 'Rename profile' };
+  const description = {
+    add: 'Add a relay that forwards straight to the exit.',
+    extend: 'Put a new relay in front of an existing route.',
+    edit: 'Change the profile name, entry address or onward route.',
+    rename: 'Change the name shown in Setup and the profile picker.',
+  };
+  $('#route-title').textContent = title[mode];
+  $('#route-description').textContent = description[mode];
+  const base = $('#route-base');
+  const onward = routes.filter(item => item.id !== route?.id && (item.hops.length || mode === 'edit'));
+  base.replaceChildren(...onward.map(item => new Option(item.label, item.id)));
+  const suffix = route?.hops.slice(1).join(' ');
+  const currentBase = onward.find(item => item.hops.join(' ') === suffix);
+  base.value = currentBase?.id ?? onward[0]?.id ?? '';
+  if (mode === 'edit' && !currentBase && suffix) {
+    base.add(new Option('Keep current onward path', '@current'));
+    base.value = '@current';
+  }
+  $('#route-base-field').hidden = mode !== 'extend' && mode !== 'edit';
+  $('#route-endpoint-field').hidden = mode === 'rename';
+  $('#route-name').value = route?.label ?? '';
+  $('#route-endpoint').value = route?.hops[0] ?? '';
+  $('#route-fields').hidden = false;
+  $('#route-review').hidden = true;
+  $('#route-back').hidden = true;
+  $('#route-error').textContent = '';
+  $('#route-submit').textContent = mode === 'rename' ? 'Review name' : 'Review route';
+  routeDialog.showModal();
+  (mode === 'extend' ? base : $('#route-name')).focus();
+}
+
+function normalizeEndpoint(value) {
+  const match = /^(\d{1,3}(?:\.\d{1,3}){3})(?::([1-9]\d{0,4}))?$/.exec(value);
+  if (!match || Number(match[2]) > 65535) return '';
+  const parts = match[1].split('.');
+  if (parts.some(part => Number(part) > 255 || (part.length > 1 && part.startsWith('0')))) return '';
+  return match[1] + ':' + (match[2] || '443');
+}
+
+function routeID(label) {
+  const routes = configuredRoutes(setupConfig);
+  const stem = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const prefix = (/^[a-z]/.test(stem) ? stem : 'route-' + stem).slice(0, 27).replace(/-+$/g, '');
+  let id = prefix;
+  for (let suffix = 2; id === 'routes' || routes.some(route => route.id === id); suffix++) id = prefix + '-' + suffix;
+  return id;
+}
+
+function routeConflict(draft, current) {
+  const routes = configuredRoutes(setupConfig);
+  const exitEndpoint = setupConfig.exit + ':443';
+  const entries = new Set();
+  const downstream = new Map();
+  for (const { hops } of [...routes.filter(route => route.id !== current?.id), draft]) {
+    if (!hops.length) continue;
+    if (new Set(hops).size !== hops.length) return 'This path returns to the same relay.';
+    if (entries.has(hops[0])) return 'Another route already uses this entry endpoint.';
+    entries.add(hops[0]);
+    for (const [index, hop] of hops.entries()) {
+      const next = hops[index + 1] ?? exitEndpoint;
+      if (downstream.has(hop) && downstream.get(hop) !== next) return 'A shared relay would need two different upstreams.';
+      downstream.set(hop, next);
+    }
+  }
+  return '';
+}
+
+function reviewRoute() {
+  const { mode, route } = routeEditor;
+  const routes = configuredRoutes(setupConfig);
+  const exitHost = setupConfig.exit;
+  const exitEndpoint = exitHost + ':443';
+  const label = $('#route-name').value.trim();
+  if (!label) return 'Enter a profile name.';
+  if (routes.some(item => item.id !== route?.id && item.label.toLowerCase() === label.toLowerCase())) return 'This profile name is already in use.';
+  let hops = route?.hops ?? [];
+  if (mode !== 'rename') {
+    const entry = normalizeEndpoint($('#route-endpoint').value.trim());
+    if (!entry) return 'Enter an IPv4 address and an optional port from 1 to 65535.';
+    const baseId = $('#route-base').value;
+    const tail = mode === 'add' ? [] : baseId === '@current' ? route.hops.slice(1) : routes.find(item => item.id === baseId)?.hops ?? [];
+    hops = [entry, ...tail];
+    if (hops.length > 8) return 'A route can include up to eight relays.';
+  }
+  const draft = { id: route?.id ?? routeID(label), label, hops };
+  const conflict = routeConflict(draft, route);
+  if (conflict) return conflict;
+
+  const path = ['Device', ...hops, 'Exit · ' + exitEndpoint];
+  const settings = `NAIVE_DOMAIN=${exitHost}\nNAIVE_UPSTREAM=${hops[1] ?? exitEndpoint}\nPROXY_NETWORK=proxy\nHTTPS_ENTRYPOINT=https`;
+  $('#route-review').innerHTML = `
+    <section><h3>${esc(label)}</h3><ol class="route-order" aria-label="Full hop order">${path.map(hop => `<li>${esc(hop)}</li>`).join('')}</ol></section>
+    ${mode === 'rename'
+      ? '<p>The profile name changes. The route ID, endpoints and subscription URL stay the same.</p>'
+      : `<section><h3>Entry relay · ${esc(hops[0])}</h3><pre class="mono">${esc(settings)}</pre></section>
+         <section><h3>Exit route definition</h3><pre class="mono">${esc([draft.id, ...hops].join(' '))}</pre></section>
+         <p>Apply the relay settings separately. Saving records the route. An edited path replaces the previous path for this profile.</p>`}`;
+  if (mode === 'extend') $('#route-review').insertAdjacentHTML('beforeend', '<p>The selected route keeps its existing settings.</p>');
+  const action = mode === 'add' || mode === 'extend' ? 'create' : mode;
+  routeDraft = { action, ...draft, hops: action === 'rename' ? [] : draft.hops };
+  $('#route-fields').hidden = true;
+  $('#route-review').hidden = false;
+  $('#route-back').hidden = false;
+  $('#route-submit').textContent = mode === 'rename' ? 'Save name' : 'Save route';
+  $('#route-submit').focus();
+  return '';
+}
+
+$('#route-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const error = $('#route-error');
+  if (!routeDraft) {
+    error.textContent = reviewRoute();
+    return;
+  }
+  const button = $('#route-submit');
+  const draft = routeDraft;
+  button.disabled = true;
+  try {
+    await api.saveRoute(draft);
+  } catch (failure) {
+    error.textContent = failure.message;
+    return;
+  } finally {
+    button.disabled = false;
+  }
+  routeDialog.close();
+  await showView('setup');
+  document.querySelector(`[data-route-edit="${CSS.escape(draft.id)}"]`)?.focus();
+  toast('Route saved');
+});
+$('#route-cancel').addEventListener('click', () => routeDialog.close());
+$('#route-back').addEventListener('click', () => {
+  routeDraft = null;
+  $('#route-fields').hidden = false;
+  $('#route-review').hidden = true;
+  $('#route-back').hidden = true;
+  $('#route-error').textContent = '';
+  $('#route-submit').textContent = routeEditor.mode === 'rename' ? 'Review name' : 'Review route';
+  $('#route-name').focus();
+});
+for (const button of document.querySelectorAll('[data-route-action]')) {
+  button.addEventListener('click', () => openRouteEditor(button.dataset.routeAction));
+}
+$('#topology').addEventListener('click', event => {
+  const button = event.target.closest('[data-route-edit]');
+  if (!button) return;
+  const route = configuredRoutes(setupConfig).find(item => item.id === button.dataset.routeEdit);
+  openRouteEditor(editableRoute(route) ? 'edit' : 'rename', route);
+});
 
 function setTheme(t) {
   document.documentElement.dataset.theme = t;
@@ -194,10 +363,9 @@ function render() {
         <button class="sw" role="switch" aria-checked="${u.enabled}" aria-label="${u.enabled ? 'Disable' : 'Enable'} ${esc(u.name)}" data-act="toggle" ${busy || (u.enabled && active === 1) ? 'disabled' : ''}></button>
         <span class="badge">${u.enabled ? 'Active' : 'Disabled'}</span></span></td>
       <td class="col-created mono">${esc(u.created || '—')}</td>
-      <td class="r"><span class="acts ${relay ? '' : 'direct-only'}">
+      <td class="r"><span class="acts">
         <button class="btn sm subscription-btn" data-act="subscription" aria-label="Copy subscription URL for ${esc(u.name)}" ${u.enabled && !busy ? '' : 'disabled'}>${icon('copy')}<span>Subscription</span></button>
-        <button class="btn sm" data-act="copy" data-kind="direct" aria-label="Copy direct profile link for ${esc(u.name)}" ${u.enabled && !busy ? '' : 'disabled'}>${icon('copy')}<span class="lbl">Direct</span></button>
-        ${relay ? `<button class="btn sm" data-act="copy" data-kind="relay" aria-label="Copy two-hop profile link for ${esc(u.name)}" ${u.enabled && !busy ? '' : 'disabled'}>${icon('copy')}<span class="lbl">Two-hop</span></button>` : ''}
+        <button class="btn sm" data-act="profiles" aria-haspopup="dialog" aria-label="Copy a profile for ${esc(u.name)}" ${u.enabled && !busy ? '' : 'disabled'}>${icon('copy')}<span>Copy profile</span></button>
         <button class="icon-btn" data-act="menu" aria-label="More actions for ${esc(u.name)}" aria-haspopup="menu" ${busy ? 'disabled' : ''}>${icon('more')}</button>
       </span></td>
     </tr>`).join('');
@@ -205,7 +373,7 @@ function render() {
   const empty = $('#empty');
   empty.hidden = list.length > 0;
   if (!list.length) empty.textContent = users.length ? 'No users match your search or filter.' : 'No users yet. Add the first one to get started.';
-  $('#foot').innerHTML = icon('lock') + '<span>Direct and Two-hop copy individual profiles. Subscription copies a URL for all configured profiles. Share these links privately.</span>';
+  $('#foot').innerHTML = icon('lock') + '<span>Copy profile selects one route. Subscription includes all configured profiles. Share these links privately.</span>';
 }
 
 /* ---------- Dialog (one reusable instance) ---------- */
@@ -252,7 +420,6 @@ async function reload() {
   const data = await api.list();
   if (!signedIn) return;
   users = data.users;
-  relay = data.relay;
   render();
 }
 async function run(fn, okMsg) {
@@ -289,8 +456,31 @@ function toggleUser(u) {
   const next = !u.enabled;
   run(() => api.setEnabled(u.name, next), `${u.name} ${next ? 'enabled' : 'disabled'}`);
 }
-async function copyLink(u, kind) {
-  await copyPrivateLink(api.link(u.name, kind), `Copied ${kind === 'relay' ? 'two-hop' : kind} profile link`);
+async function pickProfile(user) {
+  const request = ++profileRequest;
+  const dialog = $('#profiles-dialog');
+  const options = $('#profile-options');
+  options.textContent = 'Reading configured profiles…';
+  dialog.showModal();
+  try {
+    const { exit, routes, labels } = await api.setup();
+    if (request !== profileRequest || !dialog.open || !signedIn) return;
+    const profiles = [{ id: 'direct', hops: [exit + ':443'] }, ...routes];
+    options.innerHTML = profiles.map(({ id, hops }) => `
+      <button class="btn profile-option" type="button" data-profile="${esc(id)}">
+        ${icon('copy')}<span><strong>${esc(routeLabel(id, labels))}</strong>
+        <small class="map-address">${esc(hops[0])}</small></span>
+      </button>`).join('');
+    for (const button of options.querySelectorAll('button')) {
+      button.addEventListener('click', () => {
+        dialog.close();
+        const id = button.dataset.profile;
+        copyPrivateLink(api.link(user.name, id), `Copied ${routeLabel(id, labels)} profile link`);
+      });
+    }
+  } catch {
+    if (request === profileRequest && dialog.open) options.textContent = 'Profiles could not be loaded.';
+  }
 }
 
 async function copyPrivateLink(pending, message) {
@@ -362,7 +552,7 @@ $('#rows').addEventListener('click', e => {
   const u = users.find(x => x.name === b.closest('tr').dataset.name); if (!u) return;
   if (b.dataset.act === 'toggle') toggleUser(u);
   else if (b.dataset.act === 'subscription') copySubscription(u);
-  else if (b.dataset.act === 'copy') copyLink(u, b.dataset.kind);
+  else if (b.dataset.act === 'profiles') pickProfile(u);
   else if (b.dataset.act === 'menu') openMenu(b, u);
 });
 document.addEventListener('click', e => { if (menuEl && !menuEl.contains(e.target) && !e.target.closest('[data-act="menu"]')) closeMenu(); });
