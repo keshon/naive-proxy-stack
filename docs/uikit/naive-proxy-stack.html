@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NaïveProxy UI</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232459e6'/%3E%3Cpath d='M9 23V13l14 10V13' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='13' cy='7.5' r='1.8' fill='%23fff'/%3E%3Ccircle cx='19' cy='7.5' r='1.8' fill='%23fff'/%3E%3C/svg%3E">
+<script src="./theme-init.js"></script>
+<link rel="stylesheet" href="./tokens.css">
+<link rel="stylesheet" href="./base.css">
+<link rel="stylesheet" href="./components.css">
+<style>
+/* App-specific layout. Everything else comes from the Big M UI kit. */
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
+.toolbar { display: flex; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+.toolbar .bm-with-icon { flex: 1 1 220px; }
+.nm { font-weight: 600; }
+tr.bm-off .nm { color: var(--bm-muted); }
+.state { display: inline-flex; align-items: center; gap: 10px; }
+.acts { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
+.foot { margin-top: 14px; color: var(--bm-muted); font-size: 12.5px; display: flex; gap: 8px; align-items: center; }
+@media (max-width: 720px) {
+  .bm-h1 { font-size: 18px; }
+  .bm-lead { margin-bottom: 16px; }
+  .stats { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .bm-stat { padding: 12px 14px; }
+  .bm-stat .bm-v { font-size: 20px; }
+  .bm-stat .bm-v.bm-sm { font-size: 14px; line-height: 30px; }
+  .toolbar { gap: 8px; }
+  .toolbar .bm-with-icon { flex: 1 1 100%; }
+  .toolbar .bm-seg { flex: 1; }
+  .toolbar .bm-seg button { flex: 1; padding: 0 8px; }
+  /* Table rows turn into stacked cards: name + status on top, actions below. */
+  .bm-scroll { overflow: visible; }
+  .bm-table thead, .col-created { display: none; }
+  .bm-table, .bm-table tbody { display: block; }
+  .bm-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 14px; border-bottom: 1px solid var(--bm-border); }
+  .bm-table tbody tr:last-child { border-bottom: 0; }
+  .bm-table td { padding: 0; border: 0; }
+  .bm-table td:nth-child(1) { grid-column: 1; grid-row: 1; min-width: 0; }
+  .bm-table td:nth-child(2) { grid-column: 2; grid-row: 1; align-self: center; }
+  .bm-table td.r { grid-column: 1 / -1; grid-row: 2; text-align: left; }
+  .bm-who { min-width: 0; }
+  .bm-av { flex: none; }
+  .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acts { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; width: 100%; }
+  .acts.direct-only { grid-template-columns: minmax(0, 1fr) auto; }
+  .acts .bm-btn { height: 38px; justify-content: center; }
+  .bm-icon-btn { width: 38px; height: 38px; border-color: var(--bm-border); }
+  .bm-sw { width: 40px; height: 24px; }
+  .bm-sw::after { top: 3px; left: 3px; width: 18px; height: 18px; }
+  .bm-sw[aria-checked="true"]::after { transform: translateX(16px); }
+}
+</style>
+</head>
+<body class="bm-app">
+<header class="bm-topbar"><div class="bm-in">
+  <div class="bm-brand">
+    <svg class="bm-logo" viewBox="0 0 32 32" aria-hidden="true">
+      <rect class="bm-plate" width="32" height="32" rx="9"/>
+      <g class="bm-grid"><circle cx="8" cy="8" r=".9"/><circle cx="16" cy="8" r=".9"/><circle cx="24" cy="8" r=".9"/>
+        <circle cx="8" cy="16" r=".9"/><circle cx="16" cy="16" r=".9"/><circle cx="24" cy="16" r=".9"/>
+        <circle cx="8" cy="24" r=".9"/><circle cx="16" cy="24" r=".9"/><circle cx="24" cy="24" r=".9"/></g>
+      <path class="bm-ink" d="M9 23V13l14 10V13"/>
+      <circle class="bm-dot" cx="9" cy="23" r="2"/><circle class="bm-dot" cx="23" cy="13" r="2"/>
+      <circle class="bm-dot" cx="13" cy="7" r="1.7"/><circle class="bm-dot" cx="19" cy="7" r="1.7"/>
+    </svg>
+    <span>NaïveProxy UI</span>
+  </div>
+  <div class="bm-top-actions">
+    <button class="bm-icon-btn" data-bm-theme-toggle></button>
+    <button class="bm-btn bm-sm" id="logout" aria-label="Log out"><i data-icon="logout"></i><span class="bm-lbl">Log out</span></button>
+  </div>
+</div></header>
+
+<main class="bm-page">
+  <h1 class="bm-h1">Users</h1>
+  <p class="bm-lead">Manage access to the proxy. Disabled users keep their account but cannot connect.</p>
+
+  <section class="stats" id="stats" aria-label="Summary"></section>
+
+  <div class="toolbar">
+    <div class="bm-with-icon"><i data-icon="search"></i>
+      <input id="q" class="bm-input" type="search" placeholder="Search users" aria-label="Search users" autocomplete="off">
+    </div>
+    <div class="bm-seg" role="group" aria-label="Filter by status" id="filter">
+      <button data-f="all" aria-pressed="true">All</button>
+      <button data-f="active" aria-pressed="false">Active</button>
+      <button data-f="disabled" aria-pressed="false">Disabled</button>
+    </div>
+    <button class="bm-btn bm-primary" id="add"><i data-icon="plus"></i>Add user</button>
+  </div>
+
+  <div class="bm-panel"><div class="bm-scroll">
+    <table class="bm-table">
+      <thead><tr>
+        <th>User</th><th>Status</th><th class="col-created">Created</th><th class="r">Links</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div><div id="empty" class="bm-empty" hidden></div></div>
+
+  <p class="foot"><i data-icon="lock"></i><span>Links contain passwords. Share them privately.</span></p>
+</main>
+
+<footer class="bm-sitefoot"><div class="bm-in">
+  <span>NaïveProxy UI</span>
+  <nav>
+    <a href="https://github.com/keshon/naive-proxy-stack" target="_blank" rel="noopener noreferrer">GitHub</a>
+    <a href="https://github.com/keshon/naive-proxy-stack/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a>
+  </nav>
+</div></footer>
+
+<script src="./kit.js"></script>
+<script>
+// Standalone preview. Use ?relay=off to preview a direct-only stack.
+const relay = new URLSearchParams(location.search).get('relay') !== 'off';
+const api = (() => {
+  let db = [
+    { name: 'default', enabled: true, created: '2026-09-02' },
+    { name: 'demo-user', enabled: false, created: '2026-09-02' },
+  ];
+  const wait = v => new Promise(r => setTimeout(() => r(v), 60));
+  const find = n => db.find(x => x.name === n);
+  return {
+    list: () => wait(db.map(x => ({ ...x }))),
+    create: async name => { db.push({ name, enabled: true, created: new Date().toISOString().slice(0, 10) }); return wait(); },
+    rename: async (name, to) => { find(name).name = to; return wait(); },
+    setEnabled: async (name, enabled) => { find(name).enabled = enabled; return wait(); },
+    revoke: async name => { db = db.filter(x => x.name !== name); return wait(); },
+    link: async (name, type) => wait(type === 'direct'
+      ? `naive+https://${name}:demo@proxy.example.com:443#${name}`
+      : `naive+https://${name}:demo@relay.example.com:443#${name}-relay`),
+    logout: async () => BM.toast('Mock mode: no session to end'),
+  };
+})();
+
+
+/* ---------- UI (built on the Big M UI kit: BM.ask, BM.menu, BM.copy, BM.toast, BM.icon) ---------- */
+const $ = s => document.querySelector(s);
+const { esc, icon, toast } = BM;
+
+let users = [], query = '', filter = 'all';
+
+function render() {
+  const active = users.filter(u => u.enabled).length;
+  $('#stats').innerHTML = [
+    ['Total users', users.length], ['Active', active], ['Disabled', users.length - active],
+  ].map(([k, v]) => `<div class="bm-card bm-stat"><div class="bm-k">${k}</div><div class="bm-v">${v}</div></div>`).join('')
+    + `<div class="bm-card bm-stat"><div class="bm-k">Topology</div><div class="bm-v bm-sm">${relay ? 'Direct + relay' : 'Direct'}</div></div>`;
+
+  const q = query.trim().toLowerCase();
+  const list = users.filter(u =>
+    (filter === 'all' || (filter === 'active') === u.enabled) && u.name.toLowerCase().includes(q));
+
+  $('#rows').innerHTML = list.map(u => `
+    <tr class="${u.enabled ? '' : 'bm-off'}" data-name="${esc(u.name)}">
+      <td><div class="bm-who"><span class="bm-av ${u.enabled ? '' : 'bm-off'}">${esc(u.name[0])}</span><span class="nm">${esc(u.name)}</span></div></td>
+      <td><span class="state">
+        <button class="bm-sw" role="switch" aria-checked="${u.enabled}" aria-label="${u.enabled ? 'Disable' : 'Enable'} ${esc(u.name)}" data-act="toggle" ${u.enabled && active === 1 ? 'disabled' : ''}></button>
+        <span class="bm-badge bm-dot ${u.enabled ? '' : 'bm-off'}">${u.enabled ? 'Active' : 'Disabled'}</span></span></td>
+      <td class="col-created bm-mono">${esc(u.created || '—')}</td>
+      <td class="r"><span class="acts ${relay ? '' : 'direct-only'}">
+        <button class="bm-btn bm-sm" data-act="copy" data-kind="direct" aria-label="Copy direct link for ${esc(u.name)}" ${u.enabled ? '' : 'disabled'}>${icon('copy')}<span class="bm-lbl">Direct</span></button>
+        ${relay ? `<button class="bm-btn bm-sm" data-act="copy" data-kind="relay" aria-label="Copy relay link for ${esc(u.name)}" ${u.enabled ? '' : 'disabled'}>${icon('copy')}<span class="bm-lbl">Relay</span></button>` : ''}
+        <button class="bm-icon-btn" data-act="menu" aria-label="More actions for ${esc(u.name)}" aria-haspopup="menu">${icon('more')}</button>
+      </span></td>
+    </tr>`).join('');
+
+  const empty = $('#empty');
+  empty.hidden = list.length > 0;
+  if (!list.length) empty.textContent = users.length ? 'No users match your search or filter.' : 'No users yet. Add the first one to get started.';
+}
+
+const NAME_RE = /^[a-z0-9][a-z0-9_-]{1,31}$/i;
+const validName = current => v => {
+  if (!NAME_RE.test(v)) return 'Use 2–32 characters: letters, numbers, - or _.';
+  if (v !== current && users.some(u => u.name.toLowerCase() === v.toLowerCase())) return 'That name is already taken.';
+  return '';
+};
+
+/* ---------- Actions ---------- */
+async function reload() { users = await api.list(); render(); }
+async function run(fn, okMsg) {
+  try { await fn(); await reload(); if (okMsg) toast(okMsg); }
+  catch (e) { toast('Failed: ' + (e.message || 'unknown error')); await reload().catch(() => {}); }
+}
+
+async function addUser() {
+  const name = await BM.ask({ title: 'Add user', desc: 'Creates credentials for this user’s profiles.', field: 'Username', ok: 'Add user', validate: validName('') });
+  if (name) run(() => api.create(name), `Added ${name}`);
+}
+async function renameUser(u) {
+  const name = await BM.ask({ title: 'Rename user', desc: 'Existing links keep working. New exports use the updated name.', field: 'New username', value: u.name, ok: 'Save', validate: validName(u.name) });
+  if (name && name !== u.name) run(() => api.rename(u.name, name), `Renamed to ${name}`);
+}
+async function revokeUser(u) {
+  const yes = await BM.ask({ title: `Revoke ${u.name}?`, desc: 'This deletes the user and invalidates their links. This cannot be undone.', ok: 'Revoke', danger: true });
+  if (yes) run(() => api.revoke(u.name), `Revoked ${u.name}`);
+}
+function toggleUser(u) {
+  const next = !u.enabled;
+  run(() => api.setEnabled(u.name, next), `${u.name} ${next ? 'enabled' : 'disabled'}`);
+}
+async function copyLink(u, kind) {
+  try { await BM.copy(await api.link(u.name, kind)); toast(`Copied ${kind} link`); }
+  catch (e) { toast('Could not copy: ' + (e.message || 'error')); }
+}
+function openMenu(btn, u) {
+  const lastActive = u.enabled && users.filter(user => user.enabled).length === 1;
+  BM.menu(btn, [
+    { label: 'Rename', icon: 'edit', onSelect: () => renameUser(u) },
+    ...(!lastActive ? [{ label: u.enabled ? 'Disable' : 'Enable', icon: 'power', onSelect: () => toggleUser(u) },
+    '-',
+    { label: 'Revoke', icon: 'trash', danger: true, onSelect: () => revokeUser(u) }] : []),
+  ]);
+}
+
+/* ---------- Wiring ---------- */
+$('#rows').addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const u = users.find(x => x.name === b.closest('tr').dataset.name); if (!u) return;
+  if (b.dataset.act === 'toggle') toggleUser(u);
+  else if (b.dataset.act === 'copy') copyLink(u, b.dataset.kind);
+  else if (b.dataset.act === 'menu') openMenu(b, u);
+});
+$('#q').addEventListener('input', e => { query = e.target.value; render(); });
+$('#filter').addEventListener('click', e => {
+  const b = e.target.closest('[data-f]'); if (!b) return;
+  filter = b.dataset.f;
+  document.querySelectorAll('#filter button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  render();
+});
+$('#add').addEventListener('click', addUser);
+$('#logout').addEventListener('click', async () => {
+  try { await api.logout(); } catch (e) { toast('Log out failed: ' + (e.message || 'error')); }
+});
+reload().catch(e => toast('Failed to load users: ' + e.message));
+</script>
+</body>
+</html>

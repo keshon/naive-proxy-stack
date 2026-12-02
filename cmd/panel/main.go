@@ -17,11 +17,15 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
 //go:embed index.html panel.css panel.js
 var assets embed.FS
+
+const commandTimeout = 30 * time.Second
+const commandGrace = 5 * time.Second
 
 var username = regexp.MustCompile("^[a-z][a-z0-9_-]{0,31}$")
 
@@ -266,11 +270,24 @@ func (p *panel) command(args ...string) (string, error) {
 	// Allow ctl to finish its transaction even if the browser disconnects.
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	cmd := exec.Command(p.shell, append([]string{"ctl", "user"}, args...)...)
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
+
+	commandArgs := append([]string{"ctl", "user"}, args...)
+	cmd := exec.CommandContext(ctx, p.shell, commandArgs...)
+	cmd.Cancel = func() error {
+		return cmd.Process.Signal(syscall.SIGTERM)
+	}
+	cmd.WaitDelay = commandGrace
 	cmd.Dir = p.root
 	output, err := cmd.Output()
 	if err == nil {
 		return string(output), nil
+	}
+
+	if ctx.Err() == context.DeadlineExceeded {
+		log.Printf("ctl user %s: command timed out", args[0])
+		return "", errors.New("The stack command timed out. Refresh the user list before retrying.")
 	}
 
 	var exit *exec.ExitError

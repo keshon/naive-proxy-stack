@@ -16,15 +16,6 @@ printf '%s\n' "$*" >> "$DOCKER_CALLS"
 case "$*" in
     'network inspect '*) [ "${MISSING_NETWORK:-false}" != true ] ;;
     *'caddy validate '*) [ "${FAIL_VALIDATION:-false}" != true ] ;;
-    *'ps --status running -q naive')
-        if [ "${RUNNING_NAIVE:-false}" = true ]; then printf 'test-container\n'; fi
-        ;;
-    *'up -d --no-deps --force-recreate '*)
-        if [ "${FAIL_RESTART_ONCE:-false}" = true ] && [ ! -e "$DOCKER_CALLS.failed" ]; then
-            touch "$DOCKER_CALLS.failed"
-            exit 1
-        fi
-        ;;
 esac
 SH
 chmod +x "$work/bin/docker"
@@ -41,7 +32,7 @@ cmp "$work/help" "$work/explicit-help" || fail 'Bare ctl differs from help'
 [ ! -e .env ] && [ ! -e .state ] && [ ! -e "$DOCKER_CALLS" ] || fail 'Help changed deployment state'
 
 sh ctl generate > "$work/output"
-[ -s .state/users ] && [ -s .state/auth.caddy ] && [ -s clients/naive.json ] || fail 'Missing generated files'
+[ -s .state/users ] && [ -s clients/naive.json ] || fail 'Missing generated files'
 cp .state/users "$work/credentials"
 cp .env "$work/env"
 password=$(cut -d: -f3 .state/users)
@@ -76,7 +67,7 @@ cp "$work/credentials" .state/users
 sh ctl client >/dev/null
 
 sh ctl validate > "$work/output"
-grep -Fq -- '--profile bundled build naive' "$DOCKER_CALLS" || fail 'Bundled build profile missing'
+grep -Fq -- '--profile bundled build naive auth' "$DOCKER_CALLS" || fail 'Bundled build profile missing'
 grep -Fq 'caddy validate --config /etc/caddy/Caddyfile' "$DOCKER_CALLS" || fail 'Caddy validation missing'
 if grep -Fq 'up -d' "$DOCKER_CALLS"; then fail 'Validation started services'; fi
 
@@ -113,7 +104,6 @@ grep -Fq "$legacy_login:$password@" clients/naive.json || fail 'Migration broke 
 
 sh ctl user add mom > "$work/output"
 [ -s clients/mom/naive.json ] && [ -s clients/mom/share-link.txt ] || fail 'Missing per-user exports'
-[ "$(wc -l < .state/auth.caddy | tr -d ' ')" = 2 ] || fail 'Caddy does not include both users'
 mom_password=$(awk -F: '$1 == "mom" {print $3}' .state/users)
 [ "$mom_password" != "$password" ] || fail 'Users share a password'
 if grep -Fq "$mom_password" "$work/output"; then fail 'Add printed a password'; fi
@@ -132,33 +122,44 @@ reject user add "$(printf 'new\ninjected')"
 reject user add
 cp .state/users "$work/two-users"
 
-# A running deployment must validate and recreate Caddy to activate credentials.
-export RUNNING_NAIVE=true
+# An earlier deployment needs one explicit upgrade before access can change.
+rm .state/live-auth
+reject user add dad
+cmp .state/users "$work/two-users" || fail 'Migration check changed users'
+sh ctl up >/dev/null
+
 : > "$DOCKER_CALLS"
 sh ctl user add dad >/dev/null
-grep -Fq 'caddy validate --config' "$DOCKER_CALLS" || fail 'Live change skipped validation'
-grep -Fq 'up -d --no-deps --force-recreate --wait --wait-timeout 180 naive' "$DOCKER_CALLS" || fail 'Live change did not recreate Caddy'
+sh ctl user disable dad >/dev/null
+sh ctl user enable dad >/dev/null
 sh ctl user remove dad >/dev/null
+[ ! -s "$DOCKER_CALLS" ] || fail 'Live user changes called Docker'
 cmp .state/users "$work/two-users" || fail 'Removal changed remaining users'
 [ ! -e clients/dad/share-link.txt ] || fail 'Removal left a client link'
 
-export FAIL_VALIDATION=true
-cp .state/auth.caddy "$work/auth"
+# If atomic publication fails, clients and live credentials still match.
+real_mv=$(command -v mv)
+cat > "$work/bin/mv" <<SH
+#!/bin/sh
+if [ "\${2:-}" = .state/users ]; then exit 1; fi
+case "\${2:-}" in
+    */clients/mom/naive.json) if [ "\${FAIL_EXPORT:-false}" = true ]; then exit 1; fi ;;
+esac
+exec "$real_mv" "\$@"
+SH
+chmod +x "$work/bin/mv"
 cp clients/mom/share-link.txt "$work/mom-link"
 reject user add rejected
 cmp .state/users "$work/two-users" || fail 'Failed add changed registry'
-cmp .state/auth.caddy "$work/auth" || fail 'Failed add changed auth'
 [ ! -e clients/rejected/share-link.txt ] || fail 'Failed add left exports'
 reject user remove mom
+cmp .state/users "$work/two-users" || fail 'Failed removal changed registry'
 cmp clients/mom/share-link.txt "$work/mom-link" || fail 'Failed removal did not restore exports'
-export FAIL_VALIDATION=false
-
-export FAIL_RESTART_ONCE=true
-reject user remove mom
-cmp .state/users "$work/two-users" || fail 'Failed startup changed registry'
-cmp .state/auth.caddy "$work/auth" || fail 'Failed startup changed auth'
-cmp clients/mom/share-link.txt "$work/mom-link" || fail 'Failed startup lost restored client export'
-export FAIL_RESTART_ONCE=false
+FAIL_EXPORT=true reject user add disrupted
+grep -Fq 'Could not restore client files' "$work/rejected" || fail 'Recovery failure was masked'
+cmp .state/users "$work/two-users" || fail 'Failed export changed registry'
+rm "$work/bin/mv"
+sh ctl client >/dev/null
 
 sh ctl user remove default >/dev/null
 [ ! -e clients/naive.json ] && [ ! -e clients/share-link.txt ] || fail 'Removing default left legacy exports'

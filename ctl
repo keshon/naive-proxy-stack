@@ -166,7 +166,7 @@ case "$action" in
             users_command
             exit 0
         fi
-        users_generate
+        users_generate .state/users
         printf 'Private client files: %s/clients/ (one directory per user).\n' "$ROOT"
         ;;
 esac
@@ -193,16 +193,17 @@ case "$action" in
         [ ! -L data ] && [ ! -L data/caddy ] && [ ! -L data/config ] || die 'Data directories must not be symlinks'
         mkdir -p data/caddy data/config
         chmod 700 data data/caddy data/config
-        compose build naive
+        compose build naive auth
         validate_caddy
         [ "$action" != validate ] || exit 0
         compose up -d --wait --wait-timeout 180
         printf '%s\n' "$TRAEFIK_MODE" > .state/deployed-mode
+        touch .state/live-auth
         printf 'Containers are healthy. Certificate issuance may still be in progress.\nRun: sh ctl check\n'
         ;;
     down)
         compose --profile bundled down
-        rm -f .state/deployed-mode
+        rm -f .state/deployed-mode .state/live-auth
         ;;
     status) compose ps ;;
     logs) compose logs --tail 100 ;;

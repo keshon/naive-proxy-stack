@@ -1,7 +1,7 @@
 # Optional users panel
 
 Run the proxy bootstrap on the Linux host as described in [Running and recovery](running.md).
-Use the same checkout for the proxy and panel. The panel source is in `panel/`,
+Use the same checkout for the proxy and panel. The panel source is in `cmd/panel/`,
 and the built binary and any panel-specific rollback files belong in
 `.state/panel/`. Both features use the same user registry. A server used only
 as an entry relay does not need the panel.
@@ -18,14 +18,15 @@ docker run --rm \
   --mount "type=bind,src=$PWD,dst=/src" \
   --workdir /src \
   golang:1.26 \
-  go build -o .state/panel/users-panel ./panel
+  go build -o .state/panel/users-panel ./cmd/panel
 
 ./.state/panel/users-panel -stack "$PWD" -port 8090
 ```
 
-Run the binary as the operator who owns the stack and can run its Docker
-commands. The build container needs no Docker socket. If you already have
-Go 1.25 or later locally, `go build -o .state/panel/users-panel ./panel` also works.
+Run the panel as a dedicated account with access to the stack registry and
+exports. It does not need Docker access. The build container needs no Docker
+socket. If you already have
+Go 1.25 or later locally, `go build -o .state/panel/users-panel ./cmd/panel` also works.
 
 The HTML, CSS and JavaScript are embedded. The VPS needs the binary and the
 existing shell stack. The Docker image supplies Go for the build. For evaluation,
@@ -48,14 +49,13 @@ browser's credential cache.
 The panel uses the same registry as the CLI. Renaming an account keeps its
 credentials. Disabling removes access and exports while preserving the account,
 so enabling it again restores its existing credentials. Add, enable, disable
-and revoke can recreate Caddy and interrupt connections. The panel waits for
-these changes to finish across a Caddy reconnect. The stack keeps at
-least one enabled account. Link responses contain passwords. Legacy accounts
+and revoke apply to new tunnels without a proxy restart. Existing tunnels can
+drain. The stack keeps at least one enabled account. Link responses contain passwords. Legacy accounts
 have no recorded creation date.
 
 To evaluate locally, point the panel at a scratch copy of the stack with
 an example `.env` and run `sh ctl generate` in that copy. Then run
-`go run ./panel -stack /path/to/scratch-stack` from this repository. Set
+`go run ./cmd/panel -stack /path/to/scratch-stack` from this repository. Set
 `RELAY_ADDRESS` in the scratch `.env` to try both copy buttons.
 
 On Windows with Git for Windows, add
@@ -78,9 +78,14 @@ port `8091`. Adjust the path, hostname and operator account for your host.
 ```ini
 [Unit]
 Description=NaiveProxy users panel
-After=docker.service
 
 [Service]
+User=naiveops
+Group=naiveops
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/opt/naive-proxy-stack/.state /opt/naive-proxy-stack/clients
 ExecStart=/opt/naive-proxy-stack/.state/panel/users-panel -stack /opt/naive-proxy-stack -port 8091 -public-host notes.example.com
 Restart=on-failure
 UMask=0077
@@ -118,18 +123,33 @@ ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:8091
 NoNewPrivileges=yes
 ```
 
-The examples use the systemd system account defaults and a stack owned by
-root. If your stack uses a different operator account, set the panel service's
-`User=` and grant the Caddy container user access to the socket. Check the
-location of `systemd-socket-proxyd` if it differs on your distribution.
-Start the two units from the host:
+Create the `naiveops` system account without a login shell or Docker group
+membership. Keep the checkout and panel binary root-owned. The panel account
+needs to traverse the checkout, read `.env`, and write `.state/` and
+`clients/` to publish changes. For a root-operated stack:
+
+```sh
+sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin naiveops
+sudo chgrp naiveops .env
+sudo chmod 640 .env
+sudo chown naiveops:naiveops .state .state/users
+sudo chown -R naiveops:naiveops clients
+```
+
+Keep the Caddy override outside the panel's writable directories. The example
+below stores it under `data/config/`. Run manual account changes as
+`sudo -u naiveops sh ctl user …` so both writers use the same permissions.
+After a root-run restore or setup, verify ownership before restarting the panel.
+Check the path to `systemd-socket-proxyd` for your distribution.
+
+Start the units from the host:
 
 ```sh
 sudo systemctl daemon-reload
 sudo systemctl enable --now naive-users-panel.service naive-users-panel-bridge.socket
 ```
 
-Copy the Caddyfile to `.state/Caddyfile` and add the following inside its proxy
+Copy the Caddyfile to `data/config/operator.Caddyfile` and add the following inside its proxy
 site block. Keep its existing forward-proxy and website handlers in place. The Basic Auth snippet should
 contain a dedicated username and a hash generated interactively with
 `docker compose exec naive caddy hash-password --algorithm bcrypt`.
@@ -156,7 +176,7 @@ This override and the files under `.state/` are ignored by Git.
 services:
   naive:
     volumes:
-      - ./.state/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/config/operator.Caddyfile:/etc/caddy/Caddyfile:ro
 ```
 
 From the same checkout, verify the socket and validate the Caddyfile before
@@ -171,3 +191,9 @@ docker compose up -d --no-deps --force-recreate --wait naive
 Verify that the panel and its API challenge unauthenticated requests, that
 the site still loads, and that both proxy profiles can reach an external
 endpoint. Recreating Caddy can interrupt existing tunnels.
+
+## UI preview
+
+Open the [UI kit preview](uikit/naive-proxy-stack.html) in a browser to try the
+Users page with sample accounts. Add `?relay=off` to preview a direct-only
+stack. Changes in the preview are reset when you refresh the page.

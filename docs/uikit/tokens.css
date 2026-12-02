@@ -1,0 +1,49 @@
+/* Big M UI — tokens.css
+   Design tokens: colour, shadow and type for light and dark. Override --bm-accent (and friends) per project. */
+
+:root {
+  --bm-bg: #f6f7f9;
+  --bm-surface: #ffffff;
+  --bm-subtle: #f1f2f5;
+  --bm-border: #e3e5ea;
+  --bm-border-strong: #cfd3db;
+  --bm-text: #15171c;
+  --bm-muted: #6a7080;
+  --bm-accent: #2459e6;
+  --bm-accent-fg: #ffffff;
+  --bm-accent-soft: #e8eefc;
+  --bm-ok: #167a45;
+  --bm-ok-bg: #dff5e8;
+  --bm-off: #6a7080;
+  --bm-off-bg: #eceef2;
+  --bm-warn: #8f5600;
+  --bm-warn-bg: #fdf0d5;
+  --bm-danger: #c4261d;
+  --bm-danger-bg: #fdeceb;
+  --bm-shadow: 0 1px 2px rgba(16,24,40,.06), 0 8px 24px rgba(16,24,40,.10);
+  --bm-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --bm-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  --bm-bg: #0d0f13;
+  --bm-surface: #14171c;
+  --bm-subtle: #1a1e25;
+  --bm-border: #262b34;
+  --bm-border-strong: #353b47;
+  --bm-text: #e9ebf0;
+  --bm-muted: #8b92a3;
+  --bm-accent: #5b8cff;
+  --bm-accent-fg: #0a1020;
+  --bm-accent-soft: #19243f;
+  --bm-ok: #4cc884;
+  --bm-ok-bg: #12301f;
+  --bm-off: #8b92a3;
+  --bm-off-bg: #20252e;
+  --bm-warn: #f0b34a;
+  --bm-warn-bg: #33270f;
+  --bm-danger: #ff7b72;
+  --bm-danger-bg: #331816;
+  --bm-shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.5);
+  color-scheme: dark;
+}

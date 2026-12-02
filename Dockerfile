@@ -5,5 +5,15 @@ ARG FORWARDPROXY_REF=e747854e78743dba85c039b38ed185fb11d93667
 RUN xcaddy build v${CADDY_VERSION} \
     --with github.com/caddyserver/forwardproxy=github.com/klzgrad/forwardproxy@${FORWARDPROXY_REF}
 
+FROM golang:1.26-alpine AS auth-builder
+WORKDIR /src
+COPY go.mod ./
+COPY cmd/authorizer ./cmd/authorizer
+RUN CGO_ENABLED=0 go build -trimpath -o /naive-auth ./cmd/authorizer
+
+FROM alpine:3.24 AS auth
+COPY --from=auth-builder /naive-auth /usr/local/bin/naive-auth
+ENTRYPOINT ["/usr/local/bin/naive-auth"]
+
 FROM caddy:${CADDY_VERSION}-alpine
 COPY --from=builder /usr/bin/caddy /usr/bin/caddy

@@ -1,7 +1,6 @@
 #!/bin/sh
 # Legacy rows end at password. New rows add enabled/disabled and an optional creation date.
-user_backup=
-users_running=false
+candidate=
 
 valid_user_name() {
     case "$1" in ''|[!a-z]*|*[!a-z0-9_-]*) return 1 ;; esac
@@ -73,72 +72,56 @@ users_prepare() {
 
 write_client() {
     target=$1
-    client_tmp=$(mktemp "$target/.naive.XXXXXX")
+    client_tmp=$(mktemp "$target/.naive.XXXXXX") || return 1
     printf '{\n  "listen": "socks://127.0.0.1:1080",\n  "proxy": "https://%s:%s@%s"\n}\n' \
-        "$login" "$secret" "$NAIVE_DOMAIN" > "$client_tmp"
-    mv "$client_tmp" "$target/naive.json"
-    link_tmp=$(mktemp "$target/.link.XXXXXX")
-    printf 'naive+https://%s:%s@%s:443#NaiveProxy-%s\n' "$login" "$secret" "$NAIVE_DOMAIN" "$name" > "$link_tmp"
-    mv "$link_tmp" "$target/share-link.txt"
+        "$login" "$secret" "$NAIVE_DOMAIN" > "$client_tmp" || return 1
+    mv "$client_tmp" "$target/naive.json" || return 1
+    link_tmp=$(mktemp "$target/.link.XXXXXX") || return 1
+    printf 'naive+https://%s:%s@%s:443#NaiveProxy-%s\n' "$login" "$secret" "$NAIVE_DOMAIN" "$name" > "$link_tmp" || return 1
+    mv "$link_tmp" "$target/share-link.txt" || return 1
     if [ -n "$RELAY_ADDRESS" ]; then
-        link_tmp=$(mktemp "$target/.link.XXXXXX")
+        link_tmp=$(mktemp "$target/.link.XXXXXX") || return 1
         printf 'naive+https://%s:%s@%s:443?sni=%s#NaiveProxy-%s-2hop\n' \
-            "$login" "$secret" "$RELAY_ADDRESS" "$NAIVE_DOMAIN" "$name" > "$link_tmp"
-        mv "$link_tmp" "$target/share-link-2hop.txt"
+            "$login" "$secret" "$RELAY_ADDRESS" "$NAIVE_DOMAIN" "$name" > "$link_tmp" || return 1
+        mv "$link_tmp" "$target/share-link-2hop.txt" || return 1
     else
-        rm -f "$target/share-link-2hop.txt"
+        rm -f "$target/share-link-2hop.txt" || return 1
     fi
 }
 
 user_enabled() {
-    awk -F: -v user="$1" '$1 == user && $4 != "disabled" {found=1} END {exit !found}' .state/users
+    awk -F: -v user="$1" '$1 == user && $4 != "disabled" {found=1} END {exit !found}' "${2:-.state/users}"
 }
 
-users_generate() {
-    auth_tmp=$(mktemp "$ROOT/.state/auth.XXXXXX")
+users_generate() (
+    registry=$1
     while IFS=: read -r name login secret state created || [ -n "$name$login$secret$state$created" ]; do
         [ "$state" != disabled ] || continue
-        printf 'basic_auth %s %s\n' "$login" "$secret" >> "$auth_tmp"
-        mkdir -p "clients/$name"
-        chmod 700 "clients/$name"
-        write_client "$ROOT/clients/$name"
+        mkdir -p "clients/$name" || exit 1
+        chmod 700 "clients/$name" || exit 1
+        write_client "$ROOT/clients/$name" || exit 1
         # Keep old paths working for existing deployments until default is removed.
-        if [ "$name" = default ]; then write_client "$ROOT/clients"; fi
-    done < .state/users
-    # Keep the live bind mount on the same inode when credentials are unchanged.
-    if cmp -s "$auth_tmp" .state/auth.caddy; then
-        rm -f "$auth_tmp"
-    else
-        mv "$auth_tmp" .state/auth.caddy
-    fi
+        if [ "$name" = default ]; then write_client "$ROOT/clients" || exit 1; fi
+    done < "$registry"
     for directory in clients/*/; do
         [ -d "$directory" ] || continue
         folder=${directory%/}; folder=${folder##*/}
         valid_user_name "$folder" || continue
-        if ! user_enabled "$folder"; then
-            rm -f "$directory/naive.json" "$directory/share-link.txt" "$directory/share-link-2hop.txt"
+        if ! user_enabled "$folder" "$registry"; then
+            rm -f "$directory/naive.json" "$directory/share-link.txt" "$directory/share-link-2hop.txt" || exit 1
             rmdir "$directory" 2>/dev/null || :
         fi
     done
-    if ! user_enabled default; then
-        rm -f clients/naive.json clients/share-link.txt clients/share-link-2hop.txt
+    if ! user_enabled default "$registry"; then
+        rm -f clients/naive.json clients/share-link.txt clients/share-link-2hop.txt || exit 1
     fi
-}
-
-users_restart() {
-    # Recreate so Docker remounts the atomically replaced auth.caddy inode.
-    compose up -d --no-deps --force-recreate --wait --wait-timeout 180 naive
-}
+)
 
 users_cleanup() {
     result=$?
-    if [ -n "$user_backup" ]; then
-        mv "$user_backup" "$ROOT/.state/users"
-        users_generate || printf 'Could not regenerate restored client files; run sh ctl client.\n' >&2
-        if [ "$users_running" = true ]; then
-            users_restart || printf 'Could not restart restored Caddy; run sh ctl up.\n' >&2
-        fi
-        printf 'User change failed; previous credentials restored.\n' >&2
+    if [ -n "$candidate" ]; then
+        rm -f "$candidate" || printf 'Could not remove the unpublished registry candidate.\n' >&2
+        users_generate .state/users || printf 'Could not restore client files; run sh ctl client.\n' >&2
     fi
     rmdir "$ROOT/.state/lock"
     exit "$result"
@@ -166,7 +149,7 @@ users_command() {
     esac
     if [ "$user_action" = link ]; then
         user_enabled "$user_name" || die "User is disabled: $user_name"
-        users_generate
+        users_generate .state/users
         cat "clients/$user_name/share-link.txt"
         if [ -n "$RELAY_ADDRESS" ]; then
             cat "clients/$user_name/share-link-2hop.txt"
@@ -191,11 +174,8 @@ users_command() {
                 die 'Keep at least one enabled user'
             ;;
     esac
-    if [ "$user_action" != rename ] && [ -f .state/deployed-mode ]; then
-        [ "$(cat .state/deployed-mode)" = "$TRAEFIK_MODE" ] || die 'Restore the deployed TRAEFIK_MODE or stop the stack before editing users'
-        docker_required
-        running_id=$(compose ps --status running -q naive) || die 'Could not inspect running Caddy'
-        if [ -n "$running_id" ]; then users_running=true; fi
+    if [ "$user_action" != rename ] && [ -f .state/deployed-mode ] && [ ! -f .state/live-auth ]; then
+        die 'Run sh ctl up once to activate live authorization before changing access'
     fi
     candidate=$(mktemp "$ROOT/.state/users.XXXXXX")
     case "$user_action" in
@@ -214,26 +194,13 @@ users_command() {
             ;;
     esac
     users_validate "$candidate"
-    user_backup=$(mktemp "$ROOT/.state/rollback.XXXXXX")
-    cp .state/users "$user_backup"
+    users_generate "$candidate"
     mv "$candidate" .state/users
-    users_generate
-    if [ "$users_running" = true ]; then
-        validate_caddy
-        users_restart
-    fi
-    rm -f "$user_backup"
-    user_backup=
+    candidate=
     case "$user_action" in
         add) printf 'Added %s. Private exports: clients/%s/\n' "$user_name" "$user_name" ;;
         remove) printf 'Removed %s and its generated client files.\n' "$user_name" ;;
         rename) printf 'Renamed %s to %s.\n' "$user_name" "$new_name" ;;
         enable|disable) printf '%s %sd.\n' "$user_name" "$user_action" ;;
     esac
-    [ "$user_action" != rename ] || return 0
-    if [ "$users_running" = true ]; then
-        printf 'Applied to Caddy. Existing connections may reconnect.\n'
-    else
-        printf 'Saved locally. Run sh ctl up to apply when the server is ready.\n'
-    fi
 }

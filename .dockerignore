@@ -1,2 +1,6 @@
 *
 !Dockerfile
+!go.mod
+!cmd/
+!cmd/authorizer/
+!cmd/authorizer/main.go

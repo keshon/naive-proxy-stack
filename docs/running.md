@@ -14,9 +14,10 @@
 - In bundled mode, no other process may own TCP 80 or 443. If Traefik already
   runs on the server, use external mode instead.
 
-Run all commands from this project directory, with a user that can access Docker.
-Access to the Docker socket is privileged even when mounted read-only; the
-bundled Traefik uses it for discovery, following the reference project's model.
+Run commands from this project directory. Deployment commands require Docker
+access. Account commands use the registry and exports directly. Bundled Traefik
+uses the file provider. If you previously used its Docker provider for extra
+services, migrate those routes to files in `traefik/dynamic/` before upgrading.
 
 ## Initial setup
 
@@ -48,7 +49,7 @@ or use `down` to stop this project's containers.
 | `RELAY_ADDRESS` | Optional entry VPS IPv4 address for two-hop links |
 | `NAIVE_DOMAIN` | Required lowercase public hostname; also used for the site and client connection |
 | `ACME_EMAIL` | Required certificate contact email |
-| `TRAEFIK_MODE` | `bundled` starts the included Traefik; `external` starts only Caddy |
+| `TRAEFIK_MODE` | `bundled` starts the included Traefik; `external` starts the exit services without Traefik |
 | `PROXY_NETWORK` | Shared external Docker network, default `proxy` |
 | `HTTP_ENTRYPOINT` | Traefik HTTP entrypoint name, default `http` |
 | `HTTPS_ENTRYPOINT` | Traefik TLS entrypoint name, default `https` |
@@ -73,7 +74,7 @@ The existing Traefik must have Docker discovery enabled, be attached to that
 network, accept HTTP on public 80 and TLS on public 443, and discover this
 project's labeled Caddy container. Account for any provider label constraints.
 No Caddy ports are published directly to the host. Existing Traefik owns its
-own certificates; Caddy owns the certificate for the NaïveProxy hostname.
+own certificates; Caddy owns the certificate for the NaР“Р‡veProxy hostname.
 
 Do not create another router with the same hostname. Avoid global HTTP redirects
 that take priority over the ACME HTTP-01 challenge route, and avoid a catch-all
@@ -147,17 +148,27 @@ The original `clients/naive.json` and `clients/share-link.txt` remain aliases fo
 `default` while that account exists. Removing `default` removes those exports.
 Listing users shows names only; `user link NAME` deliberately prints a secret.
 
-For a running deployment, adding, revoking, enabling or disabling a user validates the new Caddy config and recreates
-only Caddy. This briefly interrupts all users' tunnels; clients may reconnect.
-Recreation also disconnects sessions authenticated with revoked credentials.
-Traefik is left running. A validation or startup failure restores the previous
-registry and exports and attempts to restart Caddy with the previous credentials.
-If recovery cannot start Caddy, the command reports that `up` is needed.
+After the live authorizer is running, adding, revoking, enabling or disabling
+a user applies to new tunnels without reloading Caddy. Existing HTTPS and UDP
+over TCP tunnels, including those of a disabled user, can drain. The blog
+keeps serving requests. This applies to both the direct and relay profiles.
 
-Before initial deployment, or while Caddy is stopped, changes are saved for the
-next `up`. User commands do not build images or start a stopped deployment.
-If a deployment is recorded but Docker is unavailable, mutations fail before
-changing users. Listing and exporting links do not need Docker.
+After an upgrade that recreates ingress or Caddy, give TLS routing time to settle.
+Retry the normal certificate-verified site check at short intervals for up to
+one minute. If TLS still fails, inspect the Traefik and Caddy logs. Once the blog
+responds, verify the authenticated panel, then test HTTPS and UDP-over-TCP on
+each configured proxy profile. A disposable account can verify live disable
+while an existing session carries traffic. See [client verification](clients.md#verification).
+
+On an existing deployment, copy any custom files from the former root
+`site/` to `deploy/exit/site/` if you serve static content. If you have a
+host-specific Caddyfile, merge the new CONNECT route from
+[the default Caddyfile](../deploy/exit/caddy/Caddyfile). Remove the old
+`auth.caddy` import and keep the website and panel routes. Use `sh ctl up`
+once to start the authorizer and apply the routing change. That one-time
+change can interrupt tunnels. The old generated `.state/auth.caddy` file can
+be deleted after verifying the upgrade. On a fresh checkout, user changes
+made before startup take effect on the first `up`.
 
 ## Certificates and public content
 
@@ -167,7 +178,7 @@ handling of the ACME ALPN. TCP 80 must remain reachable for renewals. Certificat
 storage is `data/caddy/`; do not delete it during routine updates. Caddy's
 automatic HTTPS redirect handles normal HTTP requests.
 
-The `site/` directory is the public document root. Only put publishable files in
+The `deploy/exit/site/` directory is the public document root. Only put publishable files in
 it. The starter page is a small placeholder; replace it with your own content.
 Static content changes do not require an image rebuild.
 
@@ -183,7 +194,7 @@ Complete the [authenticated client test](clients.md#verification) separately.
 - **Certificate issuance fails:** inspect Caddy logs; check A/AAAA records,
   public TCP 80, CAA records and competing HTTP routers. Fix the cause and retry.
   Avoid repeatedly deleting certificate data or restarting into issuance limits.
-- **Website works, tunnel fails:** verify the client actually supports NaïveProxy,
+- **Website works, tunnel fails:** verify the client actually supports NaР“Р‡veProxy,
   imports the right credentials and uses HTTPS/HTTP2. Check another network to
   distinguish server configuration from ISP filtering.
 - **External mode gives 404 or the wrong certificate:** verify the Docker network,
@@ -195,14 +206,24 @@ Complete the [authenticated client test](clients.md#verification) separately.
 
 ## Updates, backups and recovery
 
-Back up `.env`, `.state/users`, `data/caddy/`, `site/` and any local config
-changes to private storage. Stop the stack for a consistent file backup; start
-again with `up`. `clients/` and `.state/auth.caddy` can be regenerated from the
-saved credentials. On another host, restore these files, secure their permissions,
-update DNS and run `up`. Changing the hostname requires regenerating client files.
+Back up `.env`, `.state/users`, `data/caddy/`, `deploy/exit/site/` and any local config
+changes to private storage. Keep the matching source revision, image versions,
+private Caddyfile, Compose override, panel binary and systemd units with the
+backup. Stop the panel service and its bridge socket, pause manual `ctl`
+commands, and wait for any active account command to finish before backing up.
+Stop the stack with `sh ctl down` for a consistent certificate backup.
+
+Restore the matching files together, then restore their ownership and
+permissions. Start the stack and restart the panel and bridge if used.
+Regenerate `clients/` from the saved registry. Changing the hostname also
+requires updating DNS, TLS routing, and the panel's configured public hostname.
+
+Deploy from a reviewed Git revision or an archive produced by `git archive`.
+Keep the release revision with the backup. If preparing a release from Windows,
+use the archive so the Linux shell scripts retain their LF line endings.
 
 Review dependency changes, update the image/plugin pins, then run `validate` and
-`up`. Keep NaïveProxy client cores updated independently. `up` rebuilds from the
+`up`. Keep NaР“Р‡veProxy client cores updated independently. `up` rebuilds from the
 Dockerfile but does not automatically select newer dependency versions. For a
 rollback, restore the previous source/pins and run `up`; preserve certificate data.
 

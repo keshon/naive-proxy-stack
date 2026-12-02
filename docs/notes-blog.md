@@ -5,7 +5,7 @@ Traefik passes TLS traffic to Caddy. Caddy handles authenticated NaiveProxy
 requests and forwards ordinary website requests to `notes-blog:8080`.
 
 The proxy stack's Compose file, TLS storage, user registry and client exports
-stay unchanged. The static `site/` mount remains available for rollback. Do not
+stay unchanged. The static `deploy/exit/site/` mount remains available for rollback. Do not
 run this stack's `down` command to update the blog.
 
 All addresses and paths below are examples. Keep actual hostnames, server
@@ -117,19 +117,13 @@ Caddyfile and starter page on the VPS:
 cd /opt/dockers/naive-proxy-stack
 backup=/opt/dockers/notes-blog/backups/initial-switch
 mkdir -p "$backup"
-cp caddy/Caddyfile "$backup/Caddyfile"
-cp site/index.html "$backup/site-index.html"
-cp caddy/Caddyfile caddy/Caddyfile.next
+cp deploy/exit/caddy/Caddyfile "$backup/Caddyfile"
+cp deploy/exit/site/index.html "$backup/site-index.html"
+cp deploy/exit/caddy/Caddyfile deploy/exit/caddy/Caddyfile.next
 ```
 
-Edit **`caddy/Caddyfile.next`**, leaving the `forward_proxy` block, its auth
-import, ACLs, TLS settings and container-local health endpoint intact.
-
-Change the global order:
-
-```caddyfile
-order forward_proxy before reverse_proxy
-```
+Edit **`deploy/exit/caddy/Caddyfile.next`** and keep the CONNECT authorization route, proxy
+ACLs, TLS settings and container-local health endpoint intact.
 
 Replace this website handler:
 
@@ -146,19 +140,18 @@ encode gzip
 reverse_proxy notes-blog:8080
 ```
 
-The explicit order matters: Caddy must handle forward-proxy traffic before the
-website reverse proxy. Validate the candidate inside the existing container, so
-the same plugin, environment and private auth mount are used:
+Validate the candidate inside the existing container so it uses the same
+plugin and environment:
 
 ```sh
 docker compose exec -T naive caddy validate --config - --adapter caddyfile \
-  < caddy/Caddyfile.next
+  < deploy/exit/caddy/Caddyfile.next
 ```
 
 Only after validation succeeds, update the existing file **in place** and reload:
 
 ```sh
-cat caddy/Caddyfile.next > caddy/Caddyfile
+cat deploy/exit/caddy/Caddyfile.next > deploy/exit/caddy/Caddyfile
 docker compose kill -s SIGUSR1 naive
 ```
 
@@ -238,12 +231,12 @@ cd /opt/dockers/naive-proxy-stack
 backup=/opt/dockers/notes-blog/backups/initial-switch
 docker compose exec -T naive caddy validate --config - --adapter caddyfile \
   < "$backup/Caddyfile"
-cat "$backup/Caddyfile" > caddy/Caddyfile
+cat "$backup/Caddyfile" > deploy/exit/caddy/Caddyfile
 docker compose kill -s SIGUSR1 naive
 curl --fail https://blog.example.com/
 ```
 
-The original `site/` mount was never removed. Once the static website and tunnel
+The original `deploy/exit/site/` mount was never removed. Once the static website and tunnel
 are verified, the blog can be stopped independently:
 
 ```sh

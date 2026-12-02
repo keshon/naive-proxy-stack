@@ -1,0 +1,27 @@
+# Bundled ingress. External Traefik uses the labels on the exit container.
+tcp:
+  routers:
+    naive-tls:
+      entryPoints: [https]
+      rule: 'HostSNI(`{{ env "NAIVE_DOMAIN" }}`)'
+      service: naive-tls
+      tls:
+        passthrough: true
+  services:
+    naive-tls:
+      loadBalancer:
+        servers:
+          - address: naive:443
+
+http:
+  routers:
+    naive-http:
+      entryPoints: [http]
+      rule: 'Host(`{{ env "NAIVE_DOMAIN" }}`)'
+      service: naive-http
+  services:
+    naive-http:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: http://naive:80
