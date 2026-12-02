@@ -37,7 +37,13 @@
   <button class="btn primary" id="sign-in" type="button">Sign in</button>
 </main>
 <main id="workspace" hidden>
-  <h1>Users</h1>
+  <nav class="seg section-nav" aria-label="Panel views">
+    <button type="button" data-view="users" aria-controls="users-view" aria-pressed="true">Users</button>
+    <button type="button" data-view="setup" aria-controls="setup-view" aria-pressed="false">Setup</button>
+  </nav>
+
+  <section id="users-view" aria-labelledby="users-title">
+  <h1 id="users-title">Users</h1>
   <p class="lead">Manage access to the proxy. Disabled users keep their account but cannot connect.</p>
 
   <section class="stats" id="stats" aria-label="Summary"></section>
@@ -57,13 +63,21 @@
   <div class="panel"><div class="scroll">
     <table>
       <thead><tr>
-        <th>User</th><th>Status</th><th class="col-created">Created</th><th class="r">Links</th>
+        <th>User</th><th>Status</th><th class="col-created">Created</th><th class="r">Copy links</th>
       </tr></thead>
       <tbody id="rows"></tbody>
     </table>
   </div><div id="empty" class="empty" hidden></div></div>
 
   <p class="foot" id="foot"></p>
+  </section>
+
+  <section id="setup-view" aria-labelledby="setup-title" hidden>
+    <h1 id="setup-title">Setup</h1>
+    <p class="lead">Routes configured in your stack.</p>
+    <p id="setup-status" class="setup-status" role="status"></p>
+    <div id="topology"></div>
+  </section>
 </main>
 
 <footer class="sitefoot"><div class="in">

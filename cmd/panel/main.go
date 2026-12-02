@@ -82,6 +82,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("POST /session", p.signIn)
 	mux.HandleFunc("POST /logout", p.signOut)
 	mux.HandleFunc("GET /details", p.details)
+	mux.HandleFunc("GET /setup", p.setup)
 	mux.HandleFunc("GET /operations/{id}", p.operation)
 	mux.HandleFunc("GET /users", p.users)
 	mux.HandleFunc("POST /users", p.add)
@@ -111,8 +112,8 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 		if r.Host == publicHost {
 			r = r.WithContext(context.WithValue(r.Context(), httpsPanel{}, true))
 		}
-		isUserRequest := r.URL.Path == "/details" || r.URL.Path == "/users" || strings.HasPrefix(r.URL.Path, "/users/") || strings.HasPrefix(r.URL.Path, "/operations/")
-		if isUserRequest && !p.sessions.valid(r) {
+		requiresSession := r.URL.Path == "/setup" || r.URL.Path == "/details" || r.URL.Path == "/users" || strings.HasPrefix(r.URL.Path, "/users/") || strings.HasPrefix(r.URL.Path, "/operations/")
+		if requiresSession && !p.sessions.valid(r) {
 			http.Error(w, "Sign in to manage users.", http.StatusUnauthorized)
 			return
 		}
@@ -158,6 +159,29 @@ func (p *panel) details(w http.ResponseWriter, _ *http.Request) {
 		Users []user `json:"users"`
 		Relay bool   `json:"relay"`
 	}{Users: users, Relay: lines[0] == "relay"})
+}
+
+func (p *panel) setup(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), commandTimeout)
+	defer cancel()
+
+	cmd := p.ctlCommand(ctx, "topology")
+	output, err := cmd.Output()
+	if err != nil {
+		http.Error(w, "Unable to read stack configuration.", http.StatusServiceUnavailable)
+		return
+	}
+	fields := strings.Split(strings.TrimSpace(string(output)), "\t")
+	if len(fields) != 3 {
+		http.Error(w, "Unexpected stack configuration.", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, struct {
+		Exit    string `json:"exit"`
+		Relay   string `json:"relay"`
+		Ingress string `json:"ingress"`
+	}{Exit: fields[0], Relay: fields[1], Ingress: fields[2]})
 }
 
 func (p *panel) users(w http.ResponseWriter, _ *http.Request) {

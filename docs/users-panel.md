@@ -192,10 +192,19 @@ Verify that the panel and its API challenge unauthenticated requests, that
 the site still loads, and that both proxy profiles can reach an external
 endpoint. Recreating Caddy can interrupt existing tunnels.
 
+## Setup view
+
+Open **Setup** to see how the stack's configuration maps to the direct and
+two-hop profiles. The relay path appears when `RELAY_ADDRESS` is set. Both
+paths identify the same exit. The view also shows the ingress mode and the
+relay profile's TLS server name. It reads `.env` through `sh ctl topology`
+and does not run network health checks.
+
 ## Private subscriptions
 
-From a user's menu, choose **Copy subscription URL**, **Replace subscription
-URL**, or **Revoke subscription URL**. The equivalents over SSH are:
+In a user's row, **Direct** and **Two-hop** copy individual profiles.
+**Subscription** copies the private URL for all configured profiles. Use the
+row menu to replace or revoke that URL. The equivalents over SSH are:
 
 ```sh
 sh ctl user subscription NAME

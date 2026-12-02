@@ -11,6 +11,7 @@ usage() {
         '  validate  Build image, validate Compose and Caddy; do not start services.' \
         '  up        Build, validate and start configured services.' \
         '  down      Stop this project; preserve certificates and credentials.' \
+        '  topology  Print configured exit, relay and ingress mode.' \
         '  client    Regenerate private client files; print their paths only.' \
         '  check     Check the public HTTPS site; not an authenticated tunnel test.' \
         '  user add NAME     Create a user and private client exports.' \
@@ -46,7 +47,7 @@ case "$action" in
         esac
         ;;
     users) [ "$#" -eq 1 ] || die 'Usage: sh ctl users'; user_action=list ;;
-    setup|generate|validate|up|down|status|logs|client|check)
+    setup|generate|validate|up|down|status|logs|client|check|topology)
         [ "$#" -le 1 ] || die 'Expected one command'
         ;;
     subscription-feed) [ "$#" -eq 1 ] || die 'Expected no arguments' ;;
@@ -156,6 +157,11 @@ defaults
 if [ "$action" = setup ] || [ "$action" = generate ]; then configure; fi
 [ -f .env ] || die 'Run sh ctl setup or copy .env.example to .env'
 validate_settings
+
+if [ "$action" = topology ]; then
+    printf '%s\t%s\t%s\n' "$NAIVE_DOMAIN" "$RELAY_ADDRESS" "$TRAEFIK_MODE"
+    exit 0
+fi
 
 if [ "$action" = subscription-feed ]; then
     subscription_feed

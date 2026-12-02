@@ -206,6 +206,12 @@ def exercise(directory, sh, direct, relay, origin, udp, auth, panel):
     assert status == 204, status
     cookie = cookie.split(";", 1)[0]
 
+    assert call("GET", "/setup")[0] == 401
+    status, config, _ = call("GET", "/setup", cookie=cookie)
+    assert status == 200 and json.loads(config) == {
+        "exit": "notes.example.com", "relay": "192.0.2.10", "ingress": "bundled"
+    }
+
     subscription = "/users/temporary/subscription/"
     assert call("POST", subscription + "copy", "{}")[0] == 401
     status, message, _ = call("POST", subscription + "copy", "{}", cookie)
@@ -230,6 +236,8 @@ def exercise(directory, sh, direct, relay, origin, udp, auth, panel):
     env.write_text(settings.replace("RELAY_ADDRESS=192.0.2.10", "RELAY_ADDRESS="))
     try:
         check_feed(feed)
+        status, config, _ = call("GET", "/setup", cookie=cookie)
+        assert status == 200 and json.loads(config)["relay"] == ""
         assert len(base64.b64decode(call("GET", feed)[1]).splitlines()) == 1
     finally:
         env.write_text(settings)

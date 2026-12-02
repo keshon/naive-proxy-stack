@@ -11,18 +11,19 @@
 <link rel="stylesheet" href="./components.css">
 <style>
 /* App-specific layout. Everything else comes from the Big M UI kit. */
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
 .toolbar { display: flex; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
 .toolbar .bm-with-icon { flex: 1 1 220px; }
 .nm { font-weight: 600; }
 tr.bm-off .nm { color: var(--bm-muted); }
 .state { display: inline-flex; align-items: center; gap: 10px; }
+.subscription-btn { background: var(--bm-accent-soft); border-color: var(--bm-accent-soft); color: var(--bm-accent); font-weight: 600; }
 .acts { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
 .foot { margin-top: 14px; color: var(--bm-muted); font-size: 12.5px; display: flex; gap: 8px; align-items: center; }
 @media (max-width: 720px) {
   .bm-h1 { font-size: 18px; }
   .bm-lead { margin-bottom: 16px; }
-  .stats { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stats { gap: 8px; }
   .bm-stat { padding: 12px 14px; }
   .bm-stat .bm-v { font-size: 20px; }
   .bm-stat .bm-v.bm-sm { font-size: 14px; line-height: 30px; }
@@ -43,8 +44,10 @@ tr.bm-off .nm { color: var(--bm-muted); }
   .bm-who { min-width: 0; }
   .bm-av { flex: none; }
   .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .acts { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; width: 100%; }
-  .acts.direct-only { grid-template-columns: minmax(0, 1fr) auto; }
+  .acts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: 8px; width: 100%; }
+  .acts .subscription-btn { grid-column: 1 / 3; }
+  .acts [data-act="menu"] { grid-column: 3; grid-row: 1; }
+  .acts.direct-only .subscription-btn { grid-column: 1; }
   .acts .bm-btn { height: 38px; justify-content: center; }
   .bm-icon-btn { width: 38px; height: 38px; border-color: var(--bm-border); }
   .bm-sw { width: 40px; height: 24px; }
@@ -94,13 +97,13 @@ tr.bm-off .nm { color: var(--bm-muted); }
   <div class="bm-panel"><div class="bm-scroll">
     <table class="bm-table">
       <thead><tr>
-        <th>User</th><th>Status</th><th class="col-created">Created</th><th class="r">Links</th>
+        <th>User</th><th>Status</th><th class="col-created">Created</th><th class="r">Copy links</th>
       </tr></thead>
       <tbody id="rows"></tbody>
     </table>
   </div><div id="empty" class="bm-empty" hidden></div></div>
 
-  <p class="foot"><i data-icon="lock"></i><span>Links contain passwords. Share them privately.</span></p>
+  <p class="foot"><i data-icon="lock"></i><span>Direct and Two-hop copy individual profiles. Subscription copies a URL for all configured profiles. Share these links privately.</span></p>
 </main>
 
 <footer class="bm-sitefoot"><div class="bm-in">
@@ -128,6 +131,7 @@ const api = (() => {
     rename: async (name, to) => { find(name).name = to; return wait(); },
     setEnabled: async (name, enabled) => { find(name).enabled = enabled; return wait(); },
     revoke: async name => { db = db.filter(x => x.name !== name); return wait(); },
+    subscription: async () => wait('https://proxy.example.com/subscriptions/demo'),
     link: async (name, type) => wait(type === 'direct'
       ? `naive+https://${name}:demo@proxy.example.com:443#${name}`
       : `naive+https://${name}:demo@relay.example.com:443#${name}-relay`),
@@ -146,8 +150,7 @@ function render() {
   const active = users.filter(u => u.enabled).length;
   $('#stats').innerHTML = [
     ['Total users', users.length], ['Active', active], ['Disabled', users.length - active],
-  ].map(([k, v]) => `<div class="bm-card bm-stat"><div class="bm-k">${k}</div><div class="bm-v">${v}</div></div>`).join('')
-    + `<div class="bm-card bm-stat"><div class="bm-k">Topology</div><div class="bm-v bm-sm">${relay ? 'Direct + relay' : 'Direct'}</div></div>`;
+  ].map(([k, v]) => `<div class="bm-card bm-stat"><div class="bm-k">${k}</div><div class="bm-v">${v}</div></div>`).join('');
 
   const q = query.trim().toLowerCase();
   const list = users.filter(u =>
@@ -161,8 +164,9 @@ function render() {
         <span class="bm-badge bm-dot ${u.enabled ? '' : 'bm-off'}">${u.enabled ? 'Active' : 'Disabled'}</span></span></td>
       <td class="col-created bm-mono">${esc(u.created || '—')}</td>
       <td class="r"><span class="acts ${relay ? '' : 'direct-only'}">
-        <button class="bm-btn bm-sm" data-act="copy" data-kind="direct" aria-label="Copy direct link for ${esc(u.name)}" ${u.enabled ? '' : 'disabled'}>${icon('copy')}<span class="bm-lbl">Direct</span></button>
-        ${relay ? `<button class="bm-btn bm-sm" data-act="copy" data-kind="relay" aria-label="Copy relay link for ${esc(u.name)}" ${u.enabled ? '' : 'disabled'}>${icon('copy')}<span class="bm-lbl">Relay</span></button>` : ''}
+        <button class="bm-btn bm-sm subscription-btn" data-act="subscription" aria-label="Copy subscription URL for ${esc(u.name)}" ${u.enabled ? '' : 'disabled'}>${icon('copy')}<span>Subscription</span></button>
+        <button class="bm-btn bm-sm" data-act="copy" data-kind="direct" aria-label="Copy direct profile link for ${esc(u.name)}" ${u.enabled ? '' : 'disabled'}>${icon('copy')}<span class="bm-lbl">Direct</span></button>
+        ${relay ? `<button class="bm-btn bm-sm" data-act="copy" data-kind="relay" aria-label="Copy two-hop profile link for ${esc(u.name)}" ${u.enabled ? '' : 'disabled'}>${icon('copy')}<span class="bm-lbl">Two-hop</span></button>` : ''}
         <button class="bm-icon-btn" data-act="menu" aria-label="More actions for ${esc(u.name)}" aria-haspopup="menu">${icon('more')}</button>
       </span></td>
     </tr>`).join('');
@@ -206,6 +210,10 @@ async function copyLink(u, kind) {
   try { await BM.copy(await api.link(u.name, kind)); toast(`Copied ${kind} link`); }
   catch (e) { toast('Could not copy: ' + (e.message || 'error')); }
 }
+async function copySubscription() {
+  try { await BM.copy(await api.subscription()); toast('Copied subscription URL'); }
+  catch (e) { toast('Could not copy: ' + (e.message || 'error')); }
+}
 function openMenu(btn, u) {
   const lastActive = u.enabled && users.filter(user => user.enabled).length === 1;
   BM.menu(btn, [
@@ -221,6 +229,7 @@ $('#rows').addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const u = users.find(x => x.name === b.closest('tr').dataset.name); if (!u) return;
   if (b.dataset.act === 'toggle') toggleUser(u);
+  else if (b.dataset.act === 'subscription') copySubscription();
   else if (b.dataset.act === 'copy') copyLink(u, b.dataset.kind);
   else if (b.dataset.act === 'menu') openMenu(b, u);
 });

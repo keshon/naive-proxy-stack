@@ -45,6 +45,7 @@ async function change(path, data) {
 const userPath = name => 'users/' + encodeURIComponent(name);
 const api = {
   list: () => request('details'),
+  setup: () => request('setup'),
   create: name => change('users', { name }),
   rename: (name, to) => change(userPath(name) + '/rename', { name: to }),
   setEnabled: (name, enabled) => change(userPath(name) + '/access/' + (enabled ? 'enable' : 'disable'), {}),
@@ -68,6 +69,10 @@ const P = {
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  device: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+  server: '<rect x="4" y="3" width="16" height="7" rx="2"/><rect x="4" y="14" width="16" height="7" rx="2"/><path d="M8 7h.01M8 18h.01m4-11h4m-4 11h4"/>',
+  relay: '<path d="M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4"/>',
+  internet: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><ellipse cx="12" cy="12" rx="4" ry="9"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
   power: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/>',
 };
@@ -75,6 +80,7 @@ const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}
 
 let users = [], query = '', filter = 'all', relay = false, busy = false;
 let signedIn = false;
+let setupRequest = 0;
 
 function showSession(active) {
   signedIn = active;
@@ -83,6 +89,9 @@ function showSession(active) {
   $('#signed-out').hidden = active;
   if (!active) {
     closeMenu();
+    showView('users');
+    $('#topology').replaceChildren();
+    $('#setup-status').textContent = '';
     users = [];
     relay = false;
     query = '';
@@ -105,6 +114,56 @@ function showSession(active) {
   }
 }
 
+async function showView(view) {
+  const request = ++setupRequest;
+  $('#users-view').hidden = view !== 'users';
+  $('#setup-view').hidden = view !== 'setup';
+  for (const button of document.querySelectorAll('[data-view]')) {
+    button.setAttribute('aria-pressed', button.dataset.view === view);
+  }
+  if (view !== 'setup') return;
+
+  const status = $('#setup-status');
+  $('#topology').replaceChildren();
+  status.textContent = 'Reading configuration…';
+  try {
+    const config = await api.setup();
+    if (request !== setupRequest || !signedIn) return;
+    renderTopology(config);
+    status.textContent = '';
+  } catch {
+    if (request === setupRequest && signedIn) status.textContent = 'Setup could not be loaded. Open this view again to retry.';
+  }
+}
+
+function renderTopology({ exit, relay, ingress }) {
+  const node = (glyph, name, address = '', detail = '') => `
+    <li class="map-node" data-node="${glyph}">
+      <span class="map-icon">${icon(glyph)}</span>
+      <div class="map-node-content">
+        <strong>${name}</strong>
+        ${address ? `<span class="map-address">${esc(address)}</span>` : ''}
+        ${detail ? `<span class="map-detail">${detail}</span>` : ''}
+      </div>
+    </li>`;
+  const edge = (label = '') => `<li class="map-edge" aria-hidden="true">${label ? `<span>${label}</span>` : ''}</li>`;
+  const device = node('device', 'Device');
+  const ingressName = ingress === 'bundled' ? 'Bundled Traefik' : 'External Traefik';
+  const exitNode = node('server', 'Exit', exit + ':443', ingressName);
+  const relayNode = node('relay', 'Relay', relay + ':443', `TLS SNI <span class="map-address">${esc(exit)}</span>`);
+  const internet = node('internet', 'Internet');
+  const path = (title, nodes) => `
+    <section class="panel map-panel">
+      <div class="map-heading"><h2>${title}</h2><span class="map-state">Configured</span></div>
+      <ol class="map-route" aria-label="${title} route">${nodes.join('')}</ol>
+    </section>`;
+  const direct = path('Direct', [device, edge('TCP 443'), exitNode, edge(), internet]);
+  const twoHop = relay ? path('Two-hop', [
+    device, edge('TCP 443'), relayNode, edge('TCP 443'), exitNode, edge(), internet
+  ]) : '';
+  $('#topology').innerHTML = direct + twoHop;
+}
+
 function setTheme(t) {
   document.documentElement.dataset.theme = t;
   try { localStorage.setItem('np-theme', t); } catch (e) {}
@@ -121,8 +180,7 @@ function render() {
   const active = users.filter(u => u.enabled).length;
   $('#stats').innerHTML = [
     ['Total users', users.length], ['Active', active], ['Disabled', users.length - active],
-  ].map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')
-    + '<div class="stat"><div class="k">Topology</div><div class="v sm">' + (relay ? 'Direct + relay' : 'Direct') + '</div></div>';
+  ].map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
   $('#add').disabled = busy;
 
   const q = query.trim().toLowerCase();
@@ -137,8 +195,9 @@ function render() {
         <span class="badge">${u.enabled ? 'Active' : 'Disabled'}</span></span></td>
       <td class="col-created mono">${esc(u.created || '—')}</td>
       <td class="r"><span class="acts ${relay ? '' : 'direct-only'}">
-        <button class="btn sm" data-act="copy" data-kind="direct" aria-label="Copy direct link for ${esc(u.name)}" ${u.enabled && !busy ? '' : 'disabled'}>${icon('copy')}<span class="lbl">Direct</span></button>
-        ${relay ? `<button class="btn sm" data-act="copy" data-kind="relay" aria-label="Copy relay link for ${esc(u.name)}" ${u.enabled && !busy ? '' : 'disabled'}>${icon('copy')}<span class="lbl">Relay</span></button>` : ''}
+        <button class="btn sm subscription-btn" data-act="subscription" aria-label="Copy subscription URL for ${esc(u.name)}" ${u.enabled && !busy ? '' : 'disabled'}>${icon('copy')}<span>Subscription</span></button>
+        <button class="btn sm" data-act="copy" data-kind="direct" aria-label="Copy direct profile link for ${esc(u.name)}" ${u.enabled && !busy ? '' : 'disabled'}>${icon('copy')}<span class="lbl">Direct</span></button>
+        ${relay ? `<button class="btn sm" data-act="copy" data-kind="relay" aria-label="Copy two-hop profile link for ${esc(u.name)}" ${u.enabled && !busy ? '' : 'disabled'}>${icon('copy')}<span class="lbl">Two-hop</span></button>` : ''}
         <button class="icon-btn" data-act="menu" aria-label="More actions for ${esc(u.name)}" aria-haspopup="menu" ${busy ? 'disabled' : ''}>${icon('more')}</button>
       </span></td>
     </tr>`).join('');
@@ -146,7 +205,7 @@ function render() {
   const empty = $('#empty');
   empty.hidden = list.length > 0;
   if (!list.length) empty.textContent = users.length ? 'No users match your search or filter.' : 'No users yet. Add the first one to get started.';
-  $('#foot').innerHTML = icon('lock') + '<span>Links contain passwords. Share them privately.</span>';
+  $('#foot').innerHTML = icon('lock') + '<span>Direct and Two-hop copy individual profiles. Subscription copies a URL for all configured profiles. Share these links privately.</span>';
 }
 
 /* ---------- Dialog (one reusable instance) ---------- */
@@ -231,7 +290,7 @@ function toggleUser(u) {
   run(() => api.setEnabled(u.name, next), `${u.name} ${next ? 'enabled' : 'disabled'}`);
 }
 async function copyLink(u, kind) {
-  await copyPrivateLink(api.link(u.name, kind), `Copied ${kind} link`);
+  await copyPrivateLink(api.link(u.name, kind), `Copied ${kind === 'relay' ? 'two-hop' : kind} profile link`);
 }
 
 async function copyPrivateLink(pending, message) {
@@ -282,7 +341,6 @@ function openMenu(btn, u) {
     <button role="menuitem" data-m="rename">${icon('edit')}Rename</button>
     <button role="menuitem" data-m="toggle" ${canDisable ? '' : 'disabled'}>${icon('power')}${u.enabled ? 'Disable' : 'Enable'}</button>
     <hr>
-    <button role="menuitem" data-m="subscription" ${u.enabled ? '' : 'disabled'}>${icon('copy')}Copy subscription URL</button>
     <button role="menuitem" data-m="rotateSubscription" ${u.enabled ? '' : 'disabled'}>${icon('edit')}Replace subscription URL</button>
     <button role="menuitem" data-m="revokeSubscription">${icon('trash')}Revoke subscription URL</button>
     <hr><button role="menuitem" class="dng" data-m="revoke" ${canDisable ? '' : 'disabled'}>${icon('trash')}Revoke</button>`;
@@ -293,7 +351,7 @@ function openMenu(btn, u) {
   menuEl.addEventListener('click', e => {
     const m = e.target.closest('[data-m]'); if (!m) return;
     closeMenu(); btn.focus();
-    ({ rename: renameUser, toggle: toggleUser, revoke: revokeUser, subscription: copySubscription, rotateSubscription, revokeSubscription })[m.dataset.m](u);
+    ({ rename: renameUser, toggle: toggleUser, revoke: revokeUser, rotateSubscription, revokeSubscription })[m.dataset.m](u);
   });
   menuEl.querySelector('button').focus();
 }
@@ -303,12 +361,16 @@ $('#rows').addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const u = users.find(x => x.name === b.closest('tr').dataset.name); if (!u) return;
   if (b.dataset.act === 'toggle') toggleUser(u);
+  else if (b.dataset.act === 'subscription') copySubscription(u);
   else if (b.dataset.act === 'copy') copyLink(u, b.dataset.kind);
   else if (b.dataset.act === 'menu') openMenu(b, u);
 });
 document.addEventListener('click', e => { if (menuEl && !menuEl.contains(e.target) && !e.target.closest('[data-act="menu"]')) closeMenu(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
 window.addEventListener('resize', closeMenu);
+for (const button of document.querySelectorAll('[data-view]')) {
+  button.addEventListener('click', () => showView(button.dataset.view));
+}
 $('#q').addEventListener('input', e => { query = e.target.value; render(); });
 $('#filter').addEventListener('click', e => {
   const b = e.target.closest('[data-f]'); if (!b) return;
