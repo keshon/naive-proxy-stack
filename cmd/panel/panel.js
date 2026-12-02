@@ -382,8 +382,7 @@ $('#add').addEventListener('click', addUser);
 $('#theme').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
 
 $('#add').innerHTML = icon('plus') + 'Add user';
-$('#logout').innerHTML = icon('logout') + '<span class="lbl">Log out</span>';
-$('#logout').setAttribute('aria-label', 'Log out');
+$('#logout').innerHTML = icon('logout') + '<span class="header-label">Log out</span>';
 $('#logout').addEventListener('click', async () => {
   try { await api.logout(); showSession(false); $('#sign-in').focus(); } catch (error) { toast(error.message); }
 });

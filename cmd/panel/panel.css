@@ -49,9 +49,39 @@ h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.015em; }
 .search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); }
 .search input { width: 100%; height: 36px; padding: 0 12px 0 34px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
 .search input::placeholder { color: var(--muted); }
-.seg { display: inline-flex; background: var(--subtle); border: 1px solid var(--border); border-radius: 8px; padding: 2px; }
-.seg button { height: 30px; padding: 0 12px; border: 0; background: transparent; color: var(--muted); border-radius: 6px; cursor: pointer; }
-.seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+.seg {
+  --segments: 2;
+  --selected: 0;
+  position: relative;
+  isolation: isolate;
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding: 2px;
+  background: var(--subtle);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.seg:has(> button:nth-child(3)) { --segments: 3; }
+.seg:has(> button:nth-child(2)[aria-pressed="true"]) { --selected: 1; }
+.seg:has(> button:nth-child(3)[aria-pressed="true"]) { --selected: 2; }
+.seg::before {
+  content: "";
+  position: absolute;
+  inset: 2px auto 2px 2px;
+  width: calc((100% - 4px) / var(--segments));
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border);
+  pointer-events: none;
+  transform: translateX(calc(var(--selected) * 100%));
+  transition: transform 200ms cubic-bezier(.2, .75, .25, 1);
+}
+.seg:not(:has(> button[aria-pressed="true"]))::before { visibility: hidden; }
+.seg button { position: relative; height: 30px; padding: 0 12px; border: 0; background: transparent; color: var(--muted); border-radius: 6px; cursor: pointer; }
+.seg button[aria-pressed="true"] { color: var(--text); }
+.seg button:focus-visible { z-index: 1; }
+@media (prefers-reduced-motion: reduce) { .seg::before { transition: none; } }
 
 .btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--surface); cursor: pointer; white-space: nowrap; }
 .btn:hover { background: var(--subtle); }
@@ -62,6 +92,16 @@ h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.015em; }
 .btn[disabled] { opacity: .45; cursor: not-allowed; }
 .icon-btn { width: 30px; height: 30px; display: inline-grid; place-items: center; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--muted); cursor: pointer; }
 .icon-btn:hover { background: var(--subtle); color: var(--text); }
+.header-label { display: none; }
+.header-btn { width: 36px; height: 36px; padding: 0; border-radius: 8px; border-color: var(--border-strong); background: var(--surface); }
+
+
+@media (min-width: 721px) {
+  .header-btn[data-header-theme] { border-color: transparent; background: transparent; }
+  .header-btn[data-header-logout] { display: inline-flex; gap: 6px; justify-content: center; width: auto; padding: 0 10px; color: var(--text); }
+  .header-label { display: inline; }
+}
+.header-btn:hover { background: var(--subtle); }
 
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .scroll { overflow-x: auto; }
@@ -117,8 +157,7 @@ dialog input { width: 100%; height: 36px; padding: 0 12px; background: var(--bg)
 
 @media (max-width: 720px) {
   .topbar .in { padding: 0 14px; }
-  .top-actions .lbl { display: none; }
-  .top-actions .btn { padding: 0 9px; }
+  .top-actions .header-btn { width: 40px; height: 40px; border-color: var(--border-strong); }
   .sitefoot .in { padding: 14px; }
   main { padding: 20px 14px 40px; }
   h1 { font-size: 18px; }
@@ -131,7 +170,7 @@ dialog input { width: 100%; height: 36px; padding: 0 12px; background: var(--bg)
   .toolbar { gap: 8px; }
   .search { flex: 1 1 100%; }
   .seg { flex: 1; }
-  .seg button { flex: 1; padding: 0 8px; }
+  .seg button { padding: 0 8px; }
 
   /* Table rows turn into stacked cards: name + status on top, actions below. */
   .scroll { overflow: visible; }

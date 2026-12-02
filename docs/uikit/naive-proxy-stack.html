@@ -30,7 +30,7 @@ tr.bm-off .nm { color: var(--bm-muted); }
   .toolbar { gap: 8px; }
   .toolbar .bm-with-icon { flex: 1 1 100%; }
   .toolbar .bm-seg { flex: 1; }
-  .toolbar .bm-seg button { flex: 1; padding: 0 8px; }
+  .toolbar .bm-seg button { padding: 0 8px; }
   /* Table rows turn into stacked cards: name + status on top, actions below. */
   .bm-scroll { overflow: visible; }
   .bm-table thead, .col-created { display: none; }
@@ -49,7 +49,7 @@ tr.bm-off .nm { color: var(--bm-muted); }
   .acts [data-act="menu"] { grid-column: 3; grid-row: 1; }
   .acts.direct-only .subscription-btn { grid-column: 1; }
   .acts .bm-btn { height: 38px; justify-content: center; }
-  .bm-icon-btn { width: 38px; height: 38px; border-color: var(--bm-border); }
+  .acts .bm-icon-btn { width: 38px; height: 38px; border-color: var(--bm-border); }
   .bm-sw { width: 40px; height: 24px; }
   .bm-sw::after { top: 3px; left: 3px; width: 18px; height: 18px; }
   .bm-sw[aria-checked="true"]::after { transform: translateX(16px); }
@@ -71,8 +71,8 @@ tr.bm-off .nm { color: var(--bm-muted); }
     <span>NaïveProxy UI</span>
   </div>
   <div class="bm-top-actions">
-    <button class="bm-icon-btn" data-bm-theme-toggle></button>
-    <button class="bm-btn bm-sm" id="logout" aria-label="Log out"><i data-icon="logout"></i><span class="bm-lbl">Log out</span></button>
+    <button class="bm-icon-btn bm-header-btn" type="button" data-bm-theme-toggle data-header-theme title="Toggle theme"></button>
+    <button class="bm-icon-btn bm-header-btn" id="logout" data-header-logout type="button" aria-label="Log out" title="Log out"><i data-icon="logout"></i><span class="bm-header-label">Log out</span></button>
   </div>
 </div></header>
 
