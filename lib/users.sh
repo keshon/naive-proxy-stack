@@ -1,5 +1,5 @@
 #!/bin/sh
-# Legacy rows end at password. New rows add enabled/disabled and an optional creation date.
+# Legacy rows end at password. New rows add enabled/disabled and an optional creation date and subscription token.
 candidate=
 
 valid_user_name() {
@@ -11,17 +11,23 @@ users_validate() {
     [ -s "$1" ] || die 'The user registry must contain at least one user'
     awk -F: '
         NF == 3 {next}
-        NF != 5 || ($4 != "enabled" && $4 != "disabled") {exit 1}
+        (NF != 5 && NF != 6) || ($4 != "enabled" && $4 != "disabled") {exit 1}
         $5 != "" && $5 !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ {exit 1}
     ' "$1" || die 'Invalid user registry row'
     awk -F: '$4 != "disabled" {active=1} END {exit !active}' "$1" ||
         die 'Keep at least one enabled user'
     seen_names=' '
+    seen_tokens=' '
     seen_logins=' '
-    while IFS=: read -r name login secret state created || [ -n "$name$login$secret$state$created" ]; do
+    while IFS=: read -r name login secret state created token || [ -n "$name$login$secret$state$created$token" ]; do
         valid_user_name "$name" || die 'Invalid name in user registry'
         printf '%s\n' "$login" | grep -Eq '^u[0-9a-f]{16}$' || die 'Invalid saved login'
         printf '%s\n' "$secret" | grep -Eq '^[0-9a-f]{64}$' || die 'Invalid saved password'
+        if [ -n "$token" ]; then
+            printf '%s\n' "$token" | grep -Eq '^[0-9a-f]{64}$' || die 'Invalid subscription token'
+            case "$seen_tokens" in *" $token "*) die 'Duplicate subscription token' ;; esac
+            seen_tokens="$seen_tokens$token "
+        fi
         case "$seen_names" in *" $name "*) die 'Duplicate user name in registry' ;; esac
         case "$seen_logins" in *" $login "*) die 'Duplicate login in registry' ;; esac
         seen_names="$seen_names$name "
@@ -70,6 +76,56 @@ users_prepare() {
     done
 }
 
+share_link() {
+    if [ "$1" = relay ]; then
+        printf 'naive+https://%s:%s@%s:443?sni=%s#NaiveProxy-%s-2hop\n' \
+            "$login" "$secret" "$RELAY_ADDRESS" "$NAIVE_DOMAIN" "$name"
+        return
+    fi
+    printf 'naive+https://%s:%s@%s:443#NaiveProxy-%s\n' "$login" "$secret" "$NAIVE_DOMAIN" "$name"
+}
+
+subscription_feed() {
+    IFS= read -r token || exit 1
+    printf '%s\n' "$token" | grep -Eq '^[0-9a-f]{64}$' || exit 1
+    account=$(printf '%s\n' "$token" | awk -F: 'NR == 1 {token=$0; next}
+        NF == 6 && ("t" $6) == ("t" token) && $4 == "enabled" {print; exit}' - .state/users)
+    [ -n "$account" ] || exit 1
+    IFS=: read -r name login secret state created token <<EOF
+$account
+EOF
+    share_link direct
+    if [ -n "$RELAY_ADDRESS" ]; then share_link relay; fi
+}
+
+subscription_command() {
+    token=$(awk -F: -v user="$user_name" '$1 == user {print $6; exit}' .state/users)
+    if [ "$user_action" != subscription-revoke ]; then
+        user_enabled "$user_name" || die "User is disabled: $user_name"
+    fi
+    case "$user_action:$token" in
+        subscription:?*) printf 'https://%s/subscriptions/%s\n' "$NAIVE_DOMAIN" "$token"; return ;;
+        subscription-revoke:) return ;;
+    esac
+    replacement=
+    if [ "$user_action" != subscription-revoke ]; then
+        replacement=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+        [ "${#replacement}" -eq 64 ] || die 'Could not generate subscription token'
+    fi
+    candidate=$(mktemp "$ROOT/.state/users.XXXXXX")
+    # Read the token from stdin so it is absent from process arguments.
+    printf '%s\n' "$replacement" | awk -F: -v OFS=: -v user="$user_name" '
+        NR == 1 {token=$0; next}
+        $1 == user {if (NF == 3) $4="enabled"; $6=token}
+        {print}' - .state/users > "$candidate"
+    users_validate "$candidate"
+    mv "$candidate" .state/users
+    candidate=
+    if [ -n "$replacement" ]; then
+        printf 'https://%s/subscriptions/%s\n' "$NAIVE_DOMAIN" "$replacement"
+    fi
+}
+
 write_client() {
     target=$1
     client_tmp=$(mktemp "$target/.naive.XXXXXX") || return 1
@@ -77,12 +133,11 @@ write_client() {
         "$login" "$secret" "$NAIVE_DOMAIN" > "$client_tmp" || return 1
     mv "$client_tmp" "$target/naive.json" || return 1
     link_tmp=$(mktemp "$target/.link.XXXXXX") || return 1
-    printf 'naive+https://%s:%s@%s:443#NaiveProxy-%s\n' "$login" "$secret" "$NAIVE_DOMAIN" "$name" > "$link_tmp" || return 1
+    share_link direct > "$link_tmp" || return 1
     mv "$link_tmp" "$target/share-link.txt" || return 1
     if [ -n "$RELAY_ADDRESS" ]; then
         link_tmp=$(mktemp "$target/.link.XXXXXX") || return 1
-        printf 'naive+https://%s:%s@%s:443?sni=%s#NaiveProxy-%s-2hop\n' \
-            "$login" "$secret" "$RELAY_ADDRESS" "$NAIVE_DOMAIN" "$name" > "$link_tmp" || return 1
+        share_link relay > "$link_tmp" || return 1
         mv "$link_tmp" "$target/share-link-2hop.txt" || return 1
     else
         rm -f "$target/share-link-2hop.txt" || return 1
@@ -95,7 +150,7 @@ user_enabled() {
 
 users_generate() (
     registry=$1
-    while IFS=: read -r name login secret state created || [ -n "$name$login$secret$state$created" ]; do
+    while IFS=: read -r name login secret state created token || [ -n "$name$login$secret$state$created$token" ]; do
         [ "$state" != disabled ] || continue
         mkdir -p "clients/$name" || exit 1
         chmod 700 "clients/$name" || exit 1
@@ -143,9 +198,12 @@ users_command() {
         add)
             if grep -q "^$user_name:" .state/users; then die "User already exists: $user_name"; fi
             ;;
-        remove|link|rename|enable|disable)
+        remove|link|rename|enable|disable|subscription|subscription-rotate|subscription-revoke)
             grep -q "^$user_name:" .state/users || die "Unknown user: $user_name"
             ;;
+    esac
+    case "$user_action" in
+        subscription|subscription-rotate|subscription-revoke) subscription_command; return ;;
     esac
     if [ "$user_action" = link ]; then
         user_enabled "$user_name" || die "User is disabled: $user_name"

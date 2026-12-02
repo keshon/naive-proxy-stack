@@ -97,8 +97,8 @@ func (a authorizer) authorize(credentials []byte) (bool, error) {
 		fields := strings.Split(scanner.Text(), ":")
 		switch {
 		case len(fields) == 3:
-		case len(fields) == 5 && fields[3] == "enabled":
-		case len(fields) == 5 && fields[3] == "disabled":
+		case (len(fields) == 5 || len(fields) == 6) && fields[3] == "enabled":
+		case (len(fields) == 5 || len(fields) == 6) && fields[3] == "disabled":
 			continue
 		default:
 			return false, errors.New("invalid registry row")

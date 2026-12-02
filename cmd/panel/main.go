@@ -89,6 +89,11 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("POST /users/{name}/rename", p.rename)
 	mux.HandleFunc("POST /users/{name}/access/{action}", p.access)
 	mux.HandleFunc("POST /users/{name}/link/{route}", p.link)
+	mux.HandleFunc("POST /users/{name}/subscription/{action}", p.subscription)
+	feedSlots := make(chan struct{}, 4)
+	mux.HandleFunc("GET /subscriptions/{token}", func(w http.ResponseWriter, r *http.Request) {
+		p.subscriptionFeed(w, r, feedSlots)
+	})
 
 	checked := http.NewCrossOriginProtection().Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -273,13 +278,8 @@ func (p *panel) command(args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
 
-	commandArgs := append([]string{"ctl", "user"}, args...)
-	cmd := exec.CommandContext(ctx, p.shell, commandArgs...)
-	cmd.Cancel = func() error {
-		return cmd.Process.Signal(syscall.SIGTERM)
-	}
-	cmd.WaitDelay = commandGrace
-	cmd.Dir = p.root
+	commandArgs := append([]string{"user"}, args...)
+	cmd := p.ctlCommand(ctx, commandArgs...)
 	output, err := cmd.Output()
 	if err == nil {
 		return string(output), nil
@@ -301,6 +301,17 @@ func (p *panel) command(args ...string) (string, error) {
 	}
 	log.Printf("ctl user %s: %v", args[0], err)
 	return "", errors.New("The stack command failed. Check the stack from its terminal.")
+}
+
+func (p *panel) ctlCommand(ctx context.Context, args ...string) *exec.Cmd {
+	commandArgs := append([]string{"ctl"}, args...)
+	cmd := exec.CommandContext(ctx, p.shell, commandArgs...)
+	cmd.Cancel = func() error {
+		return cmd.Process.Signal(syscall.SIGTERM)
+	}
+	cmd.WaitDelay = commandGrace
+	cmd.Dir = p.root
+	return cmd
 }
 
 func writeError(w http.ResponseWriter, err error) {

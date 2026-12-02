@@ -19,6 +19,9 @@ usage() {
         '  user details      Print relay availability and account status without credentials.' \
         '  user remove NAME  Revoke a user; at least one user must remain.' \
         '  user link NAME    Print the direct link and optional relay link.' \
+        '  user subscription NAME         Create or show the private subscription URL.' \
+        '  user subscription-rotate NAME  Replace its URL.' \
+        '  user subscription-revoke NAME  Disable its URL.' \
         '  user list | users List user names without credentials.'
 }
 action=${1:-help}
@@ -30,7 +33,7 @@ case "$action" in
         user_action=${2:-list}
         case "$user_action" in
             list|details) [ "$#" -le 2 ] || die "Usage: sh ctl user $user_action" ;;
-            add|remove|link|enable|disable)
+            add|remove|link|enable|disable|subscription|subscription-rotate|subscription-revoke)
                 [ "$#" -eq 3 ] || die "Usage: sh ctl user $user_action NAME"
                 user_name=$3
                 ;;
@@ -39,13 +42,14 @@ case "$action" in
                 user_name=$3
                 new_name=$4
                 ;;
-            *) die 'User commands: add, remove, rename, enable, disable, link, list, details' ;;
+            *) die 'User commands: add, remove, rename, enable, disable, link, list, details, subscription, subscription-rotate, subscription-revoke' ;;
         esac
         ;;
     users) [ "$#" -eq 1 ] || die 'Usage: sh ctl users'; user_action=list ;;
     setup|generate|validate|up|down|status|logs|client|check)
         [ "$#" -le 1 ] || die 'Expected one command'
         ;;
+    subscription-feed) [ "$#" -eq 1 ] || die 'Expected no arguments' ;;
     help|-h|--help) usage; exit 0 ;;
     *) usage >&2; exit 1 ;;
 esac
@@ -152,6 +156,11 @@ defaults
 if [ "$action" = setup ] || [ "$action" = generate ]; then configure; fi
 [ -f .env ] || die 'Run sh ctl setup or copy .env.example to .env'
 validate_settings
+
+if [ "$action" = subscription-feed ]; then
+    subscription_feed
+    exit 0
+fi
 
 case "$action" in
     setup|generate|client|validate|up|user|users)

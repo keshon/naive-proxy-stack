@@ -7,6 +7,7 @@ import contextlib
 import select
 import socketserver
 import uuid
+from urllib.parse import urlsplit
 import http.client
 import json
 import os
@@ -129,7 +130,7 @@ def https_stream(proxy, stream, port):
     return check
 
 
-def caddy_config(auth, proxy, origin, relay):
+def caddy_config(auth, proxy, origin, relay, panel):
     config = (ROOT / "deploy/exit/caddy/Caddyfile").read_text()
     config = config.replace("admin off", "admin off\n default_bind 127.0.0.1\n skip_install_trust\n auto_https disable_redirects")
     config = config.replace("email {$ACME_EMAIL}", "")
@@ -140,7 +141,12 @@ def caddy_config(auth, proxy, origin, relay):
     config = config.replace("auth:8081", f"127.0.0.1:{auth}").replace("uot:1080", f"127.0.0.1:{relay}")
     config = config.replace("acl {", f"ports {origin}\n acl {{\n allow 127.0.0.1")
     start = config.index("root * /srv")
-    config = config[:start] + f"""respond "blog"
+    config = config[:start] + f"""handle /subscriptions/* {{
+    reverse_proxy 127.0.0.1:{panel} {{
+        header_up Host 127.0.0.1:{panel}
+    }}
+}}
+respond "blog"
 }}
 https://127.0.0.1:{origin} {{
     tls internal
@@ -162,9 +168,7 @@ class Bridge(socketserver.BaseRequestHandler):
         with socket.create_connection(self.server.target) as upstream:
             peers = {self.request: upstream, upstream: self.request}
             while True:
-                ready, _, _ = select.select(list(peers), [], [], 10)
-                if not ready:
-                    return
+                ready, _, _ = select.select(list(peers), [], [])
                 for peer in ready:
                     try:
                         data = peer.recv(65536)
@@ -201,6 +205,38 @@ def exercise(directory, sh, direct, relay, origin, udp, auth, panel):
     status, _, cookie = call("POST", "/session", "{}")
     assert status == 204, status
     cookie = cookie.split(";", 1)[0]
+
+    subscription = "/users/temporary/subscription/"
+    assert call("POST", subscription + "copy", "{}")[0] == 401
+    status, message, _ = call("POST", subscription + "copy", "{}", cookie)
+    assert status == 200
+    url = json.loads(message)["link"]
+    assert stack("user", "subscription", "temporary").decode().strip() == url
+    feed = urlsplit(url).path
+
+    def check_feed(path, username="temporary"):
+        connection = http.client.HTTPSConnection("127.0.0.1", direct, context=tls_context("http/1.1"), timeout=15)
+        with contextlib.closing(connection):
+            connection.request("GET", path)
+            response = connection.getresponse()
+            assert response.status == 200
+            assert response.getheader("Cache-Control") == "no-store"
+            message = response.read()
+        assert base64.b64decode(message, validate=True).splitlines() == stack("user", "link", username).splitlines()
+
+    check_feed(feed)
+    env = directory / ".env"
+    settings = env.read_text()
+    env.write_text(settings.replace("RELAY_ADDRESS=192.0.2.10", "RELAY_ADDRESS="))
+    try:
+        check_feed(feed)
+        assert len(base64.b64decode(call("GET", feed)[1]).splitlines()) == 1
+    finally:
+        env.write_text(settings)
+    check_feed(feed)
+    stack("user", "rename", "temporary", "renamed")
+    check_feed(feed, "renamed")
+    stack("user", "rename", "renamed", "temporary")
 
     def change(path, body):
         operation = str(uuid.uuid4())
@@ -247,6 +283,7 @@ def exercise(directory, sh, direct, relay, origin, udp, auth, panel):
 
         change("/users/temporary/access/disable", "{}")
         assert b"temporary:disabled" in stack("user", "details")
+        assert call("GET", feed)[0] == 404
         for proxy in connections:
             proxy.open(target, accounts["temporary"], accepted=False)
             proxy.open(uot_target, accounts["temporary"], accepted=False)
@@ -257,13 +294,24 @@ def exercise(directory, sh, direct, relay, origin, udp, auth, panel):
         blog()
 
         stack("user", "enable", "temporary")
+        check_feed(feed)
         status, message, _ = call("GET", "/details", cookie=cookie)
         assert status == 200 and any(row["name"] == "temporary" and row["enabled"] for row in json.loads(message)["users"])
         for proxy in connections:
             proxy.open(target, accounts["temporary"])
             proxy.open(uot_target, accounts["temporary"])
 
+        status, message, _ = call("POST", subscription + "rotate", "{}", cookie)
+        assert status == 200
+        replacement = urlsplit(json.loads(message)["link"]).path
+        assert replacement != feed and call("GET", feed)[0] == 404
+        check_feed(replacement)
+        assert call("POST", subscription + "revoke", "{}", cookie)[0] == 204
+        assert call("GET", replacement)[0] == 404
+        feed = urlsplit(stack("user", "subscription", "temporary").decode().strip()).path
+        check_feed(feed)
         stack("user", "remove", "temporary")
+        assert call("GET", feed)[0] == 404
         for proxy in connections:
             proxy.open(target, accounts["temporary"], accepted=False)
         auth.terminate()
@@ -326,7 +374,7 @@ def main():
         hop = Hop(blog_port)
         hop_worker = threading.Thread(target=hop.serve_forever)
         hop_worker.start()
-        (directory / "Caddyfile").write_text(caddy_config(auth_port, blog_port, origin_port, relay_port))
+        (directory / "Caddyfile").write_text(caddy_config(auth_port, blog_port, origin_port, relay_port, panel_port))
         env = {**os.environ, "XDG_DATA_HOME": str(directory / "data"),
                "XDG_CONFIG_HOME": str(directory / "config")}
         processes = []
@@ -368,7 +416,7 @@ def main():
             hop.shutdown()
             hop.server_close()
             hop_worker.join()
-    print("PASS: direct and two-hop HTTPS/UoT, live panel disable, CLI enable/revoke, blog, and authorizer outage")
+    print("PASS: direct and two-hop HTTPS/UoT, live panel disable, CLI enable/revoke, subscriptions, blog, and authorizer outage")
 
 
 if __name__ == "__main__":

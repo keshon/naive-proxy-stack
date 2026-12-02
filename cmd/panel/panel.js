@@ -50,6 +50,7 @@ const api = {
   setEnabled: (name, enabled) => change(userPath(name) + '/access/' + (enabled ? 'enable' : 'disable'), {}),
   revoke: name => change(userPath(name) + '/revoke', {}),
   link: (name, route) => request(userPath(name) + '/link/' + route, {}),
+  subscription: (name, action) => request(userPath(name) + '/subscription/' + action, {}),
   session: () => request('session'),
   signIn: () => request('session', {}),
   logout: () => request('logout', {}),
@@ -230,7 +231,10 @@ function toggleUser(u) {
   run(() => api.setEnabled(u.name, next), `${u.name} ${next ? 'enabled' : 'disabled'}`);
 }
 async function copyLink(u, kind) {
-  const pending = api.link(u.name, kind);
+  await copyPrivateLink(api.link(u.name, kind), `Copied ${kind} link`);
+}
+
+async function copyPrivateLink(pending, message) {
   try {
     if (!navigator.clipboard || !window.ClipboardItem) throw new Error();
     const text = pending.then(({ link }) => {
@@ -239,7 +243,7 @@ async function copyLink(u, kind) {
     });
     text.catch(() => {});
     await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })]);
-    toast(`Copied ${kind} link`);
+    toast(message);
   } catch {
     try {
       const { link } = await pending;
@@ -253,6 +257,20 @@ async function copyLink(u, kind) {
   }
 }
 
+function copySubscription(u) {
+  return copyPrivateLink(api.subscription(u.name, 'copy'), 'Copied subscription URL');
+}
+
+async function rotateSubscription(u) {
+  const yes = await ask({ title: 'Replace subscription URL?', desc: 'The old subscription URL will stop working. Downloaded profiles keep their credentials.', ok: 'Replace' });
+  if (yes) await copyPrivateLink(api.subscription(u.name, 'rotate'), 'Copied replacement subscription URL');
+}
+
+async function revokeSubscription(u) {
+  const yes = await ask({ title: 'Revoke subscription URL?', desc: 'The URL will stop working. Downloaded profiles keep their credentials.', ok: 'Revoke', danger: true });
+  if (yes) run(() => api.subscription(u.name, 'revoke'), 'Subscription URL revoked');
+}
+
 /* ---------- Row menu ---------- */
 let menuEl = null;
 function closeMenu() { if (menuEl) { menuEl.remove(); menuEl = null; } }
@@ -263,6 +281,10 @@ function openMenu(btn, u) {
   menuEl.innerHTML = `
     <button role="menuitem" data-m="rename">${icon('edit')}Rename</button>
     <button role="menuitem" data-m="toggle" ${canDisable ? '' : 'disabled'}>${icon('power')}${u.enabled ? 'Disable' : 'Enable'}</button>
+    <hr>
+    <button role="menuitem" data-m="subscription" ${u.enabled ? '' : 'disabled'}>${icon('copy')}Copy subscription URL</button>
+    <button role="menuitem" data-m="rotateSubscription" ${u.enabled ? '' : 'disabled'}>${icon('edit')}Replace subscription URL</button>
+    <button role="menuitem" data-m="revokeSubscription">${icon('trash')}Revoke subscription URL</button>
     <hr><button role="menuitem" class="dng" data-m="revoke" ${canDisable ? '' : 'disabled'}>${icon('trash')}Revoke</button>`;
   document.body.appendChild(menuEl);
   const r = btn.getBoundingClientRect(), w = menuEl.offsetWidth, h = menuEl.offsetHeight;
@@ -271,7 +293,7 @@ function openMenu(btn, u) {
   menuEl.addEventListener('click', e => {
     const m = e.target.closest('[data-m]'); if (!m) return;
     closeMenu(); btn.focus();
-    ({ rename: renameUser, toggle: toggleUser, revoke: revokeUser })[m.dataset.m](u);
+    ({ rename: renameUser, toggle: toggleUser, revoke: revokeUser, subscription: copySubscription, rotateSubscription, revokeSubscription })[m.dataset.m](u);
   });
   menuEl.querySelector('button').focus();
 }

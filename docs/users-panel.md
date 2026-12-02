@@ -192,6 +192,39 @@ Verify that the panel and its API challenge unauthenticated requests, that
 the site still loads, and that both proxy profiles can reach an external
 endpoint. Recreating Caddy can interrupt existing tunnels.
 
+## Private subscriptions
+
+From a user's menu, choose **Copy subscription URL**, **Replace subscription
+URL**, or **Revoke subscription URL**. The equivalents over SSH are:
+
+```sh
+sh ctl user subscription NAME
+sh ctl user subscription-rotate NAME
+sh ctl user subscription-revoke NAME
+```
+
+Creating or copying reuses the same URL until you replace or revoke it. The
+feed contains the current direct profile plus the relay profile when configured.
+Renaming preserves the URL, disabling pauses it, and removing the account
+invalidates it. The token is backed up as part of `.state/users`.
+
+To publish feeds, add a separate route to the private Caddyfile. Put it outside
+the authenticated `/panel/*` route. Keep the path unchanged so the panel can
+match it. If you enable access logging, omit this route from the log because its
+path contains a bearer token. The panel sets `Cache-Control: no-store`.
+
+```caddyfile
+log_skip /subscriptions/*
+handle /subscriptions/* {
+	reverse_proxy unix//data/panel.sock
+}
+```
+
+The optional panel service must be running to refresh feeds. Treat the URL like
+a password. Anyone holding it can fetch the credentials. Replacing or revoking
+the URL stops future downloads. For credentials already downloaded, disable the
+user or replace their proxy credentials. See [subscription imports](clients.md#subscriptions).
+
 ## UI preview
 
 Open the [UI kit preview](uikit/naive-proxy-stack.html) in a browser to try the
