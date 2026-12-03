@@ -21,7 +21,8 @@ type renewal struct {
 	route, endpoint, httpsCA, certPath string
 	key                                crypto.Signer
 	keyPEM                             []byte
-	issuer                             *x509.CertPool
+	caPath, triggerPath                string
+	lastTrigger                        string
 	current                            atomic.Pointer[tls.Certificate]
 }
 
@@ -39,17 +40,8 @@ func startRenewal(config *tls.Config, route, cert, key, ca, endpoint, httpsCA st
 	if err != nil {
 		return err
 	}
-	issuerPEM, err := os.ReadFile(ca)
-	if err != nil {
-		return err
-	}
-	issuer := x509.NewCertPool()
-	if !issuer.AppendCertsFromPEM(issuerPEM) {
-		return errors.New("invalid renewal issuer")
-	}
-
 	r := &renewal{route: route, endpoint: endpoint, httpsCA: httpsCA, certPath: cert,
-		key: signingKey, keyPEM: keyPEM, issuer: issuer}
+		key: signingKey, keyPEM: keyPEM, caPath: ca, triggerPath: filepath.Join(filepath.Dir(cert), "renew-now")}
 	r.current.Store(&initial)
 	config.Certificates = nil
 	config.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
@@ -72,8 +64,13 @@ func (r *renewal) run(interval time.Duration) {
 }
 
 func (r *renewal) check(now time.Time) error {
+	trigger, err := os.ReadFile(r.triggerPath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	forced := len(trigger) > 0 && string(trigger) != r.lastTrigger
 	previous := r.current.Load()
-	if previous.Leaf.NotAfter.Sub(now) > 30*24*time.Hour {
+	if !forced && previous.Leaf.NotAfter.Sub(now) > 30*24*time.Hour {
 		return nil
 	}
 	template := &x509.CertificateRequest{Subject: pkix.Name{CommonName: enrollment.RenewalSubject(r.route, now)}}
@@ -89,11 +86,15 @@ func (r *renewal) check(now time.Time) error {
 	if err != nil || identity.Route != r.route || enrollment.CertificateRoute(pair.Leaf) != r.route {
 		return errors.New("issuer returned an identity for a different route or key")
 	}
-	_, err = pair.Leaf.Verify(x509.VerifyOptions{Roots: r.issuer, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
+	roots, err := loadRoots(r.caPath)
 	if err != nil {
 		return err
 	}
-	if !pair.Leaf.NotAfter.After(previous.Leaf.NotAfter) {
+	_, err = pair.Leaf.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
+	if err != nil {
+		return err
+	}
+	if !forced && !pair.Leaf.NotAfter.After(previous.Leaf.NotAfter) {
 		return nil
 	}
 
@@ -102,6 +103,9 @@ func (r *renewal) check(now time.Time) error {
 		return err
 	}
 	r.current.Store(&pair)
+	if forced {
+		r.lastTrigger = string(trigger)
+	}
 	log.Printf("renewed relay certificate for %s; expires %s", r.route, pair.Leaf.NotAfter.UTC().Format(time.RFC3339))
 	return nil
 }

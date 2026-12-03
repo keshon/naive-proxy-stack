@@ -207,3 +207,40 @@ Docker error and retry with the same identity volume. If Docker already
 created a stopped container, start it after correcting the conflict. Back up
 the entry volume and the exit enrollment state. A lost private key requires
 operator recovery and a new enrollment.
+
+### Gateway renewal
+
+Run `route-relay -mode renew-gateway` from a daily timer on the exit. It
+reuses the gateway key and only signs a new certificate inside the final
+30 days. Mount the gateway identity directory read-write on the renewal job
+and read-only on the gateway. Give the signing key to the renewal job only.
+Use a directory mount so the gateway sees the atomic certificate replacement.
+
+```sh
+route-relay -mode renew-gateway -server-name route-gateway.example.com \
+  -cert /gateway/gateway.pem -key /gateway/gateway.key \
+  -signer-cert /signer/ca.pem -signer-key /signer/ca.key
+```
+
+The gateway and entries check their TLS files every 15 seconds by default.
+They keep their last working configuration if a replacement file is invalid.
+New connections use the reloaded material. Open TLS connections keep running.
+Check the timer's exit status and alert before the active CA expires.
+
+### Private CA rotation
+
+1. Back up the current signer and trust bundles. Put both CA certificates in
+   each gateway and entry trust file. Replace the files atomically and allow
+   the reload interval to pass.
+2. Switch the issuer to the new signing CA. Restart the issuer alone to load
+   its new signing files. Run gateway renewal with `-force-renew` and the new
+   signer paths.
+3. Write a new rotation identifier to `renew-now` beside each entry
+   certificate. Each entry checks for it on its next renewal poll. Verify that
+   the gateway and each entry now present certificates under the new CA.
+4. Verify fresh HTTPS and UoT connections through every route. Remove the old
+   CA from the live bundles after the rollback window. Keep the public TLS
+   hostname, profile endpoints, and route IDs stable.
+
+The issuer is separate from the traffic path. Existing tunnels do not depend
+on the issuer staying online during the signing switch.

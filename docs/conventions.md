@@ -89,7 +89,9 @@ python3 tests/relay_enrollment.py --caddy /path/to/caddy --sing-box /path/to/sin
 The fixture enrolls a second entry and renews the first entry's certificate
 while HTTPS and UoT streams remain open. It checks pending route denial,
 publication through the panel, token replay, and a key presented for a
-different route during connection and renewal.
+different route during connection and renewal. It also checks gateway
+certificate reload, overlapping CA bundles, and new handshakes after the
+old CA is removed while the original streams remain open.
 
 Keep the forwardproxy reference pinned to a reviewed commit on its `naive`
 branch. A stock Caddy image or the original forwardproxy module is not a substitute

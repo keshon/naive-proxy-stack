@@ -59,13 +59,15 @@ https://:{private}, https://127.0.0.1:{private} {{
 """
 
 
-def issue_fixture_ca(directory, openssl):
+def issue_fixture_ca(directory, openssl, prefix=""):
     def run(*args):
         subprocess.run([openssl, *args], cwd=directory, check=True, capture_output=True)
 
     run("req", "-new", "-x509", "-newkey", "ed25519", "-nodes", "-subj", "/CN=relay test CA",
-        "-keyout", "ca.key", "-out", "ca.pem", "-days", "1",
+        "-keyout", prefix + "ca.key", "-out", prefix + "ca.pem", "-days", "1",
         "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign")
+    if prefix:
+        return
     run("req", "-new", "-newkey", "ed25519", "-nodes", "-subj", "/CN=gateway.test",
         "-keyout", "gateway.key", "-out", "gateway.csr", "-addext", "subjectAltName=DNS:gateway.test",
         "-addext", "extendedKeyUsage=serverAuth")
@@ -105,10 +107,13 @@ def exercise(directory, args, start, udp):
     (directory / "uot.json").write_text(json.dumps(relay_settings))
     start([args.authorizer, "-listen", address(auth), "-enrollment-state", state], "auth")
     start([args.sing_box, "run", "-c", "uot.json"], "uot")
-    start([args.relay, "-mode", "issuer", "-listen", address(issuer), "-state", state,
+    signer = start([args.relay, "-mode", "issuer", "-listen", address(issuer), "-state", state,
            "-cert", "ca.pem", "-key", "ca.key", "-certificate-lifetime", "3m"], "issuer")
-    start([args.relay, "-mode", "gateway", "-listen", address(gateway), "-target", address(private),
-           "-state", state, "-cert", "gateway.pem", "-key", "gateway.key", "-ca", "ca.pem"], "gateway")
+    gateway_ca = directory / "gateway-ca.pem"
+    gateway_ca.write_bytes((directory / "ca.pem").read_bytes())
+    receiver = start([args.relay, "-mode", "gateway", "-listen", address(gateway), "-target", address(private),
+           "-state", state, "-cert", "gateway.pem", "-key", "gateway.key", "-ca", gateway_ca,
+           "-tls-reload-interval", "1s"], "gateway")
     caddy = start([args.caddy, "run", "--config", "Caddyfile", "--adapter", "caddyfile"], "caddy")
     start([args.panel, "-shell", args.shell, "-port", str(panel), "-relay-enrollment-url", enrollment_url,
            "-relay-gateway", address(gateway), "-relay-gateway-name", "gateway.test",
@@ -153,7 +158,7 @@ def exercise(directory, args, start, udp):
                "-route", route, "-server-name", "gateway.test", "-ca", identity / "ca.pem",
                "-cert", identity / "entry.pem", "-key", identity / "entry.key",
                "-renewal-url", f"https://{address(direct)}/relay-renew", "-enrollment-ca", local_ca,
-               "-renew-interval", "1s"], route)
+               "-renew-interval", "1s", "-tls-reload-interval", "1s"], route)
         wait_for_port(port)
         pending = Proxy(port)
         try:
@@ -184,7 +189,7 @@ def exercise(directory, args, start, udp):
         active = [tunnels(port, resources) for port in (direct, first)]
         original_cert = (first_identity / "entry.pem").read_bytes()
         original_key = (first_identity / "entry.key").read_bytes()
-        enroll("second", second)
+        second_identity = enroll("second", second)
         for _ in range(60):
             if (first_identity / "entry.pem").read_bytes() != original_cert:
                 break
@@ -194,10 +199,14 @@ def exercise(directory, args, start, udp):
         assert (first_identity / "entry.key").read_bytes() == original_key
         tunnels(first, resources)
         tunnels(second, resources)
+        rotate(directory, args, start, signer, issuer, state, gateway, gateway_ca,
+               (first_identity, second_identity))
+        tunnels(first, resources)
+        tunnels(second, resources)
         for proxy, https, stream in active:
             https()
             udp_roundtrip(proxy, stream, b"after")
-        assert caddy.poll() is None and (directory / "Caddyfile").read_text() == config
+        assert caddy.poll() is None and receiver.poll() is None and (directory / "Caddyfile").read_text() == config
 
     context = ssl.create_default_context(cafile=str(first_identity / "ca.pem"))
     context.load_cert_chain(first_identity / "entry.pem", first_identity / "entry.key")
@@ -215,6 +224,63 @@ def exercise(directory, args, start, udp):
         response = conn.getresponse()
         assert response.status == 403, "First route key could renew second route"
         response.read()
+
+
+def rotate(directory, args, start, signer, issuer, state, gateway, gateway_ca, identities):
+    def renew(prefix):
+        subprocess.run([args.relay, "-mode", "renew-gateway", "-cert", "gateway.pem", "-key", "gateway.key",
+                        "-signer-cert", prefix + "ca.pem", "-signer-key", prefix + "ca.key",
+                        "-server-name", "gateway.test", "-certificate-lifetime", "3m", "-force-renew"],
+                       cwd=directory, check=True, capture_output=True)
+
+    def publish(path, contents):
+        candidate = path.with_suffix(".next")
+        candidate.write_bytes(contents)
+        os.replace(candidate, path)
+
+    def wait_for_gateway(roots):
+        ctx = ssl.create_default_context(cafile=str(roots))
+        ctx.load_cert_chain(identities[0] / "entry.pem", identities[0] / "entry.key")
+        for _ in range(50):
+            try:
+                with socket.create_connection(("127.0.0.1", gateway), timeout=1) as tcp:
+                    with ctx.wrap_socket(tcp, server_hostname="gateway.test"):
+                        return
+            except ssl.SSLError:
+                time.sleep(.1)
+        raise AssertionError("gateway did not present a certificate under the new CA")
+
+    renew("")
+    wait_for_gateway(directory / "ca.pem")
+    issue_fixture_ca(directory, args.openssl, "next-")
+    next_ca = directory / "next-ca.pem"
+    files = [gateway_ca, *(identity / "ca.pem" for identity in identities)]
+    overlap = (directory / "ca.pem").read_bytes() + next_ca.read_bytes()
+    for path in files:
+        publish(path, overlap)
+    time.sleep(2)
+    signer.terminate()
+    signer.wait(timeout=10)
+    start([args.relay, "-mode", "issuer", "-listen", f"127.0.0.1:{issuer}", "-state", state,
+           "-cert", next_ca, "-key", "next-ca.key", "-certificate-lifetime", "3m"], "rotated-issuer")
+    wait_for_port(issuer)
+    renew("next-")
+    wait_for_gateway(next_ca)
+    for identity in identities:
+        publish(identity / "renew-now", b"ca-rotation-test")
+        for _ in range(60):
+            result = subprocess.run([args.openssl, "verify", "-purpose", "sslclient", "-CAfile", next_ca,
+                                     identity / "entry.pem"], capture_output=True)
+            if result.returncode == 0:
+                break
+            time.sleep(.1)
+        else:
+            raise AssertionError("entry did not renew under the new CA")
+    for path in files:
+        publish(path, next_ca.read_bytes())
+    time.sleep(2)
+    wait_for_gateway(next_ca)
+    print("PASS: live gateway renewal and two-CA overlap through retirement of the old CA", flush=True)
 
 
 def main():

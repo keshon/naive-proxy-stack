@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"flag"
@@ -15,6 +14,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"naive-proxy-stack/internal/enrollment"
@@ -23,7 +23,7 @@ import (
 const connectTimeout = 8 * time.Second
 
 func main() {
-	mode := flag.String("mode", "", "entry, exit, gateway, issuer, or enroll")
+	mode := flag.String("mode", "", "entry, exit, gateway, issuer, enroll, or renew-gateway")
 	listen := flag.String("listen", "", "TCP listen address")
 	target := flag.String("target", "", "fixed TCP upstream address")
 	cert := flag.String("cert", "", "TLS certificate PEM")
@@ -39,10 +39,19 @@ func main() {
 	renewal := flag.String("renewal-url", "", "HTTPS renewal endpoint (enrolled entry mode)")
 	renewInterval := flag.Duration("renew-interval", time.Hour, "time between certificate renewal checks")
 	lifetime := flag.Duration("certificate-lifetime", 90*24*time.Hour, "certificate lifetime (issuer mode)")
+	reloadInterval := flag.Duration("tls-reload-interval", 15*time.Second, "certificate and CA file check interval")
+	signerCert := flag.String("signer-cert", "", "local issuer certificate (renew-gateway mode)")
+	signerKey := flag.String("signer-key", "", "local issuer private key (renew-gateway mode)")
+	force := flag.Bool("force-renew", false, "renew a gateway certificate immediately (rotation)")
 	flag.Parse()
 
 	store := enrollment.Store(*state)
 	switch *mode {
+	case "renew-gateway":
+		if err := renewGateway(*cert, *key, *signerCert, *signerKey, *serverName, *lifetime, *force); err != nil {
+			log.Fatal(err)
+		}
+		return
 	case "issuer":
 		if err := serveIssuer(*listen, *cert, *key, store, *lifetime); err != nil {
 			log.Fatal(err)
@@ -54,7 +63,7 @@ func main() {
 		}
 		return
 	}
-	if *listen == "" || *target == "" || *limit < 1 {
+	if *listen == "" || *target == "" || *limit < 1 || *reloadInterval < time.Second {
 		log.Fatal("listen, target and a positive connection limit are required")
 	}
 	if (*route != "" && (*mode != "entry" || !enrollment.ValidRoute(*route))) ||
@@ -74,7 +83,12 @@ func main() {
 			log.Fatal(err)
 		}
 	}
-	relay := tcpRelay{exit: *mode != "entry", target: *target, tls: config, route: *route}
+	active := new(atomic.Pointer[tls.Config])
+	active.Store(config)
+	if *mode == "entry" || *mode == "gateway" {
+		active = reloadTLS(config, *mode, *cert, *key, *ca, *reloadInterval)
+	}
+	relay := tcpRelay{exit: *mode != "entry", target: *target, tls: active, route: *route}
 	if *mode == "gateway" {
 		relay.store = store
 	}
@@ -89,13 +103,9 @@ func relayTLS(mode, certPath, keyPath, caPath, serverName, peerKey string) (*tls
 	if err != nil {
 		return nil, fmt.Errorf("loading local TLS identity: %w", err)
 	}
-	pem, err := os.ReadFile(caPath)
+	roots, err := loadRoots(caPath)
 	if err != nil {
 		return nil, fmt.Errorf("reading peer CA: %w", err)
-	}
-	roots := x509.NewCertPool()
-	if !roots.AppendCertsFromPEM(pem) {
-		return nil, errors.New("peer CA contains no certificates")
 	}
 
 	config := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}}
@@ -137,7 +147,7 @@ func relayTLS(mode, certPath, keyPath, caPath, serverName, peerKey string) (*tls
 type tcpRelay struct {
 	exit   bool
 	target string
-	tls    *tls.Config
+	tls    *atomic.Pointer[tls.Config]
 	route  string
 	store  enrollment.Store
 }
@@ -170,9 +180,10 @@ func (r tcpRelay) serve(address string, limit int) error {
 func (r tcpRelay) forward(front net.Conn) {
 	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
 	defer cancel()
+	config := r.tls.Load()
 	var route string
 	if r.exit {
-		incoming := tls.Server(front, r.tls)
+		incoming := tls.Server(front, config)
 		err := incoming.HandshakeContext(ctx)
 		if err != nil {
 			return
@@ -192,7 +203,7 @@ func (r tcpRelay) forward(front net.Conn) {
 	if r.exit {
 		upstream, err = dialer.DialContext(ctx, "tcp", r.target)
 	} else {
-		tlsDialer := tls.Dialer{NetDialer: &dialer, Config: r.tls}
+		tlsDialer := tls.Dialer{NetDialer: &dialer, Config: config}
 		upstream, err = tlsDialer.DialContext(ctx, "tcp", r.target)
 	}
 	if err != nil {
