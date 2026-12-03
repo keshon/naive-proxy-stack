@@ -1,17 +1,18 @@
 # Clients
 
-The helper writes `clients/NAME/naive.json` and `clients/NAME/share-link.txt`, both
-containing credentials. Run `sh ctl user link NAME` to display that person's
-link. Transfer it privately. The JSON is the upstream NaïveProxy command-
+The helper writes private profiles under `clients/NAME/`. Direct access
+produces `naive.json` and `share-link.txt`. Run `sh ctl user link NAME` to display
+the account's allowed links, or pass a route ID to show one link. Transfer
+profiles privately. The JSON is the upstream NaïveProxy command-
 line configuration; the share link uses `naive+https://` for compatible GUI clients.
 Import support can vary by client release; use manual entry when needed.
 
 ### Optional two-hop profile
 
 After deploying the entry relay, set `RELAY_ADDRESS` to its IPv4 address in the
-exit stack's `.env`, then run `sh ctl client`. Each user gets a
-`share-link-2hop.txt` alongside the existing direct link. `sh ctl user link NAME`
-prints the direct link first and the relay link second. Both use the same credentials.
+exit stack's `.env`, then run `sh ctl client`. Users allowed to use the relay get
+`share-link-2hop.txt`. When both routes are allowed, `sh ctl user link NAME` lists
+Direct first and the original relay second. Both profiles use the same credentials.
 Before the first managed edit, clearing `RELAY_ADDRESS` and regenerating removes
 the legacy relay export. A managed `relay` entry takes precedence over that setting.
 
@@ -24,8 +25,8 @@ The upstream CLI JSON remains a direct profile.
 
 If the stack uses [named routes](running.md#named-routes), the subscription also
 lists those profiles. Each relay profile uses its first relay endpoint and the
-exit's TLS hostname as SNI. In the panel, use **Copy profile** to choose one
-route or **Subscription** to import them all.
+exit's TLS hostname as SNI. In the panel, **Copy profile** selects one allowed
+route and **Subscription** imports the allowed set.
 
 ## Desktop
 
@@ -80,9 +81,9 @@ Copy your private subscription URL from the operator. In v2rayN, add it under
 In Exclave, create a **Subscription** group, set its type to **Raw**, paste the
 URL, and update it.
 
-Check that the direct profile is present. If the stack has a relay, also check
-that the imported relay profile connects to the relay address on port 443 and
-uses the exit's TLS hostname as SNI. Verify UDP over TCP in Exclave after import
+Check that the list matches the routes your operator assigned. A relay profile
+uses the entry address and configured port, with the exit's TLS hostname as
+SNI. Refresh the same subscription URL after a route change. Verify UDP over TCP in Exclave after import
 and after refreshing the group. Client-side routing rules remain in the client.
 
 ## Split tunneling for Russian sites

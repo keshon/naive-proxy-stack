@@ -64,25 +64,34 @@ An enforced rollout must isolate each Caddy receiver-facing listener so only
 its authenticated receiver can reach it. For example, run the receiver in the
 exit Caddy network namespace, bind the Caddy listener to loopback, and publish
 only the receiver's outer mTLS port. Mount the private listener definitions
-at `/etc/caddy/route-ingress.caddy` through a Compose override. A listener for
-`two-hop-c` can use the following structure, with the deployed exit hostname:
+at `/etc/caddy/route-ingress.caddy` through a Compose override. Move the
+public site's ACME issuer settings into the Caddy global `cert_issuer` option
+so the public and private listeners share one TLS automation policy. In the
+stock Caddyfile, move `issuer acme { disable_tlsalpn_challenge }` from the site
+TLS block to a global `cert_issuer acme` block with the same option.
+
+For the route ID `relay-west`, add a catch-all listener on a private port:
 
 ```caddyfile
-https://proxy.example.com:9443, https://:9443 {
+https://:9443 {
 	bind 127.0.0.1
-	import naive_connect two-hop-c
+	import naive_connect relay-west
 	respond 404
 }
 ```
 
 The shared snippet overwrites `X-Naive-Ingress` on the private authorization
 request. Public ingress uses `direct`. The client TLS certificate on each
-listener must cover the existing profile hostname.
+listener must cover the existing profile hostname. Use the same public site
+handler in the private listener if clients should see that site through the relay.
 
 Check every configured entry before enabling `ROUTE_ACCESS=on` in the exit's
 `.env`. A leftover transparent relay to the public exit arrives as Direct and
 would give users with Direct access an alternate way through that relay.
-Remove those forwarding paths before offering route restrictions. The default
+Remove those forwarding paths before offering route restrictions. If an old
+relay is unreachable, remove its catalog entry and block its known source
+addresses at the public exit until you can confirm its legacy forwarder has
+been removed. The default
 is `off`, which keeps the editor hidden and refuses new restrictions in
 `ctl`. Existing restrictions remain enforced if the editor is later turned off.
 
@@ -96,7 +105,11 @@ For an existing deployment, stage the authenticated receivers and private
 listeners before replacing an entry's forwarding command. Keep the public
 hostname, port, and SNI of each entry. Start with one relay, verify the site
 and an authenticated HTTPS and UoT connection through it, and then migrate
-the other entries. Check the original direct profile separately. Before
+the other entries. If Traefik already routes the hostname, stage the replacement
+with a distinct router and service name and a higher priority. Verify the
+certificate and HTTP/2 through the public entry before stopping the old
+container, and repeat the check after stopping it. A gap between TCP routers
+can cause Traefik to serve its default certificate. Check Direct separately. Before
 turning on the editor, use a test account to verify that denying each route
 blocks a saved profile for that entry, including when Direct is allowed.
 Verify that each private Caddy listener is unreachable from outside its

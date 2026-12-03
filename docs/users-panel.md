@@ -189,7 +189,7 @@ docker compose up -d --no-deps --force-recreate --wait naive
 ```
 
 Verify that the panel and its API challenge unauthenticated requests, that
-the site still loads, and that both proxy profiles can reach an external
+the site still loads, and that every configured profile can reach an external
 endpoint. Recreating Caddy can interrupt existing tunnels.
 
 ## Setup view
@@ -205,20 +205,25 @@ Direct changes its displayed name. In the route review, expand a relay and selec
 and, for Traefik, the TLS hostname, Docker network and entrypoint. **Copy relay
 command** copies the displayed command for that host. Run the commands
 starting with the relay closest to the exit. Saving in the panel records the
-route separately. See [named routes](running.md#named-routes) for
-configuration. Setup does not run network health checks.
+route separately. The copied command sets up a transparent relay. For access
+restrictions, use the [authenticated ingress guide](../relay/README.md#authenticated-transport).
+Setup shows the configured topology.
 
-## Private subscriptions
+## Allowed routes
 
-In a user's row, **Copy profile** lets you select Direct or a configured relay route.
 With [authenticated route ingress](../relay/README.md#authenticated-transport)
 enabled, **Allowed routes** in the user's menu controls both connection access
 and which profiles appear in that user's picker and subscription. **Allow all
 configured routes** includes future routes. A selected list keeps its route
 IDs across name changes. Open streams can drain after a route is removed,
-while new streams through that route are denied.
-**Subscription** copies the private URL for the user's allowed profiles. Use the
-row menu to replace or revoke that URL. The equivalents over SSH are:
+while new streams through that route are denied. See [relay deployment](../relay/README.md#authenticated-transport)
+for ingress setup and the matching CLI commands.
+
+## Private subscriptions
+
+**Copy profile** selects one allowed route. **Subscription** copies the user's
+private subscription URL. Use the row menu to replace or revoke it. The
+equivalents over SSH are:
 
 ```sh
 sh ctl user subscription NAME

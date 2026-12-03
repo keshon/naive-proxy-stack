@@ -35,8 +35,8 @@ sh ctl user link mom
 ```
 
 Client files are saved under `clients/NAME/`. Only `user link NAME` explicitly
-prints a connection link, which contains a password. User changes apply
-automatically when Caddy is running and may briefly reconnect other users.
+prints a connection link, which contains a password. Account and route access changes apply to new connections without restarting
+Caddy. Open tunnels can finish.
 See [user management](docs/running.md#users) for removal and existing deployments.
 Replace the starter page under `deploy/exit/site/` with your own public content.
 Successful container health checks do not establish that a tunnel works from
@@ -50,7 +50,8 @@ your ISP. No transport here guarantees passage through censorship or allowlists.
 - [Go blog behind Caddy](docs/notes-blog.md): separate Compose deployment, shared
   network, website routing, release updates and rollback to the starter page.
 - [Architecture](docs/architecture.md): routing, certificate ownership and state.
-- [Optional TCP relay](relay/README.md) for a two-hop path through a second VPS.
+- [Relay deployment](relay/README.md) covers two-hop and chained profiles, plus
+  authenticated relay ingress for per-user route access.
 - [Optional users panel](docs/users-panel.md) for local browser-based account management.
 - [Development](docs/conventions.md): checks, pinned dependencies and CI.
 

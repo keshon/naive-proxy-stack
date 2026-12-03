@@ -57,7 +57,7 @@ python3 tests/live_accounts.py /path/to/caddy /path/to/sing-box \
 Public certificate issuance and ISP connectivity
 require the separate deployment/client checks in the operating guides.
 
-On the route-access proof branch, add `--route-policy-proof` to that command.
+Add `--route-policy-proof` to run the live route authorization tests.
 The fixture binds separate exit listeners to loopback and sets a fixed
 `X-Naive-Ingress` value on each listener's private authorization request.
 It updates an account through `ctl` and the panel API, then checks the
@@ -66,7 +66,7 @@ The same atomic user registry update controls all of them. The loopback
 fixture models ingress isolation.
 
 To exercise the authenticated transport as well, build the relay and append
-`--route-relay /tmp/naive-route-relay` to the proof command. The fixture
+`--route-relay /tmp/naive-route-relay` to the route authorization test command. The fixture
 requires OpenSSL to issue disposable server and client certificates.
 
 ```sh
