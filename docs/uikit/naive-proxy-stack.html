@@ -87,6 +87,10 @@ tr.bm-off .nm { color: var(--bm-muted); }
 .acts { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
 .bm-table th.r, .bm-table td.r { text-align: right; }
 .foot { margin-top: 14px; color: var(--bm-muted); font-size: 12.5px; display: flex; gap: 8px; align-items: center; }
+.state-frame { display: grid; place-items: center; min-height: 360px; padding: 32px 16px; border: 1px solid var(--bm-border); border-radius: 12px; background: radial-gradient(circle, var(--bm-border-strong) 1px, transparent 1px) var(--bm-bg) 0 0 / 22px 22px; }
+.state-frame h1, .state-frame p { margin: 0; }
+.state-frame p { color: var(--bm-muted); }
+.state-frame .bm-auth-card { width: min(380px, 100%); }
 @media (max-width: 720px) {
   #topology .bm-branch-panel { display: none; }
   .mobile-routes { display: block; }
@@ -143,7 +147,7 @@ tr.bm-off .nm { color: var(--bm-muted); }
   </div>
 </div></header>
 
-<main class="bm-page">
+<main class="bm-page" id="workspace">
   <nav class="bm-seg preview-nav" aria-label="Panel views">
     <button data-view="users" aria-pressed="true">Users</button>
     <button data-view="setup" aria-pressed="false">Setup</button>
@@ -185,6 +189,21 @@ tr.bm-off .nm { color: var(--bm-muted); }
       <button class="bm-btn" type="button" data-route-action="extend">Extend route</button>
     </div>
     <div id="topology"></div>
+  </section>
+</main>
+<main class="bm-page" id="state-preview" hidden>
+  <section class="state-frame" aria-labelledby="preview-state-title">
+    <div class="bm-card bm-auth-card" id="preview-sign-in" hidden>
+      <h1 id="preview-sign-in-title">Sign in</h1>
+      <p>Continue to manage proxy access.</p>
+      <a class="bm-btn bm-primary" href="?view=users">Sign in</a>
+    </div>
+    <div class="bm-errpage" id="preview-error" hidden>
+      <span class="bm-code" id="preview-code"></span>
+      <h1 id="preview-state-title"></h1>
+      <p id="preview-error-detail" hidden>The panel couldn’t load the stack data.</p>
+      <a class="bm-btn bm-primary" id="preview-recovery" href="?view=users"></a>
+    </div>
   </section>
 </main>
 
@@ -387,7 +406,6 @@ function renderRoutes() {
         ${route.hops.length ? `<ol class="route-hop-list" aria-label="Relays in connection order">${route.hops.map(hop => `<li>${esc(hop)}</li>`).join('')}</ol>` : '<span>TCP 443</span>'}</li>`).join('')}</ul>
       <div class="bm-branch-end"><strong>Exit</strong><span>proxy.example.com:443</span><span>Bundled Traefik</span><span>TLS SNI proxy.example.com</span></div>
     </div>
-    <p class="bm-branch-egress">All routes reach the internet through this exit.</p>
   </section>`;
   $('#topology').insertAdjacentHTML('beforeend', `<section class="mobile-routes" aria-label="Connection paths">
     <div class="bm-panel mobile-exit"><strong>Shared exit</strong><span class="bm-mono">${exitEndpoint}</span></div>
@@ -406,7 +424,8 @@ function renderRoutes() {
         </div>
       </details>`;
     }).join('')}</div>
-  </section>`);
+  </section>
+  <p class="foot">${icon('globe')} All routes reach the internet through this exit.</p>`);
   $('[data-route-action=extend]').disabled = !routes.some(route => route.hops.length);
 }
 
@@ -566,6 +585,21 @@ for (const button of document.querySelectorAll('[data-view]')) {
   });
 }
 if (params.get('view') === 'setup') $('[data-view=setup]').click();
+const previewState = params.get('state');
+if (['signed-out', '404', '503'].includes(previewState)) {
+  const signedOut = previewState === 'signed-out';
+  const unavailable = previewState === '503';
+  $('#workspace').hidden = true;
+  $('#state-preview').hidden = false;
+  $('#preview-sign-in').hidden = !signedOut;
+  $('#preview-error').hidden = signedOut;
+  if (signedOut) $('.state-frame').setAttribute('aria-labelledby', 'preview-sign-in-title');
+  $('#preview-code').textContent = previewState;
+  $('#preview-code').classList.toggle('bm-warn', unavailable);
+  $('#preview-state-title').textContent = unavailable ? 'Panel unavailable' : 'Page not found';
+  $('#preview-error-detail').hidden = !unavailable;
+  $('#preview-recovery').textContent = unavailable ? 'Try again' : 'Back to users';
+}
 reload().catch(e => toast('Failed to load users: ' + e.message));
 </script>
 </body>

@@ -83,12 +83,14 @@ let users = [], query = '', filter = 'all', busy = false;
 let signedIn = false;
 let setupRequest = 0, profileRequest = 0;
 let setupConfig;
+let retryView = 'users';
 
 function showSession(active) {
   signedIn = active;
   $('#workspace').hidden = !active;
   $('#logout').hidden = !active;
   $('#signed-out').hidden = active;
+  $('#unavailable').hidden = true;
   if (!active) {
     closeMenu();
     showView('users');
@@ -117,6 +119,14 @@ function showSession(active) {
   }
 }
 
+function showUnavailable(view) {
+  retryView = view;
+  $('#workspace').hidden = true;
+  $('#signed-out').hidden = true;
+  $('#unavailable').hidden = false;
+  $('#unavailable-title').focus();
+}
+
 async function showView(view) {
   const request = ++setupRequest;
   $('#users-view').hidden = view !== 'users';
@@ -137,7 +147,7 @@ async function showView(view) {
     renderTopology(config);
     status.textContent = '';
   } catch {
-    if (request === setupRequest && signedIn) status.textContent = 'Setup could not be loaded. Open this view again to retry.';
+    if (request === setupRequest && signedIn) showUnavailable('setup');
   }
 }
 
@@ -186,7 +196,6 @@ function renderTopology(config) {
       ${end('server', 'Exit', `<span class="map-address">${esc(exit)}:443</span>
         <span class="map-detail">${ingressName}</span><span class="map-detail">TLS SNI <span class="map-address">${esc(exit)}</span></span>`)}
     </div>
-    <p class="map-egress">${icon('internet')} All routes reach the internet through this exit.</p>
   </section>
   <section class="mobile-routes" aria-label="Connection paths">
     <div class="panel mobile-exit"><div class="route-row"><strong>Shared exit</strong><span class="map-state">Configured</span></div>
@@ -195,7 +204,8 @@ function renderTopology(config) {
       <span class="map-detail">TLS SNI <span class="mono">${esc(exit)}</span></span>
     </div>
     <div class="mobile-route-list">${mobile}</div>
-  </section>`;
+  </section>
+  <p class="foot">${icon('internet')} All routes reach the internet through this exit.</p>`;
 }
 
 const routeDialog = $('#route-dialog');
@@ -619,16 +629,25 @@ $('#sign-in').addEventListener('click', async () => {
   button.disabled = true;
   try {
     await api.signIn();
-    showSession(true);
-    await reload();
-    $('#q').focus();
+    await loadPanel();
+    if (!$('#workspace').hidden) $('#q').focus();
   } catch (error) {
     toast(error.message);
   } finally {
     button.disabled = false;
   }
 });
-api.session().then(async ({ signedIn: active }) => {
-  showSession(active);
-  if (active) await reload();
-}).catch(error => { showSession(false); toast(error.message); });
+async function loadPanel(view = 'users') {
+  try {
+    const { signedIn: active } = await api.session();
+    showSession(active);
+    if (!active) return;
+    await reload();
+    if (signedIn && view === 'setup') await showView(view);
+  } catch (error) {
+    if (error.status !== 401) showUnavailable(view);
+  }
+}
+
+$('#retry-panel').addEventListener('click', () => loadPanel(retryView));
+loadPanel();

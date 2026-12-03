@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-//go:embed index.html panel.css panel.js relay-command.js
+//go:embed index.html not-found.html panel.css panel.js relay-command.js
 var assets embed.FS
 
 const commandTimeout = 30 * time.Second
@@ -119,8 +119,30 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 			http.Error(w, "Sign in to manage users.", http.StatusUnauthorized)
 			return
 		}
+		if r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") {
+			_, pattern := mux.Handler(r)
+			if pattern == "" {
+				serveNotFound(w, r)
+				return
+			}
+		}
 		checked.ServeHTTP(w, r)
 	})
+}
+
+func serveNotFound(w http.ResponseWriter, r *http.Request) {
+	page, err := assets.ReadFile("not-found.html")
+	if err != nil {
+		http.Error(w, "Page not found.", http.StatusNotFound)
+		return
+	}
+
+	// Relative links keep the page inside the mount point used by the reverse proxy.
+	depth := strings.Count(strings.TrimPrefix(r.URL.EscapedPath(), "/"), "/")
+	root := strings.Repeat("../", depth) + "./"
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusNotFound)
+	io.WriteString(w, strings.ReplaceAll(string(page), "__PANEL_ROOT__", root))
 }
 
 func serveAsset(name, contentType string) http.HandlerFunc {

@@ -33,9 +33,23 @@
 </div></header>
 
 <main id="signed-out" hidden>
-  <h1>NaïveProxy UI</h1>
-  <p class="lead">Sign in to manage proxy access.</p>
-  <button class="btn primary" id="sign-in" type="button">Sign in</button>
+  <section class="state-frame" aria-labelledby="sign-in-title">
+    <div class="panel sign-in-card">
+      <h1 id="sign-in-title">Sign in</h1>
+      <p>Continue to manage proxy access.</p>
+      <button class="btn primary" id="sign-in" type="button">Sign in</button>
+    </div>
+  </section>
+</main>
+<main id="unavailable" hidden>
+  <section class="state-frame" aria-labelledby="unavailable-title">
+    <div class="state-message">
+      <span class="state-code state-warning">503</span>
+      <h1 id="unavailable-title" tabindex="-1">Panel unavailable</h1>
+      <p>The panel couldn’t load the stack data.</p>
+      <button class="btn primary" id="retry-panel" type="button">Try again</button>
+    </div>
+  </section>
 </main>
 <main id="workspace" hidden>
   <nav class="seg section-nav" aria-label="Panel views">
