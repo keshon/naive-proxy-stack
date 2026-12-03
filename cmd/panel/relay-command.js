@@ -42,6 +42,14 @@ function relayCommand({ hop, upstream, hostname, mode, network, entrypoint }) {
 }
 
 function renderRelayCommands(container, hops, hostname, buttonClass) {
+  const toast = container.closest('dialog').querySelector('[data-relay-toast]');
+  let toastTimer;
+  const showCopied = () => {
+    toast.textContent = 'Relay command copied';
+    toast.showPopover();
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.hidePopover(), 1800);
+  };
   for (const [index, hop] of hops.entries()) {
     const upstream = hops[index + 1] ?? hostname + ':443';
     const row = document.createElement('details');
@@ -67,7 +75,7 @@ function renderRelayCommands(container, hops, hostname, buttonClass) {
           <button type="button" class="${buttonClass}">Copy relay command</button>
         </div>
       </div>`;
-    row.querySelector('summary').textContent = 'Relay ' + (index + 1) + ' · ' + hop;
+    row.querySelector('summary').textContent = 'Relay ' + (index + 1) + ' at ' + hop;
     row.querySelector('.relay-target').textContent = 'Forwards to ' + upstream;
     const mode = row.querySelector('select');
     const traefik = row.querySelector('.relay-traefik');
@@ -99,11 +107,18 @@ function renderRelayCommands(container, hops, hostname, buttonClass) {
     copy.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(command.value);
-        status.textContent = 'Copied.';
       } catch {
         command.focus();
         command.select();
         status.textContent = 'Command selected. Copy it manually.';
+        return;
+      }
+      if (!row.isConnected || !row.closest('dialog').open) return;
+      if (toast.showPopover) {
+        status.textContent = '';
+        showCopied();
+      } else {
+        status.textContent = 'Relay command copied';
       }
     });
     update();

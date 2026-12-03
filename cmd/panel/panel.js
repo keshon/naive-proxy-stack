@@ -298,7 +298,7 @@ function reviewRoute() {
   const conflict = routeConflict(draft, route);
   if (conflict) return conflict;
 
-  const path = ['Device', ...hops, 'Exit · ' + exitEndpoint];
+  const path = ['Device', ...hops, 'Exit at ' + exitEndpoint];
   $('#route-review').innerHTML = `
     <section><h3>${esc(label)}</h3><ol class="route-order" aria-label="Full hop order">${path.map(hop => `<li>${esc(hop)}</li>`).join('')}</ol></section>
     ${mode === 'rename'

@@ -47,6 +47,7 @@
 .route-row strong { overflow-wrap: anywhere; min-width: 0; }
 .route-row button { flex: none; }
 .route-form-fields { display: grid; gap: 12px; }
+.route-form-fields > label:not([hidden]) { display: grid; gap: 9px; }
 #route-dialog { width: min(520px, calc(100vw - 32px)); }
 .route-review { display: grid; gap: 12px; }
 .route-review section { padding: 12px; border: 1px solid var(--bm-border); border-radius: 8px; background: var(--bm-subtle); }
@@ -58,7 +59,7 @@
 .relay-command[open] > summary { border-bottom: 1px solid var(--bm-border); }
 .relay-command-body { display: grid; gap: 12px; padding: 12px; min-width: 0; }
 .relay-command p { margin: 0; color: var(--bm-muted); font-size: 13px; overflow-wrap: anywhere; }
-.relay-command label { display: grid; gap: 6px; min-width: 0; font-size: 12.5px; font-weight: 600; }
+.relay-command label { display: grid; gap: 9px; min-width: 0; font-size: 12.5px; font-weight: 600; }
 .relay-traefik:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; }
 .relay-command input, #route-dialog .relay-command select, .relay-command textarea {
   box-sizing: border-box; width: 100%; min-width: 0; height: 36px; padding: 0 12px;
@@ -214,6 +215,7 @@ tr.bm-off .nm { color: var(--bm-muted); }
       <button class="bm-btn bm-primary" type="submit" id="route-submit">Review route</button>
     </div>
   </form>
+  <div class="bm-toast bm-show" popover="manual" role="status" data-relay-toast></div>
 </dialog>
 
 <footer class="bm-sitefoot"><div class="bm-in">
@@ -498,13 +500,13 @@ function reviewRoute() {
   const conflict = routeConflict(draft, route);
   if (conflict) return conflict;
 
-  const path = ['Device', ...hops, 'Exit · ' + exitEndpoint];
+  const path = ['Device', ...hops, 'Exit at ' + exitEndpoint];
   $('#route-review').innerHTML = `
     <section><h3>${esc(label)}</h3><ol class="route-order" aria-label="Full hop order">${path.map(hop => `<li>${esc(hop)}</li>`).join('')}</ol></section>
     ${mode === 'rename'
       ? '<p>The profile name changes. The route ID, endpoints and subscription URL stay the same.</p>'
       : `<section class="relay-commands"><h3>Relay deployment</h3></section>
-         <section><h3>VPS2 · routes.conf</h3><pre class="bm-mono">${esc([draft.id, ...hops].join(' '))}</pre></section>
+         <section><h3>routes.conf on the exit</h3><pre class="bm-mono">${esc([draft.id, ...hops].join(' '))}</pre></section>
          <p>Run each command on its relay host, starting with the relay closest to the exit. Saving records the route separately.</p>`}`;
   if (mode !== 'rename') renderRelayCommands($('#route-review .relay-commands'), hops, exitHost, 'bm-btn');
   if (mode === 'extend') $('#route-review').insertAdjacentHTML('beforeend', '<p>The selected route keeps its existing settings.</p>');

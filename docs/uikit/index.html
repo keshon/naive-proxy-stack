@@ -76,7 +76,7 @@ body { --bm-max: 1120px; }
         <div>Body text — 14 / 400. The quick brown fox jumps over the lazy dog.</div>
         <div style="font-size:12.5px;color:var(--bm-muted)">Caption and hints — 12.5 / muted</div>
         <div class="bm-mono">naive+https://user:pass@proxy.example.com:443 — mono 12.5</div>
-      </div><div class="bm-cap">system-ui · ui-monospace · radius 6 / 8 / 10 / 12</div></div>
+      </div><div class="bm-cap">system-ui, ui-monospace, radius 6 / 8 / 10 / 12</div></div>
     </section>
 
     <section id="buttons">
@@ -88,14 +88,14 @@ body { --bm-max: 1120px; }
         <button class="bm-btn bm-danger">Danger</button>
         <button class="bm-btn" disabled>Disabled</button>
         <button class="bm-btn bm-primary bm-loading">Saving</button>
-      </div><div class="bm-cap">.bm-btn · .bm-primary · .bm-ghost · .bm-danger · .bm-loading</div></div>
+      </div><div class="bm-cap">.bm-btn, .bm-primary, .bm-ghost, .bm-danger, .bm-loading</div></div>
       <div class="spec"><div class="demo">
         <button class="bm-btn bm-sm"><i data-icon="copy"></i>Direct</button>
         <button class="bm-btn bm-sm"><i data-icon="copy"></i>Relay</button>
         <button class="bm-btn bm-sm bm-primary">Small primary</button>
         <button class="bm-icon-btn bm-bordered bm-tip" data-tip="More actions" aria-label="More actions"><i data-icon="more"></i></button>
         <button class="bm-icon-btn bm-tip" data-tip="Edit" aria-label="Edit"><i data-icon="edit"></i></button>
-      </div><div class="bm-cap">.bm-btn.bm-sm · .bm-icon-btn · .bm-tip[data-tip]</div></div>
+      </div><div class="bm-cap">.bm-btn.bm-sm, .bm-icon-btn, .bm-tip[data-tip]</div></div>
     </section>
 
     <section id="forms">
@@ -107,7 +107,7 @@ body { --bm-max: 1120px; }
         <div class="bm-field"><label for="f4">Disabled</label><input id="f4" class="bm-input" value="Read only" disabled></div>
         <div class="bm-field"><label for="f5">Region</label><select id="f5" class="bm-select"><option>Germany</option><option>Netherlands</option><option>France</option></select></div>
         <div class="bm-field"><label for="f6">Note</label><textarea id="f6" class="bm-textarea" placeholder="Optional"></textarea></div>
-      </div></div><div class="bm-cap">.bm-field · .bm-input · .bm-select · .bm-textarea · .bm-with-icon · .bm-invalid</div></div>
+      </div></div><div class="bm-cap">.bm-field, .bm-input, .bm-select, .bm-textarea, .bm-with-icon, .bm-invalid</div></div>
       <div class="spec"><div class="demo" style="gap:24px">
         <label class="bm-choice"><input type="checkbox" checked>Checkbox</label>
         <label class="bm-choice"><input type="checkbox">Unchecked</label>
@@ -116,7 +116,7 @@ body { --bm-max: 1120px; }
         <label class="bm-choice"><button class="bm-sw" role="switch" aria-checked="true" data-sw></button>Switch</label>
         <label class="bm-choice"><button class="bm-sw" role="switch" aria-checked="false" data-sw></button>Off</label>
         <div class="bm-seg" id="seg" role="group"><button aria-pressed="true">All</button><button aria-pressed="false">Active</button><button aria-pressed="false">Disabled</button></div>
-      </div><div class="bm-cap">.bm-choice · .bm-sw[role=switch] · .bm-seg</div></div>
+      </div><div class="bm-cap">.bm-choice, .bm-sw[role=switch], .bm-seg</div></div>
     </section>
 
     <section id="feedback">
@@ -124,19 +124,19 @@ body { --bm-max: 1120px; }
       <div class="spec"><div class="demo">
         <span class="bm-badge bm-dot">Active</span><span class="bm-badge bm-dot bm-off">Disabled</span><span class="bm-badge bm-dot bm-warn">Expiring</span>
         <span class="bm-badge bm-dot bm-danger">Revoked</span><span class="bm-badge bm-info">Relay</span><span class="bm-badge bm-off">v1.4.2</span><span class="bm-kbd">⌘ K</span>
-      </div><div class="bm-cap">.bm-badge · .bm-dot · .bm-off · .bm-warn · .bm-danger · .bm-info · .bm-kbd</div></div>
+      </div><div class="bm-cap">.bm-badge, .bm-dot, .bm-off, .bm-warn, .bm-danger, .bm-info, .bm-kbd</div></div>
       <div class="spec"><div class="demo col">
         <div class="bm-alert bm-info"><i data-icon="info"></i><div><b>Heads up</b><span>The relay node restarts nightly at 03:00 UTC.</span></div></div>
         <div class="bm-alert bm-ok"><i data-icon="check"></i><div><b>User created</b><span>Credentials are ready to share.</span></div></div>
         <div class="bm-alert bm-warn"><i data-icon="alert"></i><div><b>Certificate expires soon</b><span>Renew within 7 days to avoid downtime.</span></div></div>
         <div class="bm-alert bm-danger"><i data-icon="alert"></i><div><b>Backend unreachable</b><span>Check that the service is running and retry.</span></div></div>
-      </div><div class="bm-cap">.bm-alert · .bm-info · .bm-ok · .bm-warn · .bm-danger</div></div>
+      </div><div class="bm-cap">.bm-alert, .bm-info, .bm-ok, .bm-warn, .bm-danger</div></div>
       <div class="spec"><div class="demo col">
         <div><div class="bm-hint" style="margin-bottom:6px">Disk 38%</div><div class="bm-progress"><i style="width:38%"></i></div></div>
         <div><div class="bm-hint" style="margin-bottom:6px">Bandwidth 71%</div><div class="bm-progress bm-warn"><i style="width:71%"></i></div></div>
         <div style="display:grid;gap:8px"><div class="bm-skel" style="width:60%"></div><div class="bm-skel" style="width:90%"></div><div class="bm-skel" style="width:40%"></div></div>
         <div><button class="bm-btn" id="toastBtn">Show toast</button></div>
-      </div><div class="bm-cap">.bm-progress · .bm-skel · .bm-toast (global, top layer) · flash() on a button (local)</div></div>
+      </div><div class="bm-cap">.bm-progress, .bm-skel, .bm-toast (global, top layer), flash() on a button (local)</div></div>
     </section>
 
     <section id="navigation">
@@ -149,7 +149,7 @@ body { --bm-max: 1120px; }
         </div>
         <div class="bm-tabpanel" id="tabpanel">Users panel content.</div>
         <div class="bm-pager" aria-label="Pagination"><button aria-label="Previous"><i data-icon="left"></i></button><button aria-current="page">1</button><button>2</button><button>3</button><button>…</button><button>8</button><button aria-label="Next"><i data-icon="right"></i></button></div>
-      </div><div class="bm-cap">.bm-tabs · .bm-pager</div></div>
+      </div><div class="bm-cap">.bm-tabs, .bm-pager</div></div>
       <div class="spec"><div class="demo">
         <div class="bm-menu" role="menu">
           <button role="menuitem"><i data-icon="edit"></i>Rename<span class="bm-kbd">R</span></button>
@@ -174,8 +174,8 @@ body { --bm-max: 1120px; }
           <tr><td><div class="bm-who"><span class="bm-av">a</span><b>alice</b></div></td><td><span class="bm-badge bm-dot">Active</span></td><td class="bm-mono">2 min ago</td><td class="bm-mono" style="text-align:right">41.2 GB</td></tr>
           <tr><td><div class="bm-who"><span class="bm-av">b</span><b>bob</b></div></td><td><span class="bm-badge bm-dot bm-off">Disabled</span></td><td class="bm-mono">12 days ago</td><td class="bm-mono" style="text-align:right">3.8 GB</td></tr>
           <tr><td><div class="bm-who"><span class="bm-av">c</span><b>carol</b></div></td><td><span class="bm-badge bm-dot bm-warn">Expiring</span></td><td class="bm-mono">1 h ago</td><td class="bm-mono" style="text-align:right">97.5 GB</td></tr>
-        </tbody></table></div></div></div><div class="bm-cap">.bm-panel · table · .bm-av · .bm-who</div></div>
-      <div class="spec"><div class="demo"><div class="bm-panel" id="tbl"><div class="bm-bulk" id="bulk"></div><div class="bm-scroll" id="tscroll"></div></div></div><div class="bm-cap">.bm-bulk · th[aria-sort] · tr.bm-sel · indeterminate select-all · try sorting, selecting, bulk actions and the share icon</div></div>
+        </tbody></table></div></div></div><div class="bm-cap">.bm-panel, table, .bm-av, .bm-who</div></div>
+      <div class="spec"><div class="demo"><div class="bm-panel" id="tbl"><div class="bm-bulk" id="bulk"></div><div class="bm-scroll" id="tscroll"></div></div></div><div class="bm-cap">.bm-bulk, th[aria-sort], tr.bm-sel, indeterminate select-all, try sorting, selecting, bulk actions and the share icon</div></div>
       <div class="spec"><div class="demo col">
         <div class="bm-panel"><dl class="bm-kv" style="margin:0">
           <dt>Entry node</dt><dd>proxy.example.com:443</dd>
@@ -183,7 +183,7 @@ body { --bm-max: 1120px; }
           <dt>Protocol</dt><dd>HTTPS (Naïve)</dd>
         </dl></div>
         <div class="bm-codebox"><code id="codeText">naive+https://alice:••••••@proxy.example.com:443#alice</code><button class="bm-btn bm-sm" id="copyBtn" aria-live="polite"><i data-icon="copy"></i>Copy</button></div>
-      </div><div class="bm-cap">dl.bm-kv · .bm-codebox</div></div>
+      </div><div class="bm-cap">dl.bm-kv, .bm-codebox</div></div>
       <div class="spec"><div class="demo col">
         <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
           <div class="bm-seg" id="mapMode" role="group" aria-label="Connection mode"><button data-v="direct" aria-pressed="true">Direct</button><button data-v="relay" aria-pressed="false">Relay (two-hop)</button></div>
@@ -191,7 +191,7 @@ body { --bm-max: 1120px; }
         </div>
         <div class="bm-mapwrap"><div class="bm-map" id="map"></div></div>
         <div class="bm-map-sum" id="mapSum"></div>
-      </div><div class="bm-cap">.bm-map · .bm-node · .bm-edge[.bm-warn|.bm-down|.bm-idle] — horizontal when wide, vertical when narrow (container query). Hosts and latencies are sample values</div></div>
+      </div><div class="bm-cap">.bm-map, .bm-node, .bm-edge[.bm-warn|.bm-down|.bm-idle] — horizontal when wide, vertical when narrow (container query). Hosts and latencies are sample values</div></div>
       <div class="spec"><div class="demo col">
         <div class="bm-alert bm-warn"><i data-icon="alert"></i><div><b>Certificate expires soon</b><span>relay.example.com expires in 9 days. Renew it to avoid downtime.</span></div></div>
         <div class="bm-panel">
@@ -199,26 +199,26 @@ body { --bm-max: 1120px; }
           <div class="bm-scroll"><table class="bm-table">
             <thead><tr><th>Node</th><th>Status</th><th>Latency</th><th>Last 30 days</th><th>Certificate</th></tr></thead>
             <tbody>
-              <tr><td><div class="bm-who"><span class="bm-tile"><i data-icon="server"></i></span><div><b>proxy.example.com</b><div class="bm-hint">Proxy · direct entry</div></div></div></td>
+              <tr><td><div class="bm-who"><span class="bm-tile"><i data-icon="server"></i></span><div><b>proxy.example.com</b><div class="bm-hint">Proxy for direct entry</div></div></div></td>
                 <td><span class="bm-badge bm-dot">Online</span></td><td class="bm-mono">9 ms</td>
                 <td><div class="bm-who" style="gap:10px"><span class="bm-uptime" data-k="proxy"></span><span class="bm-mono" data-up="proxy"></span></div></td>
                 <td><span class="bm-badge">61 days</span><div class="bm-hint">Jan 29, 2027</div></td></tr>
-              <tr><td><div class="bm-who"><span class="bm-tile"><i data-icon="swap"></i></span><div><b>relay.example.com</b><div class="bm-hint">Relay · first hop</div></div></div></td>
+              <tr><td><div class="bm-who"><span class="bm-tile"><i data-icon="swap"></i></span><div><b>relay.example.com</b><div class="bm-hint">Relay at the first hop</div></div></div></td>
                 <td><span class="bm-badge bm-dot bm-warn">Degraded</span></td><td class="bm-mono">124 ms</td>
                 <td><div class="bm-who" style="gap:10px"><span class="bm-uptime" data-k="relay"></span><span class="bm-mono" data-up="relay"></span></div></td>
                 <td><span class="bm-badge bm-warn">9 days</span><div class="bm-hint">Dec 8, 2026</div></td></tr>
-              <tr><td><div class="bm-who"><span class="bm-tile"><i data-icon="swap"></i></span><div><b>relay-2.example.com</b><div class="bm-hint">Relay · first hop</div></div></div></td>
+              <tr><td><div class="bm-who"><span class="bm-tile"><i data-icon="swap"></i></span><div><b>relay-2.example.com</b><div class="bm-hint">Relay at the first hop</div></div></div></td>
                 <td><span class="bm-badge bm-dot bm-danger">Offline</span></td><td class="bm-mono">—</td>
                 <td><div class="bm-who" style="gap:10px"><span class="bm-uptime" data-k="relay2"></span><span class="bm-mono" data-up="relay2"></span></div></td>
                 <td><span class="bm-badge bm-danger">Expired</span><div class="bm-hint">Nov 20, 2026</div></td></tr>
             </tbody></table></div>
         </div>
-      </div><div class="bm-cap">node status table · .bm-uptime (30 daily segments) · certificate badges ok / warn / danger</div></div>
+      </div><div class="bm-cap">node status table, .bm-uptime (30 daily segments), certificate badges ok / warn / danger</div></div>
       <div class="spec"><div class="demo col">
         <div class="bm-seg" id="feedSeg" role="group" aria-label="Filter events" style="align-self:flex-start"><button data-v="all" aria-pressed="true">All</button><button data-v="users" aria-pressed="false">Users</button><button data-v="security" aria-pressed="false">Security</button></div>
         <div class="bm-panel"><div class="bm-feed" id="feed"></div>
           <div class="bm-bulk" style="border-bottom:0;border-top:1px solid var(--bm-border);justify-content:center"><button class="bm-btn bm-sm" id="feedMore">Load older events</button></div></div>
-      </div><div class="bm-cap">.bm-feed · .bm-ev · .bm-ic.bm-ok | warn | danger | info — activity log grouped by day</div></div>
+      </div><div class="bm-cap">.bm-feed, .bm-ev, .bm-ic.bm-ok | warn | danger | info — activity log grouped by day</div></div>
       <div class="spec"><div class="demo"><div class="bm-empty">
         <div class="bm-ic"><i data-icon="search"></i></div><div><b>No users match your search</b></div><div>Try a different name or clear the filter.</div>
         <button class="bm-btn bm-sm">Clear filter</button>
@@ -232,7 +232,7 @@ body { --bm-max: 1120px; }
         <button class="bm-btn bm-danger" id="dlgDanger">Open destructive dialog</button>
         <button class="bm-btn" id="shareOpen"><i data-icon="qr"></i>Share dialog with QR</button>
         <div class="evlog bm-mono" id="evlog" aria-live="off">Open or close a dialog to see <b>bm:modal-open</b> / <b>bm:modal-close</b> events here.</div>
-      </div><div class="bm-cap">dialog + events: bm:modal-open / bm:modal-close bubble from the dialog, detail { id, returnValue } · QR is always black on white so it scans in either theme</div></div>
+      </div><div class="bm-cap">dialog + events: bm:modal-open / bm:modal-close bubble from the dialog, detail { id, returnValue }, QR is always black on white so it scans in either theme</div></div>
     </section>
 
     <section id="pages">
@@ -250,7 +250,7 @@ body { --bm-max: 1120px; }
           </form>
           <span class="bm-hint">Naïve Proxy Stack from Big M</span>
         </div>
-      </div></div><div class="bm-cap">Sign in · .frame · .bm-auth-card · .bm-pw — press “Sign in” to see the loading and error states</div></div>
+      </div></div><div class="bm-cap">Sign in, .frame, .bm-auth-card, .bm-pw — press “Sign in” to see the loading and error states</div></div>
       <div class="spec"><div class="demo"><form class="bm-panel" id="settingsForm" novalidate>
         <div class="bm-set"><div><h3>Endpoints</h3><p>Hosts and port used when generating links.</p></div>
           <div class="bm-fields">
@@ -268,16 +268,16 @@ body { --bm-max: 1120px; }
         <div class="bm-set bm-danger"><div><h3>Danger zone</h3><p>These actions cannot be undone.</p></div>
           <div class="bm-fields"><div class="bm-row"><div><b>Revoke all links</b><span>Every direct and relay link stops working.</span></div><button type="button" class="bm-btn bm-danger bm-sm" id="revokeAll">Revoke all</button></div></div></div>
         <div class="bm-savebar" id="savebar"><span class="bm-st" id="saveState">All changes saved</span><span class="bm-btns"><button type="button" class="bm-btn bm-ghost" id="discard" disabled>Discard</button><button type="submit" class="bm-btn bm-primary" id="saveBtn" disabled>Save changes</button></span></div>
-      </form></div><div class="bm-cap">Settings · .bm-set · .bm-fields · .bm-row · .bm-savebar — edit a field to see the unsaved state, validation and saving</div></div>
+      </form></div><div class="bm-cap">Settings, .bm-set, .bm-fields, .bm-row, .bm-savebar — edit a field to see the unsaved state, validation and saving</div></div>
       <div class="spec"><div class="demo"><div class="frame" style="min-height:360px">
         <div class="bm-errpage"><div class="bm-code">404</div><h2>Page not found</h2><p>The page you’re looking for doesn’t exist or has been moved.</p>
           <div class="bm-row"><a class="bm-btn bm-primary" href="#pages"><i data-icon="left"></i>Back to users</a></div></div>
-      </div></div><div class="bm-cap">404 · .bm-errpage</div></div>
+      </div></div><div class="bm-cap">404, .bm-errpage</div></div>
       <div class="spec"><div class="demo"><div class="frame" style="min-height:360px">
         <div class="bm-errpage"><div class="bm-code bm-warn">503</div><h2>Backend unreachable</h2><p>The dashboard can’t reach the proxy service. Check that it’s running, then try again.</p>
           <div class="bm-codebox" style="margin-top:4px"><code>GET /api/users — connection refused</code></div>
           <div class="bm-row"><button class="bm-btn bm-primary" id="retryBtn"><i data-icon="refresh"></i>Retry</button><a class="bm-btn" href="#pages">Back to users</a></div></div>
-      </div></div><div class="bm-cap">503 · .bm-errpage + .bm-codebox</div></div>
+      </div></div><div class="bm-cap">503, .bm-errpage + .bm-codebox</div></div>
     </section>
   </main>
 </div>
@@ -539,7 +539,7 @@ function renderMap() {
   });
   $('#map').innerHTML = html;
   const names = path.map(k => NODES[k].t).join(' → ');
-  $('#mapSum').innerHTML = `<span class="bm-badge bm-info">${MAP.mode === 'direct' ? 'Direct' : 'Relay · two-hop'}</span><span class="bm-mono">${names}</span><span class="bm-grow"></span><span>${path.length - 1} hops · est. latency <b>${MAP.health === 'down' ? '—' : total + ' ms'}</b></span>`;
+  $('#mapSum').innerHTML = `<span class="bm-badge bm-info">${MAP.mode === 'direct' ? 'Direct' : 'Two-hop relay'}</span><span class="bm-mono">${names}</span><span class="bm-grow"></span><span>${path.length - 1} hops with estimated latency <b>${MAP.health === 'down' ? '—' : total + ' ms'}</b></span>`;
 }
 [['mapMode', 'mode'], ['mapHealth', 'health']].forEach(([id, key]) => $('#' + id).addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
