@@ -11,7 +11,9 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"naive-proxy-stack/internal/enrollment"
@@ -22,12 +24,16 @@ type relayEnrollment struct {
 	Gateway     string `json:"gateway"`
 	GatewayName string `json:"gatewayName"`
 	Image       string `json:"image"`
+	ArchiveURL  string `json:"archiveURL,omitempty"`
+	ArchiveHash string `json:"archiveHash,omitempty"`
 	store       enrollment.Store
 	probeCA     string
 }
 
-func configureEnrollment(address, gateway, gatewayName, image, state string) (*relayEnrollment, error) {
-	if address == "" && gateway == "" && gatewayName == "" && image == "" {
+var archiveDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
+
+func configureEnrollment(address, gateway, gatewayName, image, archive, hash, state string) (*relayEnrollment, error) {
+	if address == "" && gateway == "" && gatewayName == "" && image == "" && archive == "" && hash == "" {
 		return nil, nil
 	}
 	endpoint, err := url.Parse(address)
@@ -40,8 +46,15 @@ func configureEnrollment(address, gateway, gatewayName, image, state string) (*r
 	if err != nil || portErr != nil || host == "" || number == 0 || gatewayName == "" || image == "" {
 		return nil, errors.New("enrollment requires a gateway address, TLS name and relay image")
 	}
+	if archive != "" || hash != "" {
+		asset, err := url.Parse(archive)
+		if err != nil || asset.Scheme != "https" || asset.Host == "" || asset.User != nil ||
+			asset.RawQuery != "" || asset.Fragment != "" || !archiveDigest.MatchString(hash) {
+			return nil, errors.New("relay image archive requires an HTTPS URL and SHA-256 digest")
+		}
+	}
 	return &relayEnrollment{URL: address, Gateway: gateway, GatewayName: gatewayName,
-		Image: image, store: enrollment.Store(state)}, nil
+		Image: image, ArchiveURL: archive, ArchiveHash: hash, store: enrollment.Store(state)}, nil
 }
 
 func (p *panel) inviteRelay(w http.ResponseWriter, r *http.Request) {
@@ -53,6 +66,21 @@ func (p *panel) inviteRelay(w http.ResponseWriter, r *http.Request) {
 	if !enrollment.ValidRoute(route) {
 		http.Error(w, "Invalid route ID.", http.StatusBadRequest)
 		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	topology, err := p.ctlCommand(ctx, "topology").Output()
+	if err != nil {
+		http.Error(w, "Could not check the current route catalog.", http.StatusServiceUnavailable)
+		return
+	}
+	_, lines, _ := strings.Cut(string(topology), "\n")
+	for line := range strings.SplitSeq(lines, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 1 && fields[0] == route {
+			http.Error(w, "This route is already configured.", http.StatusConflict)
+			return
+		}
 	}
 	token, err := p.enrollment.store.Invite(route, time.Now())
 	if err != nil {

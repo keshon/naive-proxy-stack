@@ -142,6 +142,10 @@ fixed listeners and manually provisioned entries can stay in service alongside i
   and `-relay-image` (an image reachable from entry hosts). Use the exit's
   public TLS hostname in the enrollment URL. The panel verifies entry TLS
   with the system trust store or the optional `-relay-probe-ca`.
+  Without a registry, serve a versioned `docker save` archive over HTTPS
+  and set `-relay-image-archive` and `-relay-image-sha256`. The command checks
+  the archive digest before loading it. This option needs `curl` and
+  `sha256sum` on the entry and an image built for that host's architecture.
 
 The gateway must be the only workload with access to the private listener.
 For example, share Caddy's network namespace with the gateway, bind the

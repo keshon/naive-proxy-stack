@@ -35,7 +35,15 @@ function enrolledRelayCommand({ route, hop, upstream, hostname, mode, network, e
     '-cert /keys/entry/entry.pem -key /keys/entry/entry.key -ca /keys/entry/ca.pem',
     '-renewal-url ' + shellQuote(new URL('/relay-renew', enrollment.url).href),
   ].join(' \\\n  ');
-  return `docker volume create ${shellQuote(volume)} >/dev/null &&
+  const load = enrollment.archiveURL ? `(
+  asset=$(mktemp) || exit 1
+  trap 'rm -f -- "$asset"' EXIT
+  curl --proto '=https' --fail --silent --show-error --output "$asset" ${shellQuote(enrollment.archiveURL)} &&
+  printf '%s  %s\\n' ${shellQuote(enrollment.archiveHash)} "$asset" | sha256sum --check --status &&
+  docker load --input "$asset"
+) &&
+` : '';
+  return `${load}docker volume create ${shellQuote(volume)} >/dev/null &&
 ${enroll} <<'NAIVE_INVITATION' &&
 ${token}
 NAIVE_INVITATION

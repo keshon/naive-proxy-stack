@@ -47,6 +47,8 @@ func main() {
 	gateway := flag.String("relay-gateway", "", "shared relay gateway host and port")
 	gatewayName := flag.String("relay-gateway-name", "", "gateway certificate DNS name")
 	relayImage := flag.String("relay-image", "", "registry image for enrolled relays")
+	relayArchive := flag.String("relay-image-archive", "", "optional HTTPS Docker image archive")
+	relayArchiveHash := flag.String("relay-image-sha256", "", "optional SHA-256 of the Docker image archive")
 	probeCA := flag.String("relay-probe-ca", "", "optional CA for checking public relay TLS")
 	flag.Parse()
 
@@ -68,7 +70,7 @@ func main() {
 		log.Fatal(err)
 	}
 	address := listener.Addr().String()
-	enrollment, err := configureEnrollment(*enrollmentURL, *gateway, *gatewayName, *relayImage,
+	enrollment, err := configureEnrollment(*enrollmentURL, *gateway, *gatewayName, *relayImage, *relayArchive, *relayArchiveHash,
 		filepath.Join(rootPath, ".state", "relay-enrollment"))
 	if err != nil {
 		log.Fatal(err)
