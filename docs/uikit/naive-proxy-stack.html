@@ -87,7 +87,15 @@ tr.bm-off .nm { color: var(--bm-muted); }
 .acts { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
 .bm-table th.r, .bm-table td.r { text-align: right; }
 .foot { margin-top: 14px; color: var(--bm-muted); font-size: 12.5px; display: flex; gap: 8px; align-items: center; }
-.state-frame { display: grid; place-items: center; min-height: 360px; padding: 32px 16px; border: 1px solid var(--bm-border); border-radius: 12px; background: radial-gradient(circle, var(--bm-border-strong) 1px, transparent 1px) var(--bm-bg) 0 0 / 22px 22px; }
+html:has(body > .state-page:not([hidden])) { scrollbar-gutter: auto; }
+body:has(> .state-page:not([hidden])) > :is(.bm-topbar, .bm-sitefoot) { display: none; }
+.state-page {
+  display: grid; place-items: center; width: 100%; max-width: none; min-height: 100vh; min-height: 100dvh;
+  margin: 0; padding: 32px 16px;
+  background: radial-gradient(circle, var(--bm-border-strong) 1px, transparent 1px) var(--bm-bg) 0 0 / 22px 22px;
+}
+.state-frame { display: grid; justify-items: center; width: 100%; }
+.state-frame button, .state-frame a { justify-content: center; }
 .state-frame h1, .state-frame p { margin: 0; }
 .state-frame p { color: var(--bm-muted); }
 .state-frame .bm-auth-card { width: min(380px, 100%); }
@@ -191,7 +199,7 @@ tr.bm-off .nm { color: var(--bm-muted); }
     <div id="topology"></div>
   </section>
 </main>
-<main class="bm-page" id="state-preview" hidden>
+<main class="state-page" id="state-preview" hidden>
   <section class="state-frame" aria-labelledby="preview-state-title">
     <div class="bm-card bm-auth-card" id="preview-sign-in" hidden>
       <h1 id="preview-sign-in-title">Sign in</h1>
