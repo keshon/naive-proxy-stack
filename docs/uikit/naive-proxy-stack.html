@@ -606,7 +606,7 @@ if (['signed-out', '404', '503'].includes(previewState)) {
   $('#preview-code').classList.toggle('bm-warn', unavailable);
   $('#preview-state-title').textContent = unavailable ? 'Panel unavailable' : 'Page not found';
   $('#preview-error-detail').hidden = !unavailable;
-  $('#preview-recovery').textContent = unavailable ? 'Try again' : 'Back to users';
+  $('#preview-recovery').textContent = unavailable ? 'Try again' : 'Return to panel';
 }
 reload().catch(e => toast('Failed to load users: ' + e.message));
 </script>
