@@ -54,7 +54,7 @@ services:
       target: auth
     restart: unless-stopped
     networks: [auth]
-    command: ["-listen", ":8081", "-registry", "/state/users"]
+    command: ["-listen", ":8081", "-registry", "/state/users", "-enrollment-state", "/state/relay-enrollment"]
     volumes:
       - ./.state:/state:ro
     healthcheck:

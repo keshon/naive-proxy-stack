@@ -8,11 +8,15 @@ import (
 	"flag"
 	"log"
 	"net/http"
+	"net/netip"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"naive-proxy-stack/internal/enrollment"
 )
 
 var registryCredentials = regexp.MustCompile(`^u[0-9a-f]{16}:[0-9a-f]{64}$`)
@@ -22,12 +26,14 @@ var registryRoutes = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}(,[a-z][a-z0-9-]{0
 func main() {
 	listen := flag.String("listen", "127.0.0.1:8081", "private HTTP listener")
 	registry := flag.String("registry", ".state/users", "path to the ctl user registry")
+	peers := flag.String("enrollment-state", "", "optional enrolled relay state directory")
 	flag.Parse()
 
 	mux := http.NewServeMux()
-	a := authorizer{registry: *registry}
+	a := authorizer{registry: *registry, peers: enrollment.Store(*peers)}
 	mux.Handle("GET /authorize", a)
 	mux.HandleFunc("GET /healthz", a.health)
+	mux.HandleFunc("GET /relay-ready", a.relayReady)
 	server := http.Server{
 		Addr:              *listen,
 		Handler:           mux,
@@ -45,6 +51,45 @@ func main() {
 
 type authorizer struct {
 	registry string
+	peers    enrollment.Store
+}
+
+func (a authorizer) enrolledPeer(ingress string) (enrollment.Peer, bool) {
+	value, enrolled := strings.CutPrefix(ingress, "enrolled:")
+	if !enrolled || a.peers == "" {
+		return enrollment.Peer{}, false
+	}
+	address, err := netip.ParseAddr(value)
+	if err != nil {
+		return enrollment.Peer{}, false
+	}
+	peer, err := a.peers.Lookup(address)
+	return peer, err == nil
+}
+
+func (a authorizer) relayReady(w http.ResponseWriter, r *http.Request) {
+	peer, ok := a.enrolledPeer(r.Header.Get("X-Naive-Ingress"))
+	key := r.Header.Get("X-Naive-Probe-Key")
+	if !ok || subtle.ConstantTimeCompare([]byte(key), []byte(peer.Key)) != 1 {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("X-Naive-Route", peer.Route)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a authorizer) publishedRoute(route string) bool {
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(a.registry), "routes.conf"))
+	if err != nil {
+		return false
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 1 && fields[0] == route {
+			return true
+		}
+	}
+	return false
 }
 
 func (a authorizer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -68,6 +113,14 @@ func (a authorizer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	route := ""
 	if len(ingress) == 1 {
 		route = ingress[0]
+	}
+	if strings.HasPrefix(route, "enrolled:") {
+		peer, ok := a.enrolledPeer(route)
+		if !ok || !a.publishedRoute(peer.Route) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		route = peer.Route
 	}
 	allowed, err := a.authorize(credentials, route)
 	if err != nil {

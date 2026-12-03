@@ -4,3 +4,8 @@
 !cmd/
 !cmd/authorizer/
 !cmd/authorizer/main.go
+!cmd/route-relay/
+!cmd/route-relay/*.go
+!internal/
+!internal/enrollment/
+!internal/enrollment/*.go

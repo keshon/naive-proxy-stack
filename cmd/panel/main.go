@@ -30,11 +30,12 @@ const commandGrace = 5 * time.Second
 var username = regexp.MustCompile("^[a-z][a-z0-9_-]{0,31}$")
 
 type panel struct {
-	root     string
-	shell    string
-	mu       sync.Mutex
-	sessions sessions
-	changes  changes
+	root       string
+	shell      string
+	mu         sync.Mutex
+	sessions   sessions
+	changes    changes
+	enrollment *relayEnrollment
 }
 
 func main() {
@@ -42,6 +43,11 @@ func main() {
 	shell := flag.String("shell", "sh", "shell executable")
 	port := flag.Uint("port", 8090, "IPv4 loopback port (0 picks a free port)")
 	publicHost := flag.String("public-host", "", "optional public hostname used by the HTTPS reverse proxy")
+	enrollmentURL := flag.String("relay-enrollment-url", "", "public HTTPS relay enrollment endpoint")
+	gateway := flag.String("relay-gateway", "", "shared relay gateway host and port")
+	gatewayName := flag.String("relay-gateway-name", "", "gateway certificate DNS name")
+	relayImage := flag.String("relay-image", "", "registry image for enrolled relays")
+	probeCA := flag.String("relay-probe-ca", "", "optional CA for checking public relay TLS")
 	flag.Parse()
 
 	rootPath, err := filepath.Abs(*root)
@@ -62,7 +68,15 @@ func main() {
 		log.Fatal(err)
 	}
 	address := listener.Addr().String()
-	app := &panel{root: rootPath, shell: shellPath}
+	enrollment, err := configureEnrollment(*enrollmentURL, *gateway, *gatewayName, *relayImage,
+		filepath.Join(rootPath, ".state", "relay-enrollment"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if enrollment != nil {
+		enrollment.probeCA = *probeCA
+	}
+	app := &panel{root: rootPath, shell: shellPath, enrollment: enrollment}
 	server := &http.Server{
 		Handler:           app.handler(address, *publicHost),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -85,6 +99,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("GET /details", p.details)
 	mux.HandleFunc("GET /setup", p.setup)
 	mux.HandleFunc("POST /setup/routes", p.saveRoute)
+	mux.HandleFunc("POST /setup/relay-invitations/{id}", p.inviteRelay)
 	mux.HandleFunc("GET /operations/{id}", p.operation)
 	mux.HandleFunc("GET /users", p.users)
 	mux.HandleFunc("POST /users", p.add)
@@ -235,12 +250,13 @@ func (p *panel) setup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, struct {
-		Exit    string            `json:"exit"`
-		Relay   string            `json:"relay"`
-		Ingress string            `json:"ingress"`
-		Routes  []route           `json:"routes"`
-		Labels  map[string]string `json:"labels,omitempty"`
-	}{Exit: fields[0], Relay: fields[1], Ingress: fields[2], Routes: routes, Labels: labels})
+		Exit       string            `json:"exit"`
+		Relay      string            `json:"relay"`
+		Ingress    string            `json:"ingress"`
+		Routes     []route           `json:"routes"`
+		Labels     map[string]string `json:"labels,omitempty"`
+		Enrollment *relayEnrollment  `json:"enrollment,omitempty"`
+	}{Exit: fields[0], Relay: fields[1], Ingress: fields[2], Routes: routes, Labels: labels, Enrollment: p.enrollment})
 }
 
 func (p *panel) users(w http.ResponseWriter, _ *http.Request) {

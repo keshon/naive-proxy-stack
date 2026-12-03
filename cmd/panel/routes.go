@@ -6,10 +6,13 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
 	"unicode"
+
+	"naive-proxy-stack/internal/enrollment"
 )
 
 var routeID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
@@ -65,6 +68,26 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
 
+	verify := p.enrollment != nil && input.Action == "create"
+	if p.enrollment != nil && input.Action == "edit" {
+		_, lookupErr := p.enrollment.store.Lookup(enrollment.Address(input.ID))
+		if lookupErr != nil && !errors.Is(lookupErr, os.ErrNotExist) {
+			http.Error(w, "Unable to check the enrolled relay.", http.StatusServiceUnavailable)
+			return
+		}
+		verify = lookupErr == nil
+	}
+	if verify {
+		if len(input.Hops) == 0 {
+			http.Error(w, "Enter a relay address.", http.StatusBadRequest)
+			return
+		}
+		err = p.enrollment.verify(ctx, input.ID, input.Hops[0])
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+	}
 	args := append([]string{"route", input.Action, input.ID, label}, input.Hops...)
 	cmd := p.ctlCommand(ctx, args...)
 	_, err = cmd.Output()

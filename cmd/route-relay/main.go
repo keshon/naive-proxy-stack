@@ -16,12 +16,14 @@ import (
 	"net"
 	"os"
 	"time"
+
+	"naive-proxy-stack/internal/enrollment"
 )
 
 const connectTimeout = 8 * time.Second
 
 func main() {
-	mode := flag.String("mode", "", "entry or exit")
+	mode := flag.String("mode", "", "entry, exit, gateway, issuer, or enroll")
 	listen := flag.String("listen", "", "TCP listen address")
 	target := flag.String("target", "", "fixed TCP upstream address")
 	cert := flag.String("cert", "", "TLS certificate PEM")
@@ -30,16 +32,52 @@ func main() {
 	serverName := flag.String("server-name", "", "exit certificate DNS name (entry mode)")
 	peerKey := flag.String("peer-key-sha256", "", "hex SHA-256 of the entry public key DER (exit mode)")
 	limit := flag.Int("max-connections", 256, "maximum simultaneous connections")
+	state := flag.String("state", "", "enrollment state directory")
+	route := flag.String("route", "", "enrolled route ID (entry mode)")
+	url := flag.String("enrollment-url", "", "HTTPS enrollment endpoint (enroll mode)")
+	roots := flag.String("enrollment-ca", "", "optional HTTPS trust root (enroll mode)")
+	renewal := flag.String("renewal-url", "", "HTTPS renewal endpoint (enrolled entry mode)")
+	renewInterval := flag.Duration("renew-interval", time.Hour, "time between certificate renewal checks")
+	lifetime := flag.Duration("certificate-lifetime", 90*24*time.Hour, "certificate lifetime (issuer mode)")
 	flag.Parse()
 
+	store := enrollment.Store(*state)
+	switch *mode {
+	case "issuer":
+		if err := serveIssuer(*listen, *cert, *key, store, *lifetime); err != nil {
+			log.Fatal(err)
+		}
+		return
+	case "enroll":
+		if err := enroll(*url, *roots, *route, *state, os.Stdin); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *listen == "" || *target == "" || *limit < 1 {
 		log.Fatal("listen, target and a positive connection limit are required")
+	}
+	if (*route != "" && (*mode != "entry" || !enrollment.ValidRoute(*route))) ||
+		(*mode == "gateway" && *state == "") {
+		log.Fatal("gateway requires enrollment state and only entry accepts a route ID")
 	}
 	config, err := relayTLS(*mode, *cert, *key, *ca, *serverName, *peerKey)
 	if err != nil {
 		log.Fatal(err)
 	}
-	relay := tcpRelay{exit: *mode == "exit", target: *target, tls: config}
+	if *renewal != "" {
+		if *mode != "entry" || *route == "" || *renewInterval < time.Second {
+			log.Fatal("renewal requires an enrolled entry and a positive check interval")
+		}
+		err = startRenewal(config, *route, *cert, *key, *ca, *renewal, *roots, *renewInterval)
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
+	relay := tcpRelay{exit: *mode != "entry", target: *target, tls: config, route: *route}
+	if *mode == "gateway" {
+		relay.store = store
+	}
 	err = relay.serve(*listen, *limit)
 	if err != nil {
 		log.Fatal(err)
@@ -68,6 +106,13 @@ func relayTLS(mode, certPath, keyPath, caPath, serverName, peerKey string) (*tls
 		}
 		config.RootCAs = roots
 		config.ServerName = serverName
+	case "gateway":
+		if serverName != "" || peerKey != "" {
+			return nil, errors.New("gateway uses the enrolled peer registry")
+		}
+		config.ClientAuth = tls.RequireAndVerifyClientCert
+		config.ClientCAs = roots
+		config.SessionTicketsDisabled = true
 	case "exit":
 		pin, err := hex.DecodeString(peerKey)
 		if err != nil || len(pin) != sha256.Size || serverName != "" {
@@ -84,7 +129,7 @@ func relayTLS(mode, certPath, keyPath, caPath, serverName, peerKey string) (*tls
 			return nil
 		}
 	default:
-		return nil, errors.New("mode must be entry or exit")
+		return nil, errors.New("invalid relay mode")
 	}
 	return config, nil
 }
@@ -93,6 +138,8 @@ type tcpRelay struct {
 	exit   bool
 	target string
 	tls    *tls.Config
+	route  string
+	store  enrollment.Store
 }
 
 func (r tcpRelay) serve(address string, limit int) error {
@@ -123,6 +170,7 @@ func (r tcpRelay) serve(address string, limit int) error {
 func (r tcpRelay) forward(front net.Conn) {
 	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
 	defer cancel()
+	var route string
 	if r.exit {
 		incoming := tls.Server(front, r.tls)
 		err := incoming.HandshakeContext(ctx)
@@ -130,6 +178,12 @@ func (r tcpRelay) forward(front net.Conn) {
 			return
 		}
 		front = incoming
+		if r.store != "" {
+			route = r.readRoute(incoming)
+			if route == "" {
+				return
+			}
+		}
 	}
 
 	dialer := net.Dialer{Timeout: connectTimeout}
@@ -145,6 +199,9 @@ func (r tcpRelay) forward(front net.Conn) {
 		return
 	}
 	defer upstream.Close()
+	if !prepareStream(upstream, r.route, route) {
+		return
+	}
 	cancel()
 
 	done := make(chan struct{})
@@ -154,6 +211,42 @@ func (r tcpRelay) forward(front net.Conn) {
 	}()
 	copyStream(front, upstream)
 	<-done
+}
+
+func (r tcpRelay) readRoute(conn *tls.Conn) string {
+	conn.SetReadDeadline(time.Now().Add(connectTimeout))
+	defer conn.SetReadDeadline(time.Time{})
+	var size [1]byte
+	_, err := io.ReadFull(conn, size[:])
+	if err != nil || size[0] == 0 || size[0] > 32 {
+		return ""
+	}
+	name := make([]byte, size[0])
+	_, err = io.ReadFull(conn, name)
+	if err != nil {
+		return ""
+	}
+	route := string(name)
+	cert := conn.ConnectionState().PeerCertificates[0]
+	if enrollment.CertificateRoute(cert) != route || !r.store.Check(route, cert.RawSubjectPublicKeyInfo) {
+		return ""
+	}
+	return route
+}
+
+func prepareStream(upstream net.Conn, entryRoute, gatewayRoute string) bool {
+	upstream.SetWriteDeadline(time.Now().Add(connectTimeout))
+	defer upstream.SetWriteDeadline(time.Time{})
+	switch {
+	case entryRoute != "":
+		_, err := upstream.Write(append([]byte{byte(len(entryRoute))}, entryRoute...))
+		return err == nil
+	case gatewayRoute != "":
+		_, err := fmt.Fprintf(upstream, "PROXY TCP6 %s ::1 1 1\r\n", enrollment.Address(gatewayRoute))
+		return err == nil
+	default:
+		return true
+	}
 }
 
 func copyStream(dst, src net.Conn) {

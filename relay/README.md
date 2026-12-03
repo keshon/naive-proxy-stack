@@ -116,3 +116,87 @@ Verify that each private Caddy listener is unreachable from outside its
 receiver's network namespace. A site with Caddy's admin API disabled needs
 a one-time Caddy restart to add the listeners. Later user policy edits do
 not require a restart.
+
+## One-command enrollment
+
+The shared gateway supports new entry routes without adding a Caddy listener
+per route. Set it up once before enabling enrollment in the panel. Existing
+fixed listeners and manually provisioned entries can stay in service alongside it.
+
+- Use the `route-relay` image. Run an issuer with `-mode issuer`, the private
+  enrollment state directory, and the relay CA certificate and signing key.
+  Bind it on a private interface or network. Expose only its `POST /enroll`
+  and `POST /renew` handlers through the exit's HTTPS site. Use a rewrite
+  from the panel's configured enrollment path to `/enroll`, and from
+  `/relay-renew` to `/renew`.
+- Run `-mode gateway` with the same enrollment state, the gateway's TLS
+  certificate and key, and the relay CA certificate. Publish the gateway's
+  outer mTLS port. Set its target to the fixed private Caddy listener.
+  The gateway needs read access to enrollment state and no signing key.
+- Share the exit's `.state/relay-enrollment/` between the panel, issuer,
+  gateway, and authorizer. Keep the signer separate from the gateway and
+  authorizer. The shipped Compose file gives the authorizer read-only access
+  through the existing state mount.
+- Configure the panel with `-relay-enrollment-url`, `-relay-gateway`
+  (host and port), `-relay-gateway-name` (the gateway certificate's DNS name),
+  and `-relay-image` (an image reachable from entry hosts). Use the exit's
+  public TLS hostname in the enrollment URL. The panel verifies entry TLS
+  with the system trust store or the optional `-relay-probe-ca`.
+
+The gateway must be the only workload with access to the private listener.
+For example, share Caddy's network namespace with the gateway, bind the
+listener to loopback, and leave that listener's port unpublished.
+Add this Caddy global server option for the private listener only:
+
+```caddyfile
+servers 127.0.0.1:9443 {
+	protocols h1 h2
+	listener_wrappers {
+		proxy_protocol {
+			fallback_policy require
+		}
+		tls
+	}
+}
+```
+
+In the private site block, replace the fixed route ID with the authenticated
+gateway marker and expose the verification handler there:
+
+```caddyfile
+https://:9443 {
+	bind 127.0.0.1
+	import naive_connect enrolled:{remote_host}
+	handle /.well-known/naive-relay-ready {
+		reverse_proxy auth:8081 {
+			rewrite /relay-ready
+			header_up X-Naive-Ingress enrolled:{remote_host}
+		}
+	}
+	respond 404
+}
+```
+
+Keep the public listener's `direct` marker. The PROXY wrapper belongs only on
+the gateway-facing listener. Apply the Caddy configuration once and check that
+the private port is unreachable from outside its namespace.
+
+In **Setup**, review the new route and generate an invitation on its first hop.
+Copy the command and run it on the entry. It creates a private key in a Docker
+volume and exchanges the invitation for a certificate. An invitation expires
+after ten minutes and can be used once. Save the route after the entry starts.
+The panel checks the public endpoint's TLS certificate and the route identity
+before publishing profiles. Middle hops carry the gateway TLS connection and
+match the gateway's SNI if they use Traefik.
+
+The entry certificate lasts up to 90 days. The entry checks hourly, starts
+renewing 30 days before expiry, and switches new connections to the renewed
+certificate without closing active streams. Keep its identity volume
+writable and persistent. Renewal proves possession of the existing
+route key. It uses no invitation token.
+
+If enrollment succeeded and Docker failed to start the entry, correct the
+Docker error and retry with the same identity volume. If Docker already
+created a stopped container, start it after correcting the conflict. Back up
+the entry volume and the exit enrollment state. A lost private key requires
+operator recovery and a new enrollment.

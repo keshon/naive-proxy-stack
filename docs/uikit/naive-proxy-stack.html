@@ -535,7 +535,17 @@ function reviewRoute() {
       : `<section class="relay-commands"><h3>Relay deployment</h3></section>
          <section><h3>routes.conf on the exit</h3><pre class="bm-mono">${esc([draft.id, ...hops].join(' '))}</pre></section>
          <p>Run each command on its relay host, starting with the relay closest to the exit. Saving records the route separately.</p>`}`;
-  if (mode !== 'rename') renderRelayCommands($('#route-review .relay-commands'), hops, exitHost, 'bm-btn');
+  if (mode !== 'rename') {
+    const preview = mode === 'add' || mode === 'extend' ? {
+      route: draft.id, url: 'https://proxy.example.com/relay-enroll',
+      gateway: 'proxy.example.com:17443', gatewayName: 'relay-gateway.example.com',
+      image: 'registry.example.com/naive-route-relay:preview',
+      invite: async () => ({ token: 'preview-only-invitation' }),
+    } : null;
+    renderRelayCommands($('#route-review .relay-commands'), hops, exitHost, 'bm-btn', preview);
+    if (preview) $('#route-review .relay-commands').insertAdjacentHTML('afterbegin',
+      '<p class="bm-hint">Preview invitations and endpoints are for demonstration.</p>');
+  }
   if (mode === 'extend') $('#route-review').insertAdjacentHTML('beforeend', '<p>The selected route keeps its existing settings.</p>');
   routeDraft = draft;
   $('#route-fields').hidden = true;
@@ -565,7 +575,11 @@ $('#route-form').addEventListener('submit', event => {
   }
   toast(current ? 'Profile updated in preview' : 'Route added to preview');
 });
-$('#route-cancel').addEventListener('click', () => routeDialog.close());
+$('#route-cancel').addEventListener('click', () => {
+  $('#route-review').replaceChildren();
+  routeDialog.close();
+});
+routeDialog.addEventListener('close', () => $('#route-review').replaceChildren());
 $('#route-back').addEventListener('click', () => {
   routeDraft = null;
   $('#route-fields').hidden = false;

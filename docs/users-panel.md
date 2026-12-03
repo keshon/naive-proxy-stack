@@ -205,8 +205,10 @@ Direct changes its displayed name. In the route review, expand a relay and selec
 and, for Traefik, the TLS hostname, Docker network and entrypoint. **Copy relay
 command** copies the displayed command for that host. Run the commands
 starting with the relay closest to the exit. Saving in the panel records the
-route separately. The copied command sets up a transparent relay. For access
-restrictions, use the [authenticated ingress guide](../relay/README.md#authenticated-transport).
+route separately. With [one-command enrollment](../relay/README.md#one-command-enrollment)
+configured, generate a first-hop invitation before copying the command. Saving
+checks the enrolled entry before publishing it. Without enrollment, the
+copied command sets up a transparent relay.
 Setup shows the configured topology.
 
 ## Allowed routes

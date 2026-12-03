@@ -47,6 +47,7 @@ const api = {
   list: () => request('details'),
   setup: () => request('setup'),
   saveRoute: draft => request('setup/routes', draft),
+  inviteRelay: route => request('setup/relay-invitations/' + encodeURIComponent(route), {}),
   setUserRoutes: (name, policy) => change(userPath(name) + '/routes', policy),
   create: name => change('users', { name }),
   rename: (name, to) => change(userPath(name) + '/rename', { name: to }),
@@ -310,6 +311,10 @@ function reviewRoute() {
   const conflict = routeConflict(draft, route);
   if (conflict) return conflict;
 
+  const creating = mode === 'add' || mode === 'extend';
+  const enrollment = creating && setupConfig.enrollment
+    ? { ...setupConfig.enrollment, route: draft.id, invite: api.inviteRelay }
+    : null;
   const path = ['Device', ...hops, 'Exit at ' + exitEndpoint];
   $('#route-review').innerHTML = `
     <section><h3>${esc(label)}</h3><ol class="route-order" aria-label="Full hop order">${path.map(hop => `<li>${esc(hop)}</li>`).join('')}</ol></section>
@@ -317,10 +322,19 @@ function reviewRoute() {
       ? '<p>The profile name changes. The route ID, endpoints and subscription URL stay the same.</p>'
       : `<section class="relay-commands"><h3>Relay deployment</h3></section>
          <section><h3>Exit route definition</h3><pre class="mono">${esc([draft.id, ...hops].join(' '))}</pre></section>
-         <p>Run each command on its relay host, starting with the relay closest to the exit. Saving records the route separately.</p>`}`;
-  if (mode !== 'rename') renderRelayCommands($('#route-review .relay-commands'), hops, exitHost, 'btn');
+         <p>${enrollment
+           ? 'Run the relay commands in reverse hop order. Save after the entry starts so the panel can verify its public endpoint.'
+           : 'Run each command on its relay host, starting with the relay closest to the exit. Saving records the route separately.'}</p>`}`;
+  if (mode !== 'rename') {
+    const commands = $('#route-review .relay-commands');
+    if (!creating && setupConfig.enrollment) {
+      commands.insertAdjacentHTML('beforeend', '<p>Create a new route to enroll a replacement entry.</p>');
+    } else {
+      renderRelayCommands(commands, hops, exitHost, 'btn', enrollment);
+    }
+  }
   if (mode === 'extend') $('#route-review').insertAdjacentHTML('beforeend', '<p>The selected route keeps its existing settings.</p>');
-  const action = mode === 'add' || mode === 'extend' ? 'create' : mode;
+  const action = creating ? 'create' : mode;
   routeDraft = { action, ...draft, hops: action === 'rename' ? [] : draft.hops };
   $('#route-fields').hidden = true;
   $('#route-review').hidden = false;
@@ -358,9 +372,14 @@ $('#route-form').addEventListener('submit', async event => {
   }
   toast('Route saved');
 });
-$('#route-cancel').addEventListener('click', () => routeDialog.close());
+$('#route-cancel').addEventListener('click', () => {
+  $('#route-review').replaceChildren();
+  routeDialog.close();
+});
+routeDialog.addEventListener('close', () => $('#route-review').replaceChildren());
 $('#route-back').addEventListener('click', () => {
   routeDraft = null;
+  $('#route-review').replaceChildren();
   $('#route-fields').hidden = false;
   $('#route-review').hidden = true;
   $('#route-back').hidden = true;

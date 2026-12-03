@@ -1,7 +1,52 @@
+const shellQuote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+
+function relayNetworkOptions({ name, hostname, mode, network, entrypoint, port }) {
+  if (mode !== 'traefik') return ['--publish ' + shellQuote(port + ':8443/tcp')];
+  const router = 'traefik.tcp.routers.' + name;
+  const labels = [
+    'traefik.enable=true',
+    'traefik.docker.network=' + network,
+    router + '.rule=HostSNI(`' + hostname + '`)',
+    router + '.entrypoints=' + entrypoint,
+    router + '.tls.passthrough=true',
+    router + '.service=' + name,
+    'traefik.tcp.services.' + name + '.loadbalancer.server.port=8443',
+  ];
+  return ['--network ' + shellQuote(network), ...labels.map(label => '--label ' + shellQuote(label))];
+}
+
+function enrolledRelayCommand({ route, hop, upstream, hostname, mode, network, entrypoint, enrollment, token }) {
+  const name = 'naive-entry-' + route;
+  const volume = 'naive-entry-key-' + route;
+  const port = hop.slice(hop.lastIndexOf(':') + 1);
+  const image = shellQuote(enrollment.image);
+  const mount = '--mount ' + shellQuote('type=volume,source=' + volume + ',target=/keys');
+  const enroll = [
+    'docker run --rm -i --read-only --cap-drop ALL --security-opt no-new-privileges', mount, image,
+    '-mode enroll -state /keys -route ' + shellQuote(route),
+    '-enrollment-url ' + shellQuote(enrollment.url),
+  ].join(' \\\n  ');
+  const run = [
+    'docker run -d --name ' + shellQuote(name), '--restart unless-stopped',
+    '--read-only --cap-drop ALL --security-opt no-new-privileges', mount,
+    ...relayNetworkOptions({ name, hostname, mode, network, entrypoint, port }),
+    image, '-mode entry -listen :8443 -route ' + shellQuote(route),
+    '-target ' + shellQuote(upstream) + ' -server-name ' + shellQuote(enrollment.gatewayName),
+    '-cert /keys/entry/entry.pem -key /keys/entry/entry.key -ca /keys/entry/ca.pem',
+    '-renewal-url ' + shellQuote(new URL('/relay-renew', enrollment.url).href),
+  ].join(' \\\n  ');
+  return `docker volume create ${shellQuote(volume)} >/dev/null &&
+${enroll} <<'NAIVE_INVITATION' &&
+${token}
+NAIVE_INVITATION
+${run}
+`;
+}
+
 function relayCommand({ hop, upstream, hostname, mode, network, entrypoint }) {
   const port = hop.slice(hop.lastIndexOf(':') + 1);
   const name = 'naive-relay-' + hop.replace(/[^0-9]/g, '-');
-  const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+  const quote = shellQuote;
   const config = [
     'defaults',
     '    mode tcp',
@@ -19,21 +64,7 @@ function relayCommand({ hop, upstream, hostname, mode, network, entrypoint }) {
     '--tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777,size=1m',
     '--env ' + quote('RELAY_CONFIG=' + config),
   ];
-  if (mode === 'traefik') {
-    const router = 'traefik.tcp.routers.' + name;
-    const labels = [
-      'traefik.enable=true',
-      'traefik.docker.network=' + network,
-      router + '.rule=HostSNI(`' + hostname + '`)',
-      router + '.entrypoints=' + entrypoint,
-      router + '.tls.passthrough=true',
-      router + '.service=' + name,
-      'traefik.tcp.services.' + name + '.loadbalancer.server.port=8443',
-    ];
-    args.push('--network ' + quote(network), ...labels.map(label => '--label ' + quote(label)));
-  } else {
-    args.push('--publish ' + quote(port + ':8443/tcp'));
-  }
+  args.push(...relayNetworkOptions({ name, hostname, mode, network, entrypoint, port }));
   args.push(
     '--entrypoint /bin/sh haproxy:3.2-alpine -ec ' +
       quote('printf "%s\\n" "$RELAY_CONFIG" > /tmp/relay.cfg && exec haproxy -db -f /tmp/relay.cfg'),
@@ -41,7 +72,7 @@ function relayCommand({ hop, upstream, hostname, mode, network, entrypoint }) {
   return args.join(' \\\n  ') + '\n';
 }
 
-function renderRelayCommands(container, hops, hostname, buttonClass) {
+function renderRelayCommands(container, hops, hostname, buttonClass, enrollment) {
   const toast = container.closest('dialog').querySelector('[data-relay-toast]');
   let toastTimer;
   const showCopied = () => {
@@ -51,7 +82,9 @@ function renderRelayCommands(container, hops, hostname, buttonClass) {
     toastTimer = setTimeout(() => toast.hidePopover(), 1800);
   };
   for (const [index, hop] of hops.entries()) {
-    const upstream = hops[index + 1] ?? hostname + ':443';
+    const authenticated = enrollment && index === 0;
+    const upstream = hops[index + 1] ?? enrollment?.gateway ?? hostname + ':443';
+    const tlsName = enrollment && index > 0 ? enrollment.gatewayName : hostname;
     const row = document.createElement('details');
     row.className = 'relay-command';
     row.innerHTML = `
@@ -72,6 +105,7 @@ function renderRelayCommands(container, hops, hostname, buttonClass) {
         <label>Command to run<textarea rows="9" readonly spellcheck="false"></textarea></label>
         <div class="relay-command-actions">
           <span class="relay-copy-status" role="status"></span>
+          <button type="button" class="${buttonClass}" data-invite hidden>Generate invitation</button>
           <button type="button" class="${buttonClass}">Copy relay command</button>
         </div>
       </div>`;
@@ -82,24 +116,45 @@ function renderRelayCommands(container, hops, hostname, buttonClass) {
     const [network, entrypoint] = row.querySelectorAll('input');
     const requirements = row.querySelector('.relay-requirements');
     const command = row.querySelector('textarea');
-    const copy = row.querySelector('button');
+    const invite = row.querySelector('[data-invite]');
+    const copy = row.querySelector('button:not([data-invite])');
     const status = row.querySelector('[role=status]');
     const port = hop.slice(hop.lastIndexOf(':') + 1);
+    let token = '';
+    invite.hidden = !authenticated;
 
     const update = () => {
       const behindTraefik = mode.value === 'traefik';
       traefik.hidden = !behindTraefik;
       const validName = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
       const valid = !behindTraefik || [network, entrypoint].every(field => validName.test(field.value.trim()));
-      requirements.textContent = behindTraefik
-        ? `Traefik must listen on TCP ${port} and watch the selected Docker network. TLS hostname is ${hostname}. Check for an existing rule for this hostname before running.`
+      const instructions = behindTraefik
+        ? `Traefik must listen on TCP ${port} and watch the selected Docker network. TLS hostname is ${tlsName}. Check for an existing rule for this hostname before running.`
         : `TCP ${port} must be free on this host. Docker publishes it on all interfaces.`;
-      copy.disabled = !valid;
+      requirements.textContent = authenticated
+        ? instructions + ' The invitation is single-use and expires after 10 minutes. Run this command before saving the route.'
+        : instructions;
+      copy.disabled = !valid || Boolean(authenticated && !token);
       status.textContent = valid ? '' : 'Enter a valid Docker network and Traefik entrypoint name.';
-      command.value = valid ? relayCommand({
-        hop, upstream, hostname, mode: mode.value, network: network.value.trim(), entrypoint: entrypoint.value.trim(),
-      }) : '';
+      const settings = { hop, upstream, hostname: tlsName, mode: mode.value, network: network.value.trim(), entrypoint: entrypoint.value.trim() };
+      command.value = !valid ? '' : authenticated
+        ? (token ? enrolledRelayCommand({ ...settings, route: enrollment.route, enrollment, token }) : '')
+        : relayCommand(settings);
     };
+    invite.addEventListener('click', async () => {
+      invite.disabled = true;
+      try {
+        const result = await enrollment.invite(enrollment.route);
+        if (!row.isConnected) return;
+        token = result.token;
+        update();
+        status.textContent = 'Invitation ready';
+      } catch (error) {
+        if (row.isConnected) status.textContent = error.message || 'Could not generate an invitation.';
+      } finally {
+        invite.disabled = false;
+      }
+    });
     row.addEventListener('input', update);
     traefik.addEventListener('keydown', event => {
       if (event.key === 'Enter' && event.target instanceof HTMLInputElement) event.preventDefault();

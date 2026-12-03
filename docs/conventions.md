@@ -77,6 +77,20 @@ The two chained paths then carry the original client TLS session inside
 mutual TLS. The fixture checks that the receiver rejects a connection with
 no certificate and one with a valid certificate assigned to another route.
 
+Run the shared-gateway enrollment test with the same Caddy, sing-box,
+authorizer, panel, and relay binaries:
+
+```sh
+python3 tests/relay_enrollment.py --caddy /path/to/caddy --sing-box /path/to/sing-box \
+  --authorizer /tmp/naive-authorizer --panel /tmp/naive-panel \
+  --relay /tmp/naive-route-relay --openssl "$(command -v openssl)"
+```
+
+The fixture enrolls a second entry and renews the first entry's certificate
+while HTTPS and UoT streams remain open. It checks pending route denial,
+publication through the panel, token replay, and a key presented for a
+different route during connection and renewal.
+
 Keep the forwardproxy reference pinned to a reviewed commit on its `naive`
 branch. A stock Caddy image or the original forwardproxy module is not a substitute
 for the padding-enabled fork. After dependency changes, repeat image build and
