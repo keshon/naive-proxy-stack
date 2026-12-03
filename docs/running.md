@@ -54,6 +54,7 @@ or use `down` to stop this project's containers.
 | `HTTP_ENTRYPOINT` | Traefik HTTP entrypoint name, default `http` |
 | `HTTPS_ENTRYPOINT` | Traefik TLS entrypoint name, default `https` |
 | `TRAEFIK_IMAGE` | Bundled Traefik image; version default lives in Compose and the helper |
+| `ROUTE_ACCESS` | Enables editing per-user route restrictions after [authenticated ingress](../relay/README.md#authenticated-transport) is ready; defaults to `off` |
 | `TZ` | Container timezone, default `Europe/Moscow` in the helper |
 
 Bundled mode requires the default entrypoint names. Image and plugin build pins

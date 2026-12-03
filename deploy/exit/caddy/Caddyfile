@@ -9,12 +9,7 @@
 	}
 }
 
-:443, {$NAIVE_DOMAIN} {
-	tls {
-		issuer acme {
-			disable_tlsalpn_challenge
-		}
-	}
+(naive_connect) {
 	@uot {
 		vars proxy_authorized yes
 		host sp.v2.udp-over-tcp.arpa
@@ -25,6 +20,7 @@
 		reverse_proxy auth:8081 {
 			method GET
 			rewrite /authorize
+			header_up X-Naive-Ingress {args[0]}
 			header_up Authorization {http.request.header.Proxy-Authorization}
 			header_up -Proxy-Authorization
 			@allowed status 204
@@ -55,6 +51,15 @@
 			}
 		}
 	}
+}
+
+:443, {$NAIVE_DOMAIN} {
+	tls {
+		issuer acme {
+			disable_tlsalpn_challenge
+		}
+	}
+	import naive_connect direct
 	root * /srv
 	encode gzip
 	file_server
@@ -64,3 +69,5 @@
 http://127.0.0.1:8080 {
 	respond /healthz "ok" 200
 }
+
+import route-ingress.caddy

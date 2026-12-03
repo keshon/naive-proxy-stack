@@ -21,6 +21,7 @@ usage() {
         '  user enable|disable NAME  Change whether a user can connect.' \
         '  user details      Print relay availability and account status without credentials.' \
         '  user remove NAME  Revoke a user; at least one user must remain.' \
+        '  user routes NAME [--all|ROUTE...]  Show or change allowed routes.' \
         '  user link NAME    Print all profiles, or select a route with user link NAME ROUTE.' \
         '  user subscription NAME         Create or show the private subscription URL.' \
         '  user subscription-rotate NAME  Replace its URL.' \
@@ -36,7 +37,23 @@ case "$action" in
     user)
         user_action=${2:-list}
         case "$user_action" in
-            list|details) [ "$#" -le 2 ] || die "Usage: sh ctl user $user_action" ;;
+            list) [ "$#" -le 2 ] || die 'Usage: sh ctl user list' ;;
+            details) [ "$#" -le 2 ] || { [ "$#" -eq 3 ] && [ "$3" = --routes ]; } || die 'Usage: sh ctl user details [--routes]' ;;
+            routes)
+                [ "$#" -ge 3 ] || die 'Usage: sh ctl user routes NAME [--all|ROUTE...]'
+                user_name=$3
+                shift 3
+                selected_routes=
+                if [ "$#" -eq 1 ] && [ "$1" = --all ]; then
+                    selected_routes=--all
+                else
+                    for id do
+                        printf '%s\n' "$id" | grep -Eq '^[a-z][a-z0-9-]{0,31}$' || die 'Invalid route ID'
+                        selected_routes=${selected_routes:+$selected_routes }$id
+                    done
+                fi
+                [ "${#selected_routes}" -le 4096 ] || die 'Too many route IDs'
+                ;;
             add|remove|enable|disable|subscription|subscription-rotate|subscription-revoke)
                 [ "$#" -eq 3 ] || die "Usage: sh ctl user $user_action NAME"
                 user_name=$3
@@ -78,7 +95,7 @@ load_env() {
         case "$line" in *=*) ;; *) die '.env requires KEY=value lines' ;; esac
         key=${line%%=*}; value=${line#*=}
         case "$key" in
-            NAIVE_DOMAIN|ACME_EMAIL|TRAEFIK_MODE|PROXY_NETWORK|HTTP_ENTRYPOINT|HTTPS_ENTRYPOINT|TRAEFIK_IMAGE|TZ|RELAY_ADDRESS) ;;
+            NAIVE_DOMAIN|ACME_EMAIL|TRAEFIK_MODE|PROXY_NETWORK|HTTP_ENTRYPOINT|HTTPS_ENTRYPOINT|TRAEFIK_IMAGE|TZ|RELAY_ADDRESS|ROUTE_ACCESS) ;;
             *) die "Unknown .env setting: $key" ;;
         esac
         # Deliberately no sourcing, expansion, quoted strings or inline comments.
@@ -89,7 +106,7 @@ load_env() {
 defaults() {
     : "${NAIVE_DOMAIN:=}" "${ACME_EMAIL:=}" "${TRAEFIK_MODE:=bundled}"
     : "${PROXY_NETWORK:=proxy}" "${HTTP_ENTRYPOINT:=http}" "${HTTPS_ENTRYPOINT:=https}"
-    : "${TRAEFIK_IMAGE:=traefik:v3.7.17}" "${TZ:=Europe/Moscow}" "${RELAY_ADDRESS:=}"
+    : "${TRAEFIK_IMAGE:=traefik:v3.7.17}" "${TZ:=Europe/Moscow}" "${RELAY_ADDRESS:=}" "${ROUTE_ACCESS:=off}"
 }
 
 validate_settings() {
@@ -112,6 +129,7 @@ validate_settings() {
         printf '%s\n' "$RELAY_ADDRESS" | awk -F. 'NF != 4 {exit 1} {for (i=1; i<=4; i++) if ($i !~ /^[0-9]+$/ || length($i)>3 || $i>255 || (length($i)>1 && $i ~ /^0/)) exit 1}' ||
             die 'RELAY_ADDRESS must be an IPv4 address'
     fi
+    case "$ROUTE_ACCESS" in on|off) ;; *) die 'ROUTE_ACCESS must be on or off' ;; esac
     export NAIVE_DOMAIN ACME_EMAIL TRAEFIK_MODE PROXY_NETWORK HTTP_ENTRYPOINT HTTPS_ENTRYPOINT TRAEFIK_IMAGE TZ
 }
 
@@ -208,7 +226,7 @@ case "$action" in
             exit 0
         fi
         if [ "$action" = user ] || [ "$action" = users ]; then
-            users_command
+            users_command "$@"
             exit 0
         fi
         users_generate .state/users

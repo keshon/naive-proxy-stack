@@ -1,5 +1,5 @@
 #!/bin/sh
-# Legacy rows end at password. New rows add enabled/disabled and an optional creation date and subscription token.
+# Legacy rows end at password. New rows add enabled/disabled and an optional creation date subscription token, and allowed route IDs.
 candidate=
 route_candidate=
 route_exports_dirty=false
@@ -13,7 +13,14 @@ users_validate() {
     [ -s "$1" ] || die 'The user registry must contain at least one user'
     awk -F: '
         NF == 3 {next}
-        (NF != 5 && NF != 6) || ($4 != "enabled" && $4 != "disabled") {exit 1}
+        (NF != 5 && NF != 6 && NF != 7) || ($4 != "enabled" && $4 != "disabled") {exit 1}
+        NF == 7 {
+            n=split($7, ids, ",")
+            if (!n) exit 1
+            for (i=1; i<=n; i++) {
+                if (ids[i] !~ /^[a-z][a-z0-9-]*$/ || length(ids[i])>32 || seen_route[NR,ids[i]]++) exit 1
+            }
+        }
         $5 != "" && $5 !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ {exit 1}
     ' "$1" || die 'Invalid user registry row'
     awk -F: '$4 != "disabled" {active=1} END {exit !active}' "$1" ||
@@ -21,7 +28,7 @@ users_validate() {
     seen_names=' '
     seen_tokens=' '
     seen_logins=' '
-    while IFS=: read -r name login secret state created token || [ -n "$name$login$secret$state$created$token" ]; do
+    while IFS=: read -r name login secret state created token allowed_routes || [ -n "$name$login$secret$state$created$token$allowed_routes" ]; do
         valid_user_name "$name" || die 'Invalid name in user registry'
         printf '%s\n' "$login" | grep -Eq '^u[0-9a-f]{16}$' || die 'Invalid saved login'
         printf '%s\n' "$secret" | grep -Eq '^[0-9a-f]{64}$' || die 'Invalid saved password'
@@ -78,6 +85,12 @@ users_prepare() {
     done
 }
 
+route_allowed() {
+    [ -n "$allowed_routes" ] || return 0
+    case ",$allowed_routes," in *",$1,"*) return 0 ;; esac
+    return 1
+}
+
 share_link() {
     fragment=$(route_label_fragment "$1")
     if [ -n "$fragment" ]; then
@@ -99,9 +112,9 @@ subscription_feed() {
     IFS= read -r token || exit 1
     printf '%s\n' "$token" | grep -Eq '^[0-9a-f]{64}$' || exit 1
     account=$(printf '%s\n' "$token" | awk -F: 'NR == 1 {token=$0; next}
-        NF == 6 && ("t" $6) == ("t" token) && $4 == "enabled" {print; exit}' - .state/users)
+        NF >= 6 && ("t" $6) == ("t" token) && $4 == "enabled" {print; exit}' - .state/users)
     [ -n "$account" ] || exit 1
-    IFS=: read -r name login secret state created token <<EOF
+    IFS=: read -r name login secret state created token allowed_routes <<EOF
 $account
 EOF
     route_links
@@ -137,14 +150,18 @@ subscription_command() {
 
 write_client() {
     target=$1
-    client_tmp=$(mktemp "$target/.naive.XXXXXX") || return 1
-    printf '{\n  "listen": "socks://127.0.0.1:1080",\n  "proxy": "https://%s:%s@%s"\n}\n' \
-        "$login" "$secret" "$NAIVE_DOMAIN" > "$client_tmp" || return 1
-    mv "$client_tmp" "$target/naive.json" || return 1
-    link_tmp=$(mktemp "$target/.link.XXXXXX") || return 1
-    share_link direct > "$link_tmp" || return 1
-    mv "$link_tmp" "$target/share-link.txt" || return 1
-    if [ -n "$relay_endpoint" ]; then
+    if route_allowed direct; then
+        client_tmp=$(mktemp "$target/.naive.XXXXXX") || return 1
+        printf '{\n  "listen": "socks://127.0.0.1:1080",\n  "proxy": "https://%s:%s@%s"\n}\n' \
+            "$login" "$secret" "$NAIVE_DOMAIN" > "$client_tmp" || return 1
+        mv "$client_tmp" "$target/naive.json" || return 1
+        link_tmp=$(mktemp "$target/.link.XXXXXX") || return 1
+        share_link direct > "$link_tmp" || return 1
+        mv "$link_tmp" "$target/share-link.txt" || return 1
+    else
+        rm -f "$target/naive.json" "$target/share-link.txt" || return 1
+    fi
+    if [ -n "$relay_endpoint" ] && route_allowed relay; then
         link_tmp=$(mktemp "$target/.link.XXXXXX") || return 1
         share_link relay "$relay_endpoint" > "$link_tmp" || return 1
         mv "$link_tmp" "$target/share-link-2hop.txt" || return 1
@@ -157,7 +174,7 @@ write_client() {
     done
     [ -n "$routes" ] || return 0
     while read -r route_id entry following; do
-        [ "$route_id" != relay ] || continue
+        [ "$route_id" != relay ] && route_allowed "$route_id" || continue
         link_tmp=$(mktemp "$target/.link.XXXXXX") || return 1
         share_link "$route_id" "$entry" > "$link_tmp" || return 1
         mv "$link_tmp" "$target/share-link-route-$route_id.txt" || return 1
@@ -172,7 +189,7 @@ user_enabled() {
 
 users_generate() (
     registry=$1
-    while IFS=: read -r name login secret state created token || [ -n "$name$login$secret$state$created$token" ]; do
+    while IFS=: read -r name login secret state created token allowed_routes || [ -n "$name$login$secret$state$created$token$allowed_routes" ]; do
         [ "$state" != disabled ] || continue
         mkdir -p "clients/$name" || exit 1
         chmod 700 "clients/$name" || exit 1
@@ -217,6 +234,11 @@ users_command() {
         cut -d: -f1 .state/users
         return
     fi
+    if [ "$user_action" = details ] && [ "${3:-}" = --routes ]; then
+        if [ -n "$relay_endpoint" ]; then printf 'relay:%s\n' "$ROUTE_ACCESS"; else printf 'direct:%s\n' "$ROUTE_ACCESS"; fi
+        awk -F: '{print $1 ":" ($4 == "disabled" ? "disabled" : "enabled") ":" $5 ":" $7}' .state/users
+        return
+    fi
     if [ "$user_action" = details ]; then
         if [ -n "$relay_endpoint" ]; then printf 'relay\n'; else printf 'direct\n'; fi
         awk -F: '{print $1 ":" ($4 == "disabled" ? "disabled" : "enabled") ":" $5}' .state/users
@@ -227,18 +249,37 @@ users_command() {
         add)
             if grep -q "^$user_name:" .state/users; then die "User already exists: $user_name"; fi
             ;;
-        remove|link|rename|enable|disable|subscription|subscription-rotate|subscription-revoke)
+        remove|link|rename|enable|disable|routes|subscription|subscription-rotate|subscription-revoke)
             grep -q "^$user_name:" .state/users || die "Unknown user: $user_name"
             ;;
     esac
     case "$user_action" in
         subscription|subscription-rotate|subscription-revoke) subscription_command; return ;;
     esac
+    if [ "$user_action" = routes ]; then
+        if [ -z "$selected_routes" ]; then
+            awk -F: -v user="$user_name" '$1==user {print $7=="" ? "--all" : $7; exit}' .state/users
+            return
+        fi
+        [ "$ROUTE_ACCESS" = on ] || [ "$selected_routes" = --all ] || die 'Enable trusted route ingress before restricting access'
+        selected=
+        if [ "$selected_routes" != --all ]; then
+            for id in $selected_routes; do
+                if [ "$id" != direct ]; then
+                    printf '%s\n' "$routes" | awk -v id="$id" '$1==id {found=1} END {exit !found}' || die "Unknown route: $id"
+                fi
+                case ",$selected," in *",$id,"*) die "Duplicate route: $id" ;; esac
+                selected=${selected:+$selected,}$id
+            done
+            [ -n "$selected" ] || die 'Select at least one route'
+        fi
+    fi
     if [ "$user_action" = link ]; then
         user_enabled "$user_name" || die "User is disabled: $user_name"
-        IFS=: read -r name login secret state created token <<EOF
+        IFS=: read -r name login secret state created token allowed_routes <<EOF
 $(awk -F: -v user="$user_name" '$1 == user {print; exit}' .state/users)
 EOF
+        [ -z "$profile_route" ] || route_allowed "$profile_route" || die "Route is not allowed: $profile_route"
         case "$profile_route" in
             direct) share_link direct ;;
             '') route_links ;;
@@ -273,6 +314,15 @@ EOF
     fi
     candidate=$(mktemp "$ROOT/.state/users.XXXXXX")
     case "$user_action" in
+        routes)
+            awk -F: -v OFS=: -v user="$user_name" -v selected="$selected" '
+                $1==user {
+                    if (NF==3) $4="enabled"
+                    if (selected!="") $7=selected
+                    else if (NF==7) {$7=""; NF=6}
+                }
+                {print}' .state/users > "$candidate"
+            ;;
         add)
             cp .state/users "$candidate"
             new_login

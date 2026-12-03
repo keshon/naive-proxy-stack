@@ -47,6 +47,7 @@ const api = {
   list: () => request('details'),
   setup: () => request('setup'),
   saveRoute: draft => request('setup/routes', draft),
+  setUserRoutes: (name, policy) => change(userPath(name) + '/routes', policy),
   create: name => change('users', { name }),
   rename: (name, to) => change(userPath(name) + '/rename', { name: to }),
   setEnabled: (name, enabled) => change(userPath(name) + '/access/' + (enabled ? 'enable' : 'disable'), {}),
@@ -81,6 +82,7 @@ const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}
 
 let users = [], query = '', filter = 'all', busy = false;
 let signedIn = false;
+let routeAccess = false;
 let setupRequest = 0, profileRequest = 0;
 let setupConfig;
 let retryView = 'users';
@@ -107,7 +109,7 @@ function showSession(active) {
     }
     $('#toast').classList.remove('show');
     $('#toast').textContent = '';
-    for (const id of ['#dlg', '#link-dialog', '#profiles-dialog', '#route-dialog']) {
+    for (const id of ['#dlg', '#link-dialog', '#profiles-dialog', '#route-dialog', '#user-routes-dialog']) {
       const dialog = $(id);
       if (dialog.open) {
         if (id === '#dlg') $('#dlgCancel').click();
@@ -416,7 +418,7 @@ function render() {
   const empty = $('#empty');
   empty.hidden = list.length > 0;
   if (!list.length) empty.textContent = users.length ? 'No users match your search or filter.' : 'No users yet. Add the first one to get started.';
-  $('#foot').innerHTML = icon('lock') + '<span>Copy profile selects one route. Subscription includes all configured profiles. Share these links privately.</span>';
+  $('#foot').innerHTML = icon('lock') + '<span>Copy profile selects one route. Subscription includes the user’s allowed profiles. Share these links privately.</span>';
 }
 
 /* ---------- Dialog (one reusable instance) ---------- */
@@ -463,6 +465,7 @@ async function reload() {
   const data = await api.list();
   if (!signedIn) return;
   users = data.users;
+  routeAccess = data.routeAccess;
   render();
 }
 async function run(fn, okMsg) {
@@ -499,6 +502,59 @@ function toggleUser(u) {
   const next = !u.enabled;
   run(() => api.setEnabled(u.name, next), `${u.name} ${next ? 'enabled' : 'disabled'}`);
 }
+const userRoutesDialog = $('#user-routes-dialog');
+let editingUserRoutes;
+
+async function editUserRoutes(user) {
+  const editor = { user };
+  editingUserRoutes = editor;
+  const all = $('#user-routes-all');
+  const options = $('#user-routes-options');
+  const save = $('#user-routes-save');
+  $('#user-routes-title').textContent = 'Allowed routes for ' + user.name;
+  $('#user-routes-error').textContent = '';
+  options.innerHTML = '<legend>Selected routes</legend>';
+  all.checked = !user.routes;
+  all.disabled = save.disabled = true;
+  userRoutesDialog.showModal();
+  try {
+    const config = await api.setup();
+    if (editingUserRoutes !== editor || !userRoutesDialog.open || !signedIn) return;
+    for (const route of configuredRoutes(config)) {
+      const label = document.createElement('label');
+      const field = document.createElement('input');
+      field.type = 'checkbox';
+      field.value = route.id;
+      field.checked = user.routes?.includes(route.id) ?? false;
+      label.append(field, route.label);
+      options.append(label);
+    }
+    all.disabled = save.disabled = false;
+    options.disabled = all.checked;
+  } catch {
+    if (editingUserRoutes === editor && userRoutesDialog.open) {
+      $('#user-routes-error').textContent = 'Could not load the configured routes.';
+    }
+  }
+}
+
+$('#user-routes-all').addEventListener('change', event => {
+  $('#user-routes-options').disabled = event.target.checked;
+});
+$('#user-routes-cancel').addEventListener('click', () => userRoutesDialog.close());
+$('#user-routes-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if ($('#user-routes-save').disabled) return;
+  const all = $('#user-routes-all').checked;
+  const ids = all ? [] : [...document.querySelectorAll('#user-routes-options input:checked')].map(field => field.value);
+  if (!all && !ids.length) {
+    $('#user-routes-error').textContent = 'Select at least one route.';
+    return;
+  }
+  userRoutesDialog.close();
+  run(() => api.setUserRoutes(editingUserRoutes.user.name, { all, ids }), 'Allowed routes updated');
+});
+
 async function pickProfile(user) {
   const request = ++profileRequest;
   const dialog = $('#profiles-dialog');
@@ -509,11 +565,11 @@ async function pickProfile(user) {
     const { exit, routes, labels } = await api.setup();
     if (request !== profileRequest || !dialog.open || !signedIn) return;
     const profiles = [{ id: 'direct', hops: [exit + ':443'] }, ...routes];
-    options.innerHTML = profiles.map(({ id, hops }) => `
+    options.innerHTML = profiles.filter(({ id }) => !user.routes || user.routes.includes(id)).map(({ id, hops }) => `
       <button class="btn profile-option" type="button" data-profile="${esc(id)}">
         ${icon('copy')}<span><strong>${esc(routeLabel(id, labels))}</strong>
         <small class="map-address">${esc(hops[0])}</small></span>
-      </button>`).join('');
+      </button>`).join('') || 'No allowed profiles are configured.';
     for (const button of options.querySelectorAll('button')) {
       button.addEventListener('click', () => {
         dialog.close();
@@ -572,6 +628,7 @@ function openMenu(btn, u) {
   const canDisable = !u.enabled || users.filter(user => user.enabled).length > 1;
   menuEl.innerHTML = `
     <button role="menuitem" data-m="rename">${icon('edit')}Rename</button>
+    ${routeAccess ? `<button role="menuitem" data-m="routes">${icon('edit')}Allowed routes</button>` : ''}
     <button role="menuitem" data-m="toggle" ${canDisable ? '' : 'disabled'}>${icon('power')}${u.enabled ? 'Disable' : 'Enable'}</button>
     <hr>
     <button role="menuitem" data-m="rotateSubscription" ${u.enabled ? '' : 'disabled'}>${icon('edit')}Replace subscription URL</button>
@@ -584,7 +641,7 @@ function openMenu(btn, u) {
   menuEl.addEventListener('click', e => {
     const m = e.target.closest('[data-m]'); if (!m) return;
     closeMenu(); btn.focus();
-    ({ rename: renameUser, toggle: toggleUser, revoke: revokeUser, rotateSubscription, revokeSubscription })[m.dataset.m](u);
+    ({ rename: renameUser, routes: editUserRoutes, toggle: toggleUser, revoke: revokeUser, rotateSubscription, revokeSubscription })[m.dataset.m](u);
   });
   menuEl.querySelector('button').focus();
 }

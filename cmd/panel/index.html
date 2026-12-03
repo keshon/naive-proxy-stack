@@ -159,6 +159,19 @@
   <div class="dlg-foot"><button class="btn">Done</button></div>
 </form></dialog>
 <div class="toast" id="toast" role="status"></div>
+<dialog id="user-routes-dialog" aria-labelledby="user-routes-title">
+  <form id="user-routes-form">
+    <h2 id="user-routes-title">Allowed routes</h2>
+    <p>Changes apply to new connections and to the next subscription refresh.</p>
+    <label><input type="checkbox" id="user-routes-all"> Allow all configured routes, including future routes</label>
+    <fieldset id="user-routes-options"><legend>Selected routes</legend></fieldset>
+    <p id="user-routes-error" role="alert"></p>
+    <div class="dlg-foot">
+      <button class="btn" type="button" id="user-routes-cancel">Cancel</button>
+      <button class="btn primary" type="submit" id="user-routes-save">Save routes</button>
+    </div>
+  </form>
+</dialog>
 
 
 </body>

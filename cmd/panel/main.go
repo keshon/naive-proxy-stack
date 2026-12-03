@@ -91,6 +91,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("POST /users/{name}/revoke", p.revoke)
 	mux.HandleFunc("POST /users/{name}/rename", p.rename)
 	mux.HandleFunc("POST /users/{name}/access/{action}", p.access)
+	mux.HandleFunc("POST /users/{name}/routes", p.setUserRoutes)
 	mux.HandleFunc("POST /users/{name}/link/{route}", p.link)
 	mux.HandleFunc("POST /users/{name}/subscription/{action}", p.subscription)
 	feedSlots := make(chan struct{}, 4)
@@ -159,11 +160,12 @@ func serveAsset(name, contentType string) http.HandlerFunc {
 
 func (p *panel) details(w http.ResponseWriter, _ *http.Request) {
 	type user struct {
-		Name    string `json:"name"`
-		Enabled bool   `json:"enabled"`
-		Created string `json:"created,omitempty"`
+		Name    string   `json:"name"`
+		Enabled bool     `json:"enabled"`
+		Created string   `json:"created,omitempty"`
+		Routes  []string `json:"routes,omitempty"`
 	}
-	output, err := p.command("details")
+	output, err := p.command("details", "--routes")
 	if err != nil {
 		writeError(w, err)
 		return
@@ -173,16 +175,22 @@ func (p *panel) details(w http.ResponseWriter, _ *http.Request) {
 	users := []user{}
 	for _, line := range lines[1:] {
 		fields := strings.Split(strings.TrimSpace(line), ":")
-		if len(fields) != 3 {
+		if len(fields) != 4 {
 			http.Error(w, "Unexpected user details.", http.StatusInternalServerError)
 			return
 		}
-		users = append(users, user{Name: fields[0], Enabled: fields[1] == "enabled", Created: fields[2]})
+		record := user{Name: fields[0], Enabled: fields[1] == "enabled", Created: fields[2]}
+		if fields[3] != "" {
+			record.Routes = strings.Split(fields[3], ",")
+		}
+		users = append(users, record)
 	}
+	topology, routeAccess, _ := strings.Cut(lines[0], ":")
 	writeJSON(w, http.StatusOK, struct {
-		Users []user `json:"users"`
-		Relay bool   `json:"relay"`
-	}{Users: users, Relay: lines[0] == "relay"})
+		Users       []user `json:"users"`
+		Relay       bool   `json:"relay"`
+		RouteAccess bool   `json:"routeAccess"`
+	}{Users: users, Relay: topology == "relay", RouteAccess: routeAccess == "on"})
 }
 
 func (p *panel) setup(w http.ResponseWriter, r *http.Request) {

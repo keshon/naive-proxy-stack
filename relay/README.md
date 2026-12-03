@@ -30,3 +30,76 @@ For a chained route, point `NAIVE_UPSTREAM` to the next relay's reachable
 listener. Keep each relay's TLS routing configured for the exit hostname.
 Only the final endpoint terminates TLS. Use one upstream per listener and
 document the path in the exit's [named routes](../docs/running.md#named-routes).
+
+## Authenticated transport
+
+The opt-in `route-relay` Docker build target wraps the client's existing
+TLS stream in mutual TLS from the first relay to a receiver at the exit.
+Intermediate relays forward that connection as opaque TCP. Traefik on the
+first relay still matches the client's original SNI and forwards to
+`route-relay` in entry mode. The receiver unwraps the outer TLS layer and
+forwards to that route's private Caddy listener. Client profiles keep their
+existing address, SNI and credentials.
+
+Issue an exit certificate with a DNS SAN and server-auth usage, and a distinct
+client-auth key pair per route. Keep each entry key on its own first relay.
+The exit receiver checks the entry certificate chain and the pinned entry
+public-key hash. To calculate that hash from the entry **certificate**:
+
+```sh
+openssl x509 -in entry.pem -pubkey -noout |
+  openssl pkey -pubin -outform DER |
+  openssl dgst -sha256
+```
+
+Build the image with `docker build --target route-relay -t naive-route-relay .`
+from the repository root. Start a receiver per route using
+`-mode exit -listen ADDRESS -target PRIVATE_CADDY_ADDRESS -cert CERT -key KEY
+-ca CA -peer-key-sha256 HASH`. At the first hop use
+`-mode entry -listen ADDRESS -target NEXT_HOP_ADDRESS -cert CERT -key KEY
+-ca CA -server-name EXIT_CERT_NAME`. Mount only the files each role needs,
+read-only. An entry without an intermediate relay targets its receiver.
+
+An enforced rollout must isolate each Caddy receiver-facing listener so only
+its authenticated receiver can reach it. For example, run the receiver in the
+exit Caddy network namespace, bind the Caddy listener to loopback, and publish
+only the receiver's outer mTLS port. Mount the private listener definitions
+at `/etc/caddy/route-ingress.caddy` through a Compose override. A listener for
+`two-hop-c` can use the following structure, with the deployed exit hostname:
+
+```caddyfile
+https://proxy.example.com:9443, https://:9443 {
+	bind 127.0.0.1
+	import naive_connect two-hop-c
+	respond 404
+}
+```
+
+The shared snippet overwrites `X-Naive-Ingress` on the private authorization
+request. Public ingress uses `direct`. The client TLS certificate on each
+listener must cover the existing profile hostname.
+
+Check every configured entry before enabling `ROUTE_ACCESS=on` in the exit's
+`.env`. A leftover transparent relay to the public exit arrives as Direct and
+would give users with Direct access an alternate way through that relay.
+Remove those forwarding paths before offering route restrictions. The default
+is `off`, which keeps the editor hidden and refuses new restrictions in
+`ctl`. Existing restrictions remain enforced if the editor is later turned off.
+
+The authorizer and profile exports read the same user registry. Use the
+user's **Allowed routes** action or `sh ctl user routes NAME ROUTE...` to
+publish a restricted list. Use `sh ctl user routes NAME --all` to restore access
+to all current and future routes. An update applies to new proxy streams
+without restarting the stack. Subscription refreshes use the same policy.
+
+For an existing deployment, stage the authenticated receivers and private
+listeners before replacing an entry's forwarding command. Keep the public
+hostname, port, and SNI of each entry. Start with one relay, verify the site
+and an authenticated HTTPS and UoT connection through it, and then migrate
+the other entries. Check the original direct profile separately. Before
+turning on the editor, use a test account to verify that denying each route
+blocks a saved profile for that entry, including when Direct is allowed.
+Verify that each private Caddy listener is unreachable from outside its
+receiver's network namespace. A site with Caddy's admin API disabled needs
+a one-time Caddy restart to add the listeners. Later user policy edits do
+not require a restart.

@@ -83,6 +83,7 @@ services:
       TZ: ${TZ:-UTC}
     volumes:
       - ./deploy/exit/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/exit/caddy/route-ingress.caddy:/etc/caddy/route-ingress.caddy:ro
       - ./deploy/exit/site:/srv:ro
       - ./data/caddy:/data
       - ./data/config:/config

@@ -75,9 +75,10 @@ routes_load() {
 }
 
 route_links() {
-    share_link direct
+    if route_allowed direct; then share_link direct; fi
     [ -n "$routes" ] || return 0
     while read -r route_id entry following; do
+        route_allowed "$route_id" || continue
         share_link "$route_id" "$entry"
     done <<EOF
 $routes

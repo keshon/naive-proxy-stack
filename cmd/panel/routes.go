@@ -14,6 +14,30 @@ import (
 
 var routeID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
+func (p *panel) setUserRoutes(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		All bool     `json:"all"`
+		IDs []string `json:"ids"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+	err := decoder.Decode(&input)
+	if err != nil || decoder.Decode(new(any)) != io.EOF || input.All == (len(input.IDs) > 0) {
+		http.Error(w, "Choose all routes or select at least one route.", http.StatusBadRequest)
+		return
+	}
+	for _, id := range input.IDs {
+		if !routeID.MatchString(id) {
+			http.Error(w, "Invalid route ID.", http.StatusBadRequest)
+			return
+		}
+	}
+
+	if input.All {
+		input.IDs = []string{"--all"}
+	}
+	p.change(w, r, "routes", r.PathValue("name"), input.IDs...)
+}
+
 func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Action string   `json:"action"`

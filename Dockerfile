@@ -15,5 +15,15 @@ FROM alpine:3.24 AS auth
 COPY --from=auth-builder /naive-auth /usr/local/bin/naive-auth
 ENTRYPOINT ["/usr/local/bin/naive-auth"]
 
+FROM golang:1.26-alpine AS route-relay-builder
+WORKDIR /src
+COPY go.mod ./
+COPY cmd/route-relay ./cmd/route-relay
+RUN CGO_ENABLED=0 go build -trimpath -o /route-relay ./cmd/route-relay
+
+FROM alpine:3.24 AS route-relay
+COPY --from=route-relay-builder /route-relay /usr/local/bin/route-relay
+ENTRYPOINT ["/usr/local/bin/route-relay"]
+
 FROM caddy:${CADDY_VERSION}-alpine
 COPY --from=builder /usr/bin/caddy /usr/bin/caddy

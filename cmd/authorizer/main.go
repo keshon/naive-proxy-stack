@@ -10,11 +10,14 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
 
 var registryCredentials = regexp.MustCompile(`^u[0-9a-f]{16}:[0-9a-f]{64}$`)
+
+var registryRoutes = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}(,[a-z][a-z0-9-]{0,31})*$`)
 
 func main() {
 	listen := flag.String("listen", "127.0.0.1:8081", "private HTTP listener")
@@ -61,7 +64,12 @@ func (a authorizer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	allowed, err := a.authorize(credentials)
+	ingress := r.Header.Values("X-Naive-Ingress")
+	route := ""
+	if len(ingress) == 1 {
+		route = ingress[0]
+	}
+	allowed, err := a.authorize(credentials, route)
 	if err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -74,7 +82,7 @@ func (a authorizer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a authorizer) health(w http.ResponseWriter, _ *http.Request) {
-	_, err := a.authorize(nil)
+	_, err := a.authorize(nil, "")
 	if err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -82,7 +90,7 @@ func (a authorizer) health(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (a authorizer) authorize(credentials []byte) (bool, error) {
+func (a authorizer) authorize(credentials []byte, route string) (bool, error) {
 	// ctl publishes a complete registry by rename. Each CONNECT opens the current file.
 	file, err := os.Open(a.registry)
 	if err != nil {
@@ -97,8 +105,8 @@ func (a authorizer) authorize(credentials []byte) (bool, error) {
 		fields := strings.Split(scanner.Text(), ":")
 		switch {
 		case len(fields) == 3:
-		case (len(fields) == 5 || len(fields) == 6) && fields[3] == "enabled":
-		case (len(fields) == 5 || len(fields) == 6) && fields[3] == "disabled":
+		case (len(fields) >= 5 && len(fields) <= 7) && fields[3] == "enabled":
+		case (len(fields) >= 5 && len(fields) <= 7) && fields[3] == "disabled":
 			continue
 		default:
 			return false, errors.New("invalid registry row")
@@ -109,7 +117,16 @@ func (a authorizer) authorize(credentials []byte) (bool, error) {
 			return false, errors.New("invalid registry credentials")
 		}
 		active = true
-		matched |= subtle.ConstantTimeCompare(credentials, []byte(saved))
+		routeAllowed := true
+		if len(fields) == 7 {
+			if !registryRoutes.MatchString(fields[6]) {
+				return false, errors.New("invalid registry route policy")
+			}
+			routeAllowed = slices.Contains(strings.Split(fields[6], ","), route)
+		}
+		if routeAllowed {
+			matched |= subtle.ConstantTimeCompare(credentials, []byte(saved))
+		}
 	}
 
 	err = scanner.Err()

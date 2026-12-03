@@ -211,7 +211,13 @@ configuration. Setup does not run network health checks.
 ## Private subscriptions
 
 In a user's row, **Copy profile** lets you select Direct or a configured relay route.
-**Subscription** copies the private URL for all configured profiles. Use the
+With [authenticated route ingress](../relay/README.md#authenticated-transport)
+enabled, **Allowed routes** in the user's menu controls both connection access
+and which profiles appear in that user's picker and subscription. **Allow all
+configured routes** includes future routes. A selected list keeps its route
+IDs across name changes. Open streams can drain after a route is removed,
+while new streams through that route are denied.
+**Subscription** copies the private URL for the user's allowed profiles. Use the
 row menu to replace or revoke that URL. The equivalents over SSH are:
 
 ```sh
@@ -221,7 +227,8 @@ sh ctl user subscription-revoke NAME
 ```
 
 Creating or copying reuses the same URL until you replace or revoke it. The
-feed contains the direct profile and all configured relay routes.
+feed contains all configured routes for unrestricted users and the selected
+profiles for restricted users.
 Renaming preserves the URL, disabling pauses it, and removing the account
 invalidates it. The token is backed up as part of `.state/users`.
 
