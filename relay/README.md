@@ -137,6 +137,9 @@ fixed listeners and manually provisioned entries can stay in service alongside i
   gateway, and authorizer. Keep the signer separate from the gateway and
   authorizer. The shipped Compose file gives the authorizer read-only access
   through the existing state mount.
+  Run the issuer and gateway with the panel's UID and GID when it owns
+  the private state directory. Mount that directory read-only in the gateway.
+  Check access from inside the container with its final UID and capabilities.
 - Configure the panel with `-relay-enrollment-url`, `-relay-gateway`
   (host and port), `-relay-gateway-name` (the gateway certificate's DNS name),
   and `-relay-image` (an image reachable from entry hosts). Use the exit's
