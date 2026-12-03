@@ -144,9 +144,9 @@ write_client() {
     link_tmp=$(mktemp "$target/.link.XXXXXX") || return 1
     share_link direct > "$link_tmp" || return 1
     mv "$link_tmp" "$target/share-link.txt" || return 1
-    if [ -n "$RELAY_ADDRESS" ]; then
+    if [ -n "$relay_endpoint" ]; then
         link_tmp=$(mktemp "$target/.link.XXXXXX") || return 1
-        share_link relay "$RELAY_ADDRESS:443" > "$link_tmp" || return 1
+        share_link relay "$relay_endpoint" > "$link_tmp" || return 1
         mv "$link_tmp" "$target/share-link-2hop.txt" || return 1
     else
         rm -f "$target/share-link-2hop.txt" || return 1
@@ -218,7 +218,7 @@ users_command() {
         return
     fi
     if [ "$user_action" = details ]; then
-        if [ -n "$RELAY_ADDRESS" ]; then printf 'relay\n'; else printf 'direct\n'; fi
+        if [ -n "$relay_endpoint" ]; then printf 'relay\n'; else printf 'direct\n'; fi
         awk -F: '{print $1 ":" ($4 == "disabled" ? "disabled" : "enabled") ":" $5}' .state/users
         return
     fi

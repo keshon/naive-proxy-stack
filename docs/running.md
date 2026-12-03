@@ -46,7 +46,7 @@ or use `down` to stop this project's containers.
 
 | Setting | Purpose |
 | --- | --- |
-| `RELAY_ADDRESS` | Optional entry VPS IPv4 address for two-hop links |
+| `RELAY_ADDRESS` | Fallback entry VPS IPv4 address for the original Two-hop profile |
 | `NAIVE_DOMAIN` | Required lowercase public hostname; also used for the site and client connection |
 | `ACME_EMAIL` | Required certificate contact email |
 | `TRAEFIK_MODE` | `bundled` starts the included Traefik; `external` starts the exit services without Traefik |
@@ -140,7 +140,7 @@ The same person's profile can be used on several devices. Duplicate names,
 unknown users and removal of the last remaining user are rejected.
 
 Exports live at `clients/NAME/naive.json` and `clients/NAME/share-link.txt`.
-With `RELAY_ADDRESS` configured, `sh ctl client` also creates
+With the original Two-hop route configured, `sh ctl client` also creates
 `clients/NAME/share-link-2hop.txt` for every existing user. This command
 uses saved credentials and requires no proxy restart. See the
 [two-hop client setup](clients.md#optional-two-hop-profile).
@@ -196,8 +196,8 @@ Subscription refresh picks up current routes. To copy an individual named
 route from SSH, run `sh ctl user link NAME ROUTE`.
 
 Each entry endpoint selects one route. A relay endpoint shared across routes
-must have one next hop. The parser rejects loops and reserves `direct`,
-`relay`, and `routes`. On the first write through the panel or `ctl route`, the current settings are
+must have one next hop. The parser rejects loops and reserves `direct` and `routes`. The ID `relay` belongs to the original
+Two-hop profile. On the first write through the panel or `ctl route`, the current settings are
 saved to `.state/routes.conf`. Once it exists, that file takes precedence.
 Back up both route files if present, alongside `.env`. Keep the managed copy
 private and writable by the panel's operator account.
@@ -205,8 +205,12 @@ private and writable by the panel's operator account.
 Use `sh ctl route create ID LABEL HOP...` or `sh ctl route edit ID LABEL HOP...`
 over SSH. Use `sh ctl route rename ID LABEL` to change only the display name.
 Route IDs and user subscription URLs stay stable. Renaming updates the
-profile name on the next subscription refresh. Direct and the legacy relay
-support renaming, with their endpoints still set in `.env`.
+profile name on the next subscription refresh. Direct uses the shared exit.
+Editing the original Two-hop route writes the managed `relay` entry. It takes
+precedence over `RELAY_ADDRESS`, which remains the fallback before that first
+edit. Saving its existing path and default name preserves its share link.
+If the entry endpoint changes, refresh the subscription or reimport the
+profile. Previously imported standalone links still point at the old endpoint.
 
 ## Certificates and public content
 
@@ -252,7 +256,7 @@ Complete the [authenticated client test](clients.md#verification) separately.
 
 `sh ctl client` rebuilds `naive.json` and `share-link.txt` for enabled accounts
 from the saved registry and `.env`. It writes `share-link-route-ROUTE.txt` for named routes and `share-link-2hop.txt` when
-`RELAY_ADDRESS` is set and removes stale generated exports. It maintains the
+the original Two-hop route is configured and removes stale generated exports. It maintains the
 top-level exports for an enabled `default` account. Regenerating exports keeps
 existing credentials and does not reload the proxy.
 

@@ -13,6 +13,35 @@
 <style>
 /* App-specific layout. Everything else comes from the Big M UI kit. */
 .preview-nav { margin-bottom: 20px; }
+.mobile-routes { display: none; }
+.mobile-route-list { display: grid; gap: 8px; }
+.mobile-route { padding: 12px; }
+.mobile-route summary { position: relative; padding-inline-start: 22px; list-style: none; cursor: pointer; }
+.mobile-route summary::-webkit-details-marker { display: none; }
+.mobile-route summary::before { content: ""; position: absolute; inset: .48em auto auto 3px; width: 7px; height: 7px; border: solid var(--bm-muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform 160ms ease; }
+.mobile-route[open] summary::before { transform: rotate(45deg); }
+.mobile-route summary strong { margin-inline-end: 5px; }
+.mobile-route summary small { color: var(--bm-muted); white-space: nowrap; }
+.mobile-route summary .route-entry { display: block; overflow-wrap: anywhere; }
+.mobile-route-body { display: grid; gap: 10px; padding: 12px 0 0 22px; }
+.mobile-path { --rail-gap: 7px; --rail-offset: -17px; display: grid; gap: var(--rail-gap); margin: 0; padding: 0 0 0 22px; list-style: none; }
+.mobile-path li { position: relative; min-width: 0; padding: 8px 10px; border: 1px solid var(--bm-border); border-radius: 8px; background: var(--bm-surface); overflow-wrap: anywhere; }
+.mobile-path li::after { content: ""; position: absolute; top: calc(-2px - var(--rail-gap)); bottom: -1px; left: var(--rail-offset); width: 2px; transform: translateX(-50%); background: repeating-linear-gradient(180deg, var(--bm-accent) 0 5px, transparent 5px 11px); background-size: 100% 11px; animation: bm-flowv 1.1s linear infinite; }
+.mobile-path li:first-child::after { top: 50%; }
+.mobile-path li:last-child::after { bottom: 50%; }
+.mobile-path li::before { content: ""; position: absolute; z-index: 1; left: var(--rail-offset); top: 50%; box-sizing: border-box; width: 10px; height: 10px; transform: translate(-50%, -50%); border: 2px solid var(--bm-accent); border-radius: 50%; background: var(--bm-surface); }
+.mobile-path .path-anchor { display: grid; gap: 2px; background: var(--bm-subtle); }
+.mobile-path .path-anchor::before { background: var(--bm-accent); }
+.mobile-path .path-relay { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 6px; padding-block: 4px; }
+.path-relay strong { color: var(--bm-muted); font: inherit; font-size: 12px; }
+.path-relay .bm-mono { font-size: 12px; }
+.route-hop-list { counter-reset: relay; }
+.bm-branch .route-hop-list li { counter-increment: relay; border: 1px solid var(--bm-border); background: var(--bm-subtle); border-radius: 6px; padding: 2px 6px; overflow-wrap: anywhere; }
+.bm-branch .route-hop-list li::before, .bm-branch .route-hop-list li + li::before { content: counter(relay); margin-right: 6px; color: var(--bm-accent); }
+@media (prefers-reduced-motion: reduce) { .mobile-path li::after { animation: none; } .mobile-route summary::before { transition: none; } }
+.mobile-route-body button { justify-self: start; }
+.mobile-exit { margin-bottom: 12px; padding: 12px; }
+.mobile-exit span { display: block; margin-top: 4px; overflow-wrap: anywhere; }
 .route-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .route-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .route-row strong { overflow-wrap: anywhere; min-width: 0; }
@@ -35,8 +64,11 @@ tr.bm-off .nm { color: var(--bm-muted); }
 .state { display: inline-flex; align-items: center; gap: 10px; }
 .subscription-btn { background: var(--bm-accent-soft); border-color: var(--bm-accent-soft); color: var(--bm-accent); font-weight: 600; }
 .acts { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
+.bm-table th.r, .bm-table td.r { text-align: right; }
 .foot { margin-top: 14px; color: var(--bm-muted); font-size: 12.5px; display: flex; gap: 8px; align-items: center; }
 @media (max-width: 720px) {
+  #topology .bm-branch-panel { display: none; }
+  .mobile-routes { display: block; }
   .bm-h1 { font-size: 18px; }
   .bm-lead { margin-bottom: 16px; }
   .stats { gap: 8px; }
@@ -183,6 +215,10 @@ if (params.get('relay') !== 'off') {
   if (params.get('routes') !== 'parallel' && params.get('routes') !== 'legacy') {
     routes.push({ id: 'via-c', label: 'via-c', hops: ['192.0.2.30:443', '192.0.2.20:443'] });
   }
+  if (params.get('routes') === 'long') {
+    routes.push({ id: 'four-hop', label: 'Four-hop chain', hops: ['192.0.2.31:443', '192.0.2.30:443', '192.0.2.20:443'] });
+    routes.push({ id: 'long-chain', label: 'Eight-hop chain', hops: Array.from({ length: 7 }, (_, i) => `192.0.2.${41 + i}:443`) });
+  }
 }
 const api = (() => {
   let db = [
@@ -313,7 +349,7 @@ $('#logout').addEventListener('click', async () => {
 });
 const exitHost = 'proxy.example.com';
 const exitEndpoint = exitHost + ':443';
-const editableRoute = route => route.id !== 'direct' && route.id !== 'relay';
+const editableRoute = route => route.id !== 'direct';
 
 function renderRoutes() {
   $('#topology').innerHTML = `<section class="bm-panel bm-branch-panel">
@@ -325,11 +361,29 @@ function renderRoutes() {
           <div class="route-row"><strong>${esc(route.label)}</strong>
             <button class="bm-btn bm-sm" type="button" data-route-edit="${esc(route.id)}" aria-label="${editableRoute(route) ? 'Edit' : 'Rename'} ${esc(route.label)}">${editableRoute(route) ? 'Edit' : 'Rename'}</button>
           </div>
-        ${route.hops.length ? `<ol aria-label="Relays in connection order">${route.hops.map(hop => `<li>${esc(hop)}</li>`).join('')}</ol>` : '<span>TCP 443</span>'}</li>`).join('')}</ul>
+        ${route.hops.length ? `<ol class="route-hop-list" aria-label="Relays in connection order">${route.hops.map(hop => `<li>${esc(hop)}</li>`).join('')}</ol>` : '<span>TCP 443</span>'}</li>`).join('')}</ul>
       <div class="bm-branch-end"><strong>Exit</strong><span>proxy.example.com:443</span><span>Bundled Traefik</span><span>TLS SNI proxy.example.com</span></div>
     </div>
     <p class="bm-branch-egress">All routes reach the internet through this exit.</p>
   </section>`;
+  $('#topology').insertAdjacentHTML('beforeend', `<section class="mobile-routes" aria-label="Connection paths">
+    <div class="bm-panel mobile-exit"><strong>Shared exit</strong><span class="bm-mono">${exitEndpoint}</span></div>
+    <div class="mobile-route-list">${routes.map(route => {
+      const count = route.hops.length + 1;
+      return `<details class="bm-panel mobile-route" name="route-preview" data-mobile-route="${esc(route.id)}">
+        <summary><strong>${esc(route.label)}</strong><small>${count} ${count === 1 ? 'hop' : 'hops'}</small>
+          <span class="route-entry bm-mono">${esc(route.hops[0] ?? exitEndpoint)}</span>
+        </summary>
+        <div class="mobile-route-body">
+          <ol class="mobile-path" aria-label="Full hop order"><li class="path-anchor"><strong>Device</strong></li>
+            ${route.hops.map((hop, index) => `<li class="path-relay"><strong>Relay ${index + 1}</strong><span class="bm-mono">${esc(hop)}</span></li>`).join('')}
+            <li class="path-anchor"><strong>Exit</strong><span class="bm-mono">${exitEndpoint}</span></li>
+          </ol>
+          <button class="bm-btn bm-sm" type="button" data-route-edit="${esc(route.id)}">${editableRoute(route) ? 'Edit' : 'Rename'}</button>
+        </div>
+      </details>`;
+    }).join('')}</div>
+  </section>`);
   $('[data-route-action=extend]').disabled = !routes.some(route => route.hops.length);
 }
 
@@ -453,7 +507,12 @@ $('#route-form').addEventListener('submit', event => {
   else routes.push(routeDraft);
   routeDialog.close();
   renderRoutes();
-  document.querySelector(`[data-route-edit="${CSS.escape(routeDraft.id)}"]`).focus();
+  const routesToFocus = document.querySelectorAll(`[data-route-edit="${CSS.escape(routeDraft.id)}"]`);
+  if (matchMedia('(max-width: 720px)').matches) {
+    routesToFocus[1]?.closest('details').querySelector('summary').focus();
+  } else {
+    routesToFocus[0]?.focus();
+  }
   toast(current ? 'Profile updated in preview' : 'Route added to preview');
 });
 $('#route-cancel').addEventListener('click', () => routeDialog.close());
@@ -483,6 +542,7 @@ for (const button of document.querySelectorAll('[data-view]')) {
     }
   });
 }
+if (params.get('view') === 'setup') $('[data-view=setup]').click();
 reload().catch(e => toast('Failed to load users: ' + e.message));
 </script>
 </body>

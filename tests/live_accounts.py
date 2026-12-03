@@ -259,6 +259,20 @@ def exercise(directory, sh, direct, relay, parallel, chain, tail, origin, udp, a
         payload = json.dumps({"action": action, "id": route_id, "label": label, "hops": hops})
         return call("POST", "/setup/routes", payload, session)[0]
 
+    legacy = stack("user", "link", "temporary", "relay")
+    assert save_route("edit", "relay", "Two-hop", ["192.0.2.10:443"]) == 204
+    assert stack("user", "link", "temporary", "relay") == legacy
+    assert stack("user", "subscription", "temporary").decode().strip() == url
+    check_feed(feed)
+    assert save_route("edit", "relay", "Two-hop", ["192.0.2.11:8443", "192.0.2.10:443"]) == 204
+    updated = stack("user", "link", "temporary", "relay").decode().strip()
+    assert urlsplit(updated).hostname == "192.0.2.11"
+    assert urlsplit(updated).port == 8443
+    assert urlsplit(updated).fragment == urlsplit(legacy.decode().strip()).fragment
+    assert (directory / "clients/temporary/share-link-2hop.txt").read_text().strip() == updated
+    assert save_route("edit", "direct", "Direct", ["192.0.2.11"]) == 409
+    assert save_route("edit", "relay", "Two-hop", ["192.0.2.10:443"]) == 204
+
     assert save_route("rename", "direct", "Home exit", [], session=None) == 401
     assert save_route("rename", "direct", "Home exit", []) == 204
     assert save_route("rename", "chain", "Chained entry", []) == 204

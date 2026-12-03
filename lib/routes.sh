@@ -21,14 +21,6 @@ routes_load() {
                 if (port !~ /^[1-9][0-9]*$/ || length(port)>5 || port>65535) return ""
                 return parts[1] ":" port
             }
-            BEGIN {
-                if (legacy != "") {
-                    entry=legacy ":443"
-                    entries[entry]=1
-                    downstream[entry]="exit"
-                    print "relay", entry
-                }
-            }
             { sub(/\r$/, ""); sub(/^[[:space:]]+/, "") }
             /^# label / {
                 id=$3
@@ -41,7 +33,7 @@ routes_load() {
             /^#/ || NF==0 {next}
             {
                 if (NF<2 || NF>9 || $1 !~ /^[a-z][a-z0-9-]*$/ || length($1)>32 ||
-                    $1=="direct" || $1=="relay" || $1=="routes" || names[$1]++) exit 1
+                    $1=="direct" || $1=="routes" || names[$1]++) exit 1
                 row=$1
                 previous=""
                 for (i=2; i<=NF; i++) {
@@ -57,14 +49,24 @@ routes_load() {
                 }
                 if (previous in downstream && downstream[previous]!="exit") exit 1
                 downstream[previous]="exit"
-                print row
+                rows[$1]=row
+                order[++count]=$1
             }
             END {
+                if (!("relay" in rows) && legacy != "") {
+                    entry=legacy ":443"
+                    if (entries[entry] || (entry in downstream && downstream[entry]!="exit")) exit 1
+                    rows["relay"]="relay " entry
+                }
+                if ("relay" in rows) print rows["relay"]
+                for (j=1; j<=count; j++)
+                    if (order[j]!="relay") print rows[order[j]]
                 for (id in labels)
                     if (id!="direct" && id!="relay" && !(id in names)) exit 1
             }
         ' "$route_file"
     ) || die 'Invalid routes.conf: check route IDs, endpoints, loops and shared relay next hops'
+    relay_endpoint=$(printf '%s\n' "$routes" | awk '$1=="relay" {print $2; exit}')
     route_labels=$(awk '
         { sub(/\r$/, ""); sub(/^[[:space:]]+/, "") }
         /^# label / {
@@ -82,9 +84,13 @@ $routes
 EOF
 }
 
+route_display_label() {
+    printf '%s\n' "$route_labels" | awk -F '\t' -v id="$1" '$1==id {print $2; exit}'
+}
+
 route_label_fragment() {
     [ -n "$route_labels" ] || return 0
-    label=$(printf '%s\n' "$route_labels" | awk -F '\t' -v id="$1" '$1==id {print $2; exit}')
+    label=$(route_display_label "$1")
     [ -n "$label" ] || return 0
     printf '%s' "$label" | od -An -v -tx1 | awk '{for (i=1;i<=NF;i++) printf "%%%s", toupper($i)}'
 }
@@ -109,7 +115,7 @@ route_command() {
         create) [ "$exists" = false ] || die 'Route ID already exists'
                 [ "$id" != relay ] && [ "$#" -gt 0 ] || die 'A new route needs an entry endpoint' ;;
         edit) [ "$exists" = true ] || die 'Unknown route'
-              [ "$id" != direct ] && [ "$id" != relay ] && [ "$#" -gt 0 ] || die 'Only named routes can change endpoints' ;;
+              [ "$id" != direct ] && [ "$#" -gt 0 ] || die 'Direct always connects to the exit' ;;
         rename) [ "$exists" = true ] && [ "$#" -eq 0 ] || die 'Unknown route or unexpected endpoints' ;;
     esac
     for hop do
@@ -121,13 +127,14 @@ route_command() {
     for hop do row="$row $hop"; done
     awk -v id="$id" -v op="$op" -v row="$row" '
         $1=="#" && $2=="label" && $3==id {next}
-        op=="edit" && $1==id {print row; next}
+        op=="edit" && $1==id {print row; replaced=1; next}
         {print}
+        END {if (op=="create" || (op=="edit" && !replaced)) print row}
     ' "$route_file" > "$route_candidate"
-    if [ "$op" = create ]; then
-        printf '%s\n' "$row" >> "$route_candidate"
+    # The first edit can move the legacy path into managed state without changing its link fragment.
+    if [ "$op:$id:$new_label" != 'edit:relay:Two-hop' ] || [ -n "$(route_display_label relay)" ]; then
+        printf '# label %s %s\n' "$id" "$new_label" >> "$route_candidate"
     fi
-    printf '# label %s %s\n' "$id" "$new_label" >> "$route_candidate"
     routes_load "$route_candidate"
     route_exports_dirty=true
     users_generate .state/users

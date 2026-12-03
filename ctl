@@ -179,7 +179,7 @@ case "$action" in
 esac
 
 if [ "$action" = topology ]; then
-    printf '%s\t%s\t%s\n' "$NAIVE_DOMAIN" "$RELAY_ADDRESS" "$TRAEFIK_MODE"
+    printf '%s\t%s\t%s\n' "$NAIVE_DOMAIN" "${relay_endpoint%:*}" "$TRAEFIK_MODE"
     if [ -n "$routes" ]; then printf '%s\n' "$routes"; fi
     if [ -n "$route_labels" ]; then
         printf '%s\n' "$route_labels" | awk '{print "@label\t" $0}'

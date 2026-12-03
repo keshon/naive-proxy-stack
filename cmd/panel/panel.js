@@ -149,13 +149,33 @@ function renderTopology(config) {
   const end = (glyph, title, detail) => `<div class="map-node" data-node="${glyph}">
     <span class="map-icon">${icon(glyph)}</span><div class="map-node-content">
     <strong>${title}</strong>${detail}</div></div>`;
-  const branches = configuredRoutes(config).map(({ id, label, hops }) => `
+  const paths = configuredRoutes(config);
+  const editButton = route => {
+    const action = editableRoute(route) ? 'Edit' : 'Rename';
+    return `<button class="btn sm" type="button" data-route-edit="${esc(route.id)}" aria-label="${action} ${esc(route.label)}">${action}</button>`;
+  };
+  const branches = paths.map(route => `
     <li class="map-branch">
-      <div class="route-row"><strong>${esc(label)}</strong>
-        <button class="btn sm" type="button" data-route-edit="${esc(id)}" aria-label="${editableRoute({ id }) ? 'Edit' : 'Rename'} ${esc(label)}">${editableRoute({ id }) ? 'Edit' : 'Rename'}</button>
-      </div>
-      ${hops.length ? `<ol aria-label="Relays in connection order">${hops.map(hop => `<li class="map-address">${esc(hop)}</li>`).join('')}</ol>` : '<span class="map-detail">TCP 443</span>'}
+      <div class="route-row"><strong>${esc(route.label)}</strong>${editButton(route)}</div>
+      ${route.hops.length ? `<ol aria-label="Relays in connection order">${route.hops.map(hop => `<li class="map-address">${esc(hop)}</li>`).join('')}</ol>` : '<span class="map-detail">TCP 443</span>'}
     </li>`).join('');
+  const exitEndpoint = exit + ':443';
+  const mobile = paths.map(route => {
+    const count = route.hops.length + 1;
+    return `<details class="panel mobile-route" name="setup-route" data-mobile-route="${esc(route.id)}">
+      <summary><strong>${esc(route.label)}</strong><small>${count} ${count === 1 ? 'hop' : 'hops'}</small>
+        <span class="route-entry mono">${esc(route.hops[0] ?? exitEndpoint)}</span>
+      </summary>
+      <div class="mobile-route-body">
+        <ol class="mobile-path" aria-label="Full hop order">
+          <li class="path-anchor"><strong>Device</strong></li>
+          ${route.hops.map((hop, index) => `<li class="path-relay"><strong>Relay ${index + 1}</strong><span class="mono">${esc(hop)}</span></li>`).join('')}
+          <li class="path-anchor"><strong>Exit</strong><span class="mono">${esc(exitEndpoint)}</span></li>
+        </ol>
+        ${editButton(route)}
+      </div>
+    </details>`;
+  }).join('');
   const ingressName = ingress === 'bundled' ? 'Bundled Traefik' : 'External Traefik';
   $('[data-route-action=extend]').disabled = !config.routes.length;
   $('#topology').innerHTML = `<section class="panel map-panel">
@@ -167,6 +187,14 @@ function renderTopology(config) {
         <span class="map-detail">${ingressName}</span><span class="map-detail">TLS SNI <span class="map-address">${esc(exit)}</span></span>`)}
     </div>
     <p class="map-egress">${icon('internet')} All routes reach the internet through this exit.</p>
+  </section>
+  <section class="mobile-routes" aria-label="Connection paths">
+    <div class="panel mobile-exit"><div class="route-row"><strong>Shared exit</strong><span class="map-state">Configured</span></div>
+      <span class="mono">${esc(exitEndpoint)}</span>
+      <span class="map-detail">${ingressName}</span>
+      <span class="map-detail">TLS SNI <span class="mono">${esc(exit)}</span></span>
+    </div>
+    <div class="mobile-route-list">${mobile}</div>
   </section>`;
 }
 
@@ -174,7 +202,7 @@ const routeDialog = $('#route-dialog');
 let routeEditor;
 let routeDraft;
 
-const editableRoute = route => route.id !== 'direct' && route.id !== 'relay';
+const editableRoute = route => route.id !== 'direct';
 
 function openRouteEditor(mode, route) {
   if (!setupConfig) return;
@@ -310,7 +338,12 @@ $('#route-form').addEventListener('submit', async event => {
   }
   routeDialog.close();
   await showView('setup');
-  document.querySelector(`[data-route-edit="${CSS.escape(draft.id)}"]`)?.focus();
+  const id = CSS.escape(draft.id);
+  if (matchMedia('(max-width: 720px)').matches) {
+    document.querySelector(`[data-mobile-route="${id}"] summary`)?.focus();
+  } else {
+    document.querySelector(`.map-branches [data-route-edit="${id}"]`)?.focus();
+  }
   toast('Route saved');
 });
 $('#route-cancel').addEventListener('click', () => routeDialog.close());

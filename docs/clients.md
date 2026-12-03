@@ -12,7 +12,8 @@ After deploying the entry relay, set `RELAY_ADDRESS` to its IPv4 address in the
 exit stack's `.env`, then run `sh ctl client`. Each user gets a
 `share-link-2hop.txt` alongside the existing direct link. `sh ctl user link NAME`
 prints the direct link first and the relay link second. Both use the same credentials.
-Clear `RELAY_ADDRESS` and regenerate to remove the relay exports.
+Before the first managed edit, clearing `RELAY_ADDRESS` and regenerating removes
+the legacy relay export. A managed `relay` entry takes precedence over that setting.
 
 After import, verify that the server is the relay address, the port is `443`,
 and SNI is the original `NAIVE_DOMAIN`. Keep certificate verification enabled.

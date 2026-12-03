@@ -56,7 +56,7 @@ have no recorded creation date.
 To evaluate locally, point the panel at a scratch copy of the stack with
 an example `.env` and run `sh ctl generate` in that copy. Then run
 `go run ./cmd/panel -stack /path/to/scratch-stack` from this repository. Set
-`RELAY_ADDRESS` in the scratch `.env` to try both copy buttons.
+`RELAY_ADDRESS` in the scratch `.env` to try both profiles in the picker.
 
 On Windows with Git for Windows, add
 `-shell "C:/Program Files/Git/bin/sh.exe"` to the preview command.
@@ -195,11 +195,12 @@ endpoint. Recreating Caddy can interrupt existing tunnels.
 ## Setup view
 
 Open **Setup** to see the configured routes branch from the device and converge
-at the same exit. Relay endpoints appear in connection order. **Copy profile**
+at the same exit. On mobile, expand a route to see its ordered Device, Relay,
+and Exit cards. **Copy profile**
 selects an individual route. Use **Add entry** for a relay that forwards to the
 exit, **Extend route** to prepend an entry to an existing path, and **Edit** to
-change a named route. **Rename** on Direct and the legacy relay changes only
-their displayed names. Review the path and relay settings before saving, then
+change a relay route, including the original Two-hop profile. **Rename** on
+Direct changes its displayed name. Review the path and relay settings before saving, then
 apply any wiring changes to the relays separately. See [named routes](running.md#named-routes) for
 configuration. Setup does not run network health checks.
 
@@ -241,4 +242,4 @@ user or replace their proxy credentials. See [subscription imports](clients.md#s
 
 Open the [UI kit preview](uikit/naive-proxy-stack.html) in a browser to try the
 Users page with sample accounts. Add `?relay=off` for direct-only or `?routes=parallel` for parallel entries.
-The default example includes a chain. Changes in the preview are reset when you refresh the page.
+The default example includes a chain. Add `?routes=long` to preview eight relays. Changes in the preview are reset when you refresh the page.
