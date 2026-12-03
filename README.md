@@ -47,8 +47,7 @@ your ISP. No transport here guarantees passage through censorship or allowlists.
 - [Running and recovery](docs/running.md): prerequisites, settings, existing
   Traefik, commands, certificates, updates and backups.
 - [Clients](docs/clients.md): desktop and Android setup, [split tunneling](docs/clients.md#split-tunneling-for-russian-sites), and tunnel verification.
-- [Go blog behind Caddy](docs/notes-blog.md): separate Compose deployment, shared
-  network, website routing, release updates and rollback to the starter page.
+- [Decoy site](docs/decoy-site.md): static files or a separate HTTP service behind Caddy.
 - [Architecture](docs/architecture.md): routing, certificate ownership and state.
 - [Relay deployment](relay/README.md) covers two-hop and chained profiles, plus
   authenticated relay ingress for per-user route access.

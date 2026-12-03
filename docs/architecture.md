@@ -18,10 +18,9 @@ shared `proxy` network. It has no Docker socket mount, dashboard or certificate
 resolver. Caddy manages the certificate. External mode leaves ingress discovery
 to the existing Traefik and supplies Docker labels on Caddy. Neither mode supports QUIC/HTTP3 in this recipe.
 
-The public website can also be a separate Go service on the shared network.
-The optional [blog integration](notes-blog.md) replaces only Caddy's static
-website handler with a reverse proxy and keeps the CONNECT authorization route
-ahead of it. The generic configuration in this repository keeps the static site.
+The [decoy site](decoy-site.md) can serve static files or run as a separate
+HTTP service on the shared network. Caddy handles CONNECT authorization before
+its website handler.
 
 ## State ownership
 

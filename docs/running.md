@@ -153,12 +153,12 @@ Listing users shows names only; `user link NAME` deliberately prints a secret.
 
 After the live authorizer is running, adding, revoking, enabling or disabling
 a user applies to new tunnels without reloading Caddy. Existing HTTPS and UDP
-over TCP tunnels, including those of a disabled user, can drain. The blog
+over TCP tunnels, including those of a disabled user, can drain. The decoy site
 keeps serving requests. This applies to both the direct and relay profiles.
 
 After an upgrade that recreates ingress or Caddy, give TLS routing time to settle.
 Retry the normal certificate-verified site check at short intervals for up to
-one minute. If TLS still fails, inspect the Traefik and Caddy logs. Once the blog
+one minute. If TLS still fails, inspect the Traefik and Caddy logs. Once the decoy site
 responds, verify the authenticated panel, then test HTTPS and UDP-over-TCP on
 each configured proxy profile. A disposable account can verify live disable
 while an existing session carries traffic. See [client verification](clients.md#verification).
