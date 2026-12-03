@@ -254,6 +254,26 @@ button:disabled { cursor: not-allowed; }
 .route-review section { padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--subtle); }
 .route-review h3 { margin: 0 0 6px; font-size: 13px; }
 .route-review pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.relay-command { margin-top: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.relay-commands .relay-command > summary { padding: 10px 12px 10px 32px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.relay-commands .relay-command > summary::before { inset: calc(10px + .5lh - 6px) auto auto 12px; }
+.relay-command[open] > summary { border-bottom: 1px solid var(--border); }
+.relay-command-body { display: grid; gap: 12px; padding: 12px; min-width: 0; }
+.relay-command p { margin: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.relay-command label { display: grid; gap: 6px; min-width: 0; font-size: 12.5px; font-weight: 600; }
+.relay-traefik:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; }
+.relay-command input, #route-dialog .relay-command select, .relay-command textarea {
+  box-sizing: border-box; width: 100%; min-width: 0; height: 36px; padding: 0 12px;
+  background-color: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: 8px;
+}
+#route-dialog .relay-command select {
+  appearance: none; padding-right: 32px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238b92a3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center;
+}
+.relay-command textarea { height: auto; padding: 8px 12px; resize: vertical; font: 12px/1.5 monospace; }
+.relay-command-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.relay-copy-status { color: var(--muted); font-size: 12.5px; }
 .route-order { display: flex; flex-wrap: wrap; gap: 4px 8px; list-style: none; margin: 0; padding: 0; }
 .route-order li + li::before { content: "→"; margin-right: 8px; color: var(--accent); }
 #route-error { color: var(--danger); margin: 8px 0 0; }
@@ -264,10 +284,10 @@ button:disabled { cursor: not-allowed; }
 .mobile-routes { display: none; }
 .mobile-route-list { display: grid; gap: 8px; }
 .mobile-route { padding: 12px; }
-.mobile-route summary { position: relative; padding-inline-start: 22px; list-style: none; cursor: pointer; }
-.mobile-route summary::-webkit-details-marker { display: none; }
-.mobile-route summary::before { content: ""; position: absolute; inset: .48em auto auto 3px; width: 7px; height: 7px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform 160ms ease; }
-.mobile-route[open] summary::before { transform: rotate(45deg); }
+:is(.mobile-route, .relay-command) > summary { position: relative; padding-inline-start: 22px; list-style: none; cursor: pointer; }
+:is(.mobile-route, .relay-command) > summary::-webkit-details-marker { display: none; }
+:is(.mobile-route, .relay-command) > summary::before { content: ""; position: absolute; inset: calc(.5lh - 6px) auto auto 0; width: 12px; height: 12px; background: var(--muted); clip-path: polygon(18% 10%, 28% 0, 82% 50%, 28% 100%, 18% 90%, 62% 50%); transition: transform 160ms ease; }
+:is(.mobile-route, .relay-command)[open] > summary::before { transform: rotate(90deg); }
 .mobile-route summary strong { margin-inline-end: 5px; }
 .mobile-route summary small { color: var(--muted); white-space: nowrap; }
 .mobile-route summary .route-entry { display: block; overflow-wrap: anywhere; }
@@ -283,8 +303,8 @@ button:disabled { cursor: not-allowed; }
 .mobile-path .path-relay { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 6px; padding-block: 4px; }
 .path-relay strong { color: var(--muted); font: inherit; font-size: 12px; }
 .path-relay .mono { font-size: 12px; }
-@media (prefers-reduced-motion: reduce) { .mobile-path li::after { animation: none; } .mobile-route summary::before { transition: none; } }
-.mobile-route-body button { justify-self: start; }
+@media (prefers-reduced-motion: reduce) { .mobile-path li::after { animation: none; } :is(.mobile-route, .relay-command) > summary::before { transition: none; } }
+.mobile-route-body button { justify-self: end; }
 .mobile-exit { margin-bottom: 12px; padding: 12px; }
 .mobile-exit > span { display: block; margin-top: 4px; overflow-wrap: anywhere; }
 @keyframes mobile-route-flow { to { background-position: 0 11px; } }

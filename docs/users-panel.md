@@ -200,8 +200,12 @@ and Exit cards. **Copy profile**
 selects an individual route. Use **Add entry** for a relay that forwards to the
 exit, **Extend route** to prepend an entry to an existing path, and **Edit** to
 change a relay route, including the original Two-hop profile. **Rename** on
-Direct changes its displayed name. Review the path and relay settings before saving, then
-apply any wiring changes to the relays separately. See [named routes](running.md#named-routes) for
+Direct changes its displayed name. In the route review, expand a relay and select
+**Standalone Docker** or **Existing Traefik**. Check the upstream, listen port
+and, for Traefik, the TLS hostname, Docker network and entrypoint. **Copy relay
+command** copies the displayed command for that host. Run the commands
+starting with the relay closest to the exit. Saving in the panel records the
+route separately. See [named routes](running.md#named-routes) for
 configuration. Setup does not run network health checks.
 
 ## Private subscriptions

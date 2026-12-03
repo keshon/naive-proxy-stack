@@ -299,14 +299,14 @@ function reviewRoute() {
   if (conflict) return conflict;
 
   const path = ['Device', ...hops, 'Exit · ' + exitEndpoint];
-  const settings = `NAIVE_DOMAIN=${exitHost}\nNAIVE_UPSTREAM=${hops[1] ?? exitEndpoint}\nPROXY_NETWORK=proxy\nHTTPS_ENTRYPOINT=https`;
   $('#route-review').innerHTML = `
     <section><h3>${esc(label)}</h3><ol class="route-order" aria-label="Full hop order">${path.map(hop => `<li>${esc(hop)}</li>`).join('')}</ol></section>
     ${mode === 'rename'
       ? '<p>The profile name changes. The route ID, endpoints and subscription URL stay the same.</p>'
-      : `<section><h3>Entry relay · ${esc(hops[0])}</h3><pre class="mono">${esc(settings)}</pre></section>
+      : `<section class="relay-commands"><h3>Relay deployment</h3></section>
          <section><h3>Exit route definition</h3><pre class="mono">${esc([draft.id, ...hops].join(' '))}</pre></section>
-         <p>Apply the relay settings separately. Saving records the route. An edited path replaces the previous path for this profile.</p>`}`;
+         <p>Run each command on its relay host, starting with the relay closest to the exit. Saving records the route separately.</p>`}`;
+  if (mode !== 'rename') renderRelayCommands($('#route-review .relay-commands'), hops, exitHost, 'btn');
   if (mode === 'extend') $('#route-review').insertAdjacentHTML('beforeend', '<p>The selected route keeps its existing settings.</p>');
   const action = mode === 'add' || mode === 'extend' ? 'create' : mode;
   routeDraft = { action, ...draft, hops: action === 'rename' ? [] : draft.hops };

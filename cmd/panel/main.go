@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-//go:embed index.html panel.css panel.js
+//go:embed index.html panel.css panel.js relay-command.js
 var assets embed.FS
 
 const commandTimeout = 30 * time.Second
@@ -78,6 +78,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("GET /{$}", serveAsset("index.html", "text/html; charset=utf-8"))
 	mux.HandleFunc("GET /panel.css", serveAsset("panel.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /panel.js", serveAsset("panel.js", "text/javascript; charset=utf-8"))
+	mux.HandleFunc("GET /relay-command.js", serveAsset("relay-command.js", "text/javascript; charset=utf-8"))
 	mux.HandleFunc("GET /session", p.sessionStatus)
 	mux.HandleFunc("POST /session", p.signIn)
 	mux.HandleFunc("POST /logout", p.signOut)
