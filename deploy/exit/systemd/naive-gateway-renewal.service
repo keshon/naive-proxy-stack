@@ -1,9 +1,0 @@
-[Unit]
-Description=Renew the Naive relay gateway certificate
-After=docker.service
-Requires=docker.service
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --user @STACK_UID@:@STACK_GID@ -v @STACK_ROOT@/data/relay-gateway:/gateway -v @STACK_ROOT@/data/relay-signer:/signer:ro naive-route-relay:local -mode renew-gateway -server-name @GATEWAY_NAME@ -cert /gateway/gateway.pem -key /gateway/gateway.key -signer-cert /signer/ca.pem -signer-key /signer/ca.key
-ExecStartPost=/usr/bin/openssl x509 -checkend 7776000 -noout -in @STACK_ROOT@/data/relay-signer/ca.pem

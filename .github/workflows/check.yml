@@ -31,6 +31,8 @@ jobs:
         run: |
           docker compose --profile bundled config --quiet
           docker compose config --quiet
+          docker compose -f compose.yaml -f deploy/exit/enrollment.compose.yaml \
+            --profile panel --profile enrollment config --quiet
       - name: Build and validate Caddy
         run: sh ctl validate
       - name: Check private bind mount access

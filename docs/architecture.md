@@ -22,7 +22,7 @@ account registry. Browser requests go to the decoy site.
 flowchart TD
     CA["Private CA on the exit"]
     Issuer["Issuer"]
-    Job["Daily renewal job"]
+    Job["Go renewal service"]
     Entry["Entry certificate"]
     Gateway["Gateway certificate"]
 

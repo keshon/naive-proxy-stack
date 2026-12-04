@@ -35,3 +35,23 @@ services:
     read_only: true
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
+
+  gateway-renewal:
+    profiles: [enrollment]
+    image: naive-route-relay:local
+    restart: unless-stopped
+    networks: [renewal]
+    user: "${STACK_UID:-0}:${STACK_GID:-0}"
+    command: [-mode, gateway-renewal, -server-name, "${ENROLLMENT_GATEWAY_NAME:-}", -cert, /keys/gateway.pem, -key, /keys/gateway.key, -signer-cert, /signer/ca.pem, -signer-key, /signer/ca.key]
+    env_file:
+      - path: ./.env.alerts
+        required: false
+    volumes:
+      - ./data/relay-gateway:/keys
+      - ./data/relay-signer:/signer:ro
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+
+networks:
+  renewal: {}

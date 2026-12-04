@@ -23,7 +23,7 @@ import (
 const connectTimeout = 8 * time.Second
 
 func main() {
-	mode := flag.String("mode", "", "entry, exit, gateway, issuer, enroll, or renew-gateway")
+	mode := flag.String("mode", "", "entry, exit, gateway, issuer, enroll, renew-gateway, gateway-renewal, or renewal-alert-test")
 	listen := flag.String("listen", "", "TCP listen address")
 	target := flag.String("target", "", "fixed TCP upstream address")
 	cert := flag.String("cert", "", "TLS certificate PEM")
@@ -47,6 +47,18 @@ func main() {
 
 	store := enrollment.Store(*state)
 	switch *mode {
+	case "gateway-renewal":
+		runGatewayRenewal(*cert, *key, *signerCert, *signerKey, *serverName, *lifetime)
+		return
+	case "renewal-alert-test":
+		if os.Getenv("SMTP_URL") == "" && os.Getenv("TELEGRAM_TOKEN") == "" {
+			log.Fatal("no renewal alert channels configured")
+		}
+		err := sendRenewalAlert(context.Background(), "NaiveProxy gateway renewal test")
+		if err != nil {
+			log.Fatal(err)
+		}
+		return
 	case "renew-gateway":
 		if err := renewGateway(*cert, *key, *signerCert, *signerKey, *serverName, *lifetime, *force); err != nil {
 			log.Fatal(err)

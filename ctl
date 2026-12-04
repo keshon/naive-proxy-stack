@@ -11,7 +11,7 @@ usage() {
         '  validate  Build image, validate Compose and Caddy; do not start services.' \
         '  up        Build, validate and start configured services.' \
         '  down      Stop this project; preserve certificates and credentials.' \
-        '  renewal-install  Install the gateway renewal timer and alert on this exit.' \
+        '  renewal-alert-test  Send a test through the configured renewal alert channels.' \
         '  topology  Print configured exit, relay and ingress mode.' \
         '  route create|edit ID LABEL HOP...  Save a named relay path.' \
         '  route rename ID LABEL             Change only a profile name.' \
@@ -73,7 +73,7 @@ case "$action" in
         esac
         ;;
     users) [ "$#" -eq 1 ] || die 'Usage: sh ctl users'; user_action=list ;;
-    setup|generate|validate|up|down|status|logs|client|check|topology|renewal-install)
+    setup|generate|validate|up|down|status|logs|client|check|topology|renewal-alert-test)
         [ "$#" -le 1 ] || die 'Expected one command'
         ;;
     route)
@@ -252,10 +252,6 @@ case "$action" in
         ;;
 esac
 
-if [ "$action" = renewal-install ]; then
-    [ "${STACK_ENROLLMENT:-off}" = on ] || die 'Enable STACK_ENROLLMENT first'
-    exec sh "$ROOT/deploy/exit/systemd/install.sh" "$ROOT" "${STACK_UID:-0}" "${STACK_GID:-0}" "${ENROLLMENT_GATEWAY_NAME:-}"
-fi
 
 docker_required
 compose config --quiet
@@ -286,6 +282,10 @@ case "$action" in
     down)
         compose --profile bundled down
         rm -f .state/deployed-mode .state/live-auth
+        ;;
+    renewal-alert-test)
+        [ "${STACK_ENROLLMENT:-off}" = on ] || die 'Enable STACK_ENROLLMENT first'
+        compose run --rm --no-deps gateway-renewal -mode renewal-alert-test
         ;;
     status) compose ps ;;
     logs) compose logs --tail 100 ;;

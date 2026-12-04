@@ -4,7 +4,7 @@
 
 - Linux VPS, POSIX shell and standard utilities (`od`, `tr`, `sed`, `grep`,
   `mktemp`). `curl` is needed for the public website check.
-- Docker Engine and Compose v2 supporting `up --wait --wait-timeout`.
+- Docker Engine and Compose v2.24 or newer supporting `up --wait --wait-timeout`.
   Follow the [Docker Engine installation guide](https://docs.docker.com/engine/install/).
   The helper does not install Docker or alter your firewall.
 - A public DNS hostname you control, resolving directly to the VPS. Use a DNS-only
@@ -263,7 +263,7 @@ and removes stale generated files. It also updates the top-level exports for
 
 Also back up `.env`, custom public site files, and operator-owned routing files.
 Keep the matching source revision, image versions, private Caddyfile, Compose
-override, panel binary and systemd units with the backup. For authenticated
+override and any private `.env.alerts` settings with the backup. For authenticated
 relays, keep the receiver and entry settings, TLS keys and certificates, and
 any retired-ingress firewall rules. Stop the panel service
 and its bridge socket, pause manual `ctl` commands, and wait for any active

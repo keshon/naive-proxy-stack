@@ -216,43 +216,31 @@ operator recovery and a new enrollment.
 
 ### Gateway renewal
 
-Run `route-relay -mode renew-gateway` from a daily timer on the exit. It
-reuses the gateway key and only signs a new certificate inside the final
-30 days. Mount the gateway identity directory read-write on the renewal job
-and read-only on the gateway. Give the signing key to the renewal job only.
-Use a directory mount so the gateway sees the atomic certificate replacement.
+The `gateway-renewal` Compose service checks immediately when it starts,
+then daily. It retries failed checks hourly. It renews the gateway certificate
+in its final 30 days and reports when the private CA has 90 days or less left.
+The service reuses the gateway key and publishes the certificate atomically.
+The gateway reloads the file for new connections while existing tunnels stay open.
 
-```sh
-route-relay -mode renew-gateway -server-name route-gateway.example.com \
-  -cert /gateway/gateway.pem -key /gateway/gateway.key \
-  -signer-cert /signer/ca.pem -signer-key /signer/ca.key
-```
+For a migration from the old host timer, stop and disable
+`naive-gateway-renewal.timer` and wait for any active
+`naive-gateway-renewal.service` run to finish before starting the Compose
+service with `sh ctl up`. Verify the container in `sh ctl status` and its
+startup check in `sh ctl logs`, then remove the retired timer, service and
+alert unit from the host. A fresh install needs no project systemd units.
 
-The gateway and entries check their TLS files every 15 seconds by default.
-They keep their last working configuration if a replacement file is invalid.
-New connections use the reloaded material. Open TLS connections keep running.
-### Renewal failure alert
-
-On the exit, install the alert unit and add its hook to the gateway renewal
-service. The hook runs when renewal fails or the renewal service's CA expiry
-check fails. Add an expiry check such as
-`ExecStartPost=/usr/bin/openssl x509 -checkend 7776000 -noout -in /path/to/ca.pem`
-to the renewal service if it does not already have one. This flags a CA with
-fewer than 90 days left.
-
-Run `sh ctl renewal-install` as root after starting the enrollment services.
-This installs the daily renewal timer and its failure hook.
+### Renewal failure alerts
 
 Copy `.env.alerts.example` to `.env.alerts` beside `.env` and set mode `0600`.
-Set `SMTP_URL`, `SMTP_FROM` and `SMTP_TO` to enable SMTP. If authentication
-is required, set `SMTP_USER` and `SMTP_PASSWORD`. SMTP requires TLS.
-Set `TELEGRAM_TOKEN` and `TELEGRAM_CHAT_ID` to enable Telegram.
-Each configured channel is attempted independently.
+Use Compose env-file syntax. Set `SMTP_URL`, `SMTP_FROM` and `SMTP_TO` to enable
+SMTP. For authentication, set `SMTP_USER` and `SMTP_PASSWORD`. SMTP uses
+STARTTLS with `smtp://` or implicit TLS with `smtps://`. Set `TELEGRAM_TOKEN`
+and `TELEGRAM_CHAT_ID` to enable Telegram. Each channel is attempted independently.
 
-Send a test with `systemctl start naive-renewal-alert@delivery-test.service`
-and check the inbox and chat. Delivery errors appear in
-`journalctl -t naive-renewal-alert`. Relay renewal retries are logged on
-each relay. A host or timer that stops running needs external monitoring.
+Run `sh ctl renewal-alert-test` to send a message through every configured
+channel. Apply changes to the running service with `sh ctl up`. Delivery
+failures appear in `sh ctl logs`. A host or container that stops running needs
+external monitoring. Relay renewal failures are still logged on each relay.
 
 ### Private CA rotation
 
@@ -273,7 +261,7 @@ transport. Caddy continues serving the public certificate.
    and permissions. Allow at least one TLS reload interval and check fresh
    connections through every route.
 4. Switch the issuer's signing files to the new CA and restart only the issuer.
-   Run the gateway renewal command above with `-force-renew`. Verify the
+   Run `route-relay -mode renew-gateway` with `-force-renew`, the gateway certificate and key, and the new signer paths. Verify the
    gateway leaf against the new CA by itself and check fresh traffic again
    after the reload.
 5. Write a unique rotation ID to `renew-now` beside each entry certificate.
