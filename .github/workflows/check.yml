@@ -52,12 +52,13 @@ jobs:
           sh ctl validate
           sh ctl user remove dad
           sh ctl validate
-      - name: Test live accounts on both routes
+      - name: Test live accounts and automatic CA rotation
         run: |
           scratch=$(mktemp -d)
           trap 'rm -rf "$scratch"' EXIT
           go -C apps build -o "$scratch/authorizer" ./cmd/authorizer
           go -C apps build -o "$scratch/panel" ./cmd/panel
+          go -C apps build -o "$scratch/route-relay" ./cmd/route-relay
           docker run --rm --entrypoint sh naive-proxy-caddy:local -c 'cat "$(command -v caddy)"' > "$scratch/caddy"
           docker run --rm --entrypoint sh ghcr.io/sagernet/sing-box:v1.14.5 -c 'cat "$(command -v sing-box)"' > "$scratch/sing-box"
           chmod +x "$scratch/caddy" "$scratch/sing-box"
@@ -65,3 +66,6 @@ jobs:
           "$scratch/python/bin/pip" install 'h2==4.4.1'
           "$scratch/python/bin/python" tests/live_accounts.py "$scratch/caddy" "$scratch/sing-box" \
             --authorizer "$scratch/authorizer" --panel "$scratch/panel"
+          "$scratch/python/bin/python" tests/relay_enrollment.py --caddy "$scratch/caddy" --sing-box "$scratch/sing-box" \
+            --authorizer "$scratch/authorizer" --panel "$scratch/panel" \
+            --relay "$scratch/route-relay" --openssl "$(command -v openssl)"

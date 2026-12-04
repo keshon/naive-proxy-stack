@@ -17,6 +17,10 @@ func loadRoots(path string) (*x509.CertPool, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseRoots(bundle)
+}
+
+func parseRoots(bundle []byte) (*x509.CertPool, error) {
 	roots := x509.NewCertPool()
 	count := 0
 	for remaining := bytes.TrimSpace(bundle); len(remaining) != 0; {
@@ -41,24 +45,19 @@ func loadRoots(path string) (*x509.CertPool, error) {
 	return roots, nil
 }
 
-func reloadTLS(initial *tls.Config, mode, cert, key, ca string, interval time.Duration) *atomic.Pointer[tls.Config] {
-	active := new(atomic.Pointer[tls.Config])
-	active.Store(initial)
-	go func() {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		var lastError string
-		for range ticker.C {
-			err := refreshTLS(active, mode, cert, key, ca)
-			if err == nil {
-				lastError = ""
-			} else if err.Error() != lastError {
-				lastError = err.Error()
-				log.Printf("reload relay TLS: %v", err)
-			}
+func reloadTLS(active *atomic.Pointer[tls.Config], mode, cert, key, ca string, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	var lastError string
+	for range ticker.C {
+		err := refreshTLS(active, mode, cert, key, ca)
+		if err == nil {
+			lastError = ""
+		} else if err.Error() != lastError {
+			lastError = err.Error()
+			log.Printf("reload relay TLS: %v", err)
 		}
-	}()
-	return active
+	}
 }
 
 func refreshTLS(active *atomic.Pointer[tls.Config], mode, cert, key, ca string) error {

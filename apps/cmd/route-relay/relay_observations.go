@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"log"
@@ -22,6 +23,8 @@ const relayWarningWindow = 21 * 24 * time.Hour
 type relayObservation struct {
 	Key         string
 	Certificate string
+	Gateway     string
+	PEM         []byte
 	Expires     time.Time
 	retryAfter  time.Time
 }
@@ -32,19 +35,25 @@ type relayObservations struct {
 	routes map[string]relayObservation
 }
 
-func (o *relayObservations) record(route string, cert *x509.Certificate) {
+func (o *relayObservations) record(route string, cert, gateway *x509.Certificate) {
 	fingerprint := sha256.Sum256(cert.Raw)
 	key := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
 	current := relayObservation{
 		Key:         hex.EncodeToString(key[:]),
 		Certificate: hex.EncodeToString(fingerprint[:]),
 		Expires:     cert.NotAfter.UTC(),
+		PEM:         pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}),
+	}
+
+	if gateway != nil {
+		gatewayID := sha256.Sum256(gateway.Raw)
+		current.Gateway = hex.EncodeToString(gatewayID[:])
 	}
 
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	previous := o.routes[route]
-	if previous.Certificate == current.Certificate && (previous.retryAfter.IsZero() || time.Now().Before(previous.retryAfter)) {
+	if previous.Certificate == current.Certificate && previous.Gateway == current.Gateway && (previous.retryAfter.IsZero() || time.Now().Before(previous.retryAfter)) {
 		return
 	}
 

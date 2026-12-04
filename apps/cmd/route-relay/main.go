@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"flag"
@@ -33,6 +34,9 @@ func main() {
 	peerKey := flag.String("peer-key-sha256", "", "hex SHA-256 of the entry public key DER (exit mode)")
 	limit := flag.Int("max-connections", 256, "maximum simultaneous connections")
 	state := flag.String("state", "", "enrollment state directory")
+	gatewayInterval := flag.Duration("gateway-check-interval", gatewayCheckInterval, "time between gateway certificate checks")
+	rotationOverlap := flag.Duration("rotation-overlap", rotationOverlapAfterSwitch, "minimum CA overlap after switching the signer")
+	rotation := flag.String("rotation-state", "", "private CA rotation exchange directory")
 	observations := flag.String("relay-observations", "", "directory for authenticated relay certificate observations")
 	route := flag.String("route", "", "enrolled route ID (entry mode)")
 	url := flag.String("enrollment-url", "", "HTTPS enrollment endpoint (enroll mode)")
@@ -51,7 +55,10 @@ func main() {
 	signer := signerFiles{cert: *signerCert, key: *signerKey, active: *activeSigner}
 	switch *mode {
 	case "gateway-renewal":
-		runGatewayRenewal(*cert, *key, signer, *serverName, *lifetime, store, *observations)
+		if *gatewayInterval <= 0 || *rotationOverlap <= 0 {
+			log.Fatal("gateway check interval and CA rollback window must be positive")
+		}
+		runGatewayRenewal(*cert, *key, signer, *serverName, *lifetime, store, *observations, *rotation, *gatewayInterval, *rotationOverlap)
 		return
 	case "renewal-alert-test":
 		if os.Getenv("SMTP_URL") == "" && os.Getenv("TELEGRAM_TOKEN") == "" {
@@ -69,7 +76,7 @@ func main() {
 		}
 		return
 	case "issuer":
-		if err := serveIssuer(*listen, signerFiles{cert: *cert, key: *key, active: *activeSigner}, store, *lifetime); err != nil {
+		if err := serveIssuer(*listen, signerFiles{cert: *cert, key: *key, active: *activeSigner}, store, *lifetime, *rotation); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -90,19 +97,20 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if *renewal != "" && (*mode != "entry" || *route == "" || *renewInterval < time.Second) {
+		log.Fatal("renewal requires an enrolled entry and a positive check interval")
+	}
+
+	active := new(atomic.Pointer[tls.Config])
+	active.Store(config)
 	if *renewal != "" {
-		if *mode != "entry" || *route == "" || *renewInterval < time.Second {
-			log.Fatal("renewal requires an enrolled entry and a positive check interval")
-		}
-		err = startRenewal(config, *route, *cert, *key, *ca, *renewal, *roots, *renewInterval)
+		err = startRenewal(config, active, *route, *target, *cert, *key, *ca, *renewal, *roots, *renewInterval)
 		if err != nil {
 			log.Fatal(err)
 		}
 	}
-	active := new(atomic.Pointer[tls.Config])
-	active.Store(config)
 	if *mode == "entry" || *mode == "gateway" {
-		active = reloadTLS(config, *mode, *cert, *key, *ca, *reloadInterval)
+		go reloadTLS(active, *mode, *cert, *key, *ca, *reloadInterval)
 	}
 	relay := tcpRelay{exit: *mode != "entry", target: *target, tls: active, route: *route}
 	if *mode == "gateway" {
@@ -210,7 +218,7 @@ func (r tcpRelay) forward(front net.Conn) {
 		}
 		front = incoming
 		if r.store != "" {
-			route = r.readRoute(incoming)
+			route = r.readRoute(incoming, config.Certificates[0].Leaf)
 			if route == "" {
 				return
 			}
@@ -244,7 +252,7 @@ func (r tcpRelay) forward(front net.Conn) {
 	<-done
 }
 
-func (r tcpRelay) readRoute(conn *tls.Conn) string {
+func (r tcpRelay) readRoute(conn *tls.Conn, gateway *x509.Certificate) string {
 	conn.SetReadDeadline(time.Now().Add(connectTimeout))
 	defer conn.SetReadDeadline(time.Time{})
 	var size [1]byte
@@ -263,7 +271,7 @@ func (r tcpRelay) readRoute(conn *tls.Conn) string {
 		return ""
 	}
 	if r.observations != nil {
-		r.observations.record(route, cert)
+		r.observations.record(route, cert, gateway)
 	}
 	return route
 }

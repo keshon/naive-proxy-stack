@@ -21,7 +21,7 @@ import (
 	"naive-proxy-stack/internal/enrollment"
 )
 
-func serveIssuer(listen string, signer signerFiles, store enrollment.Store, lifetime time.Duration) error {
+func serveIssuer(listen string, signer signerFiles, store enrollment.Store, lifetime time.Duration, rotation string) error {
 	if listen == "" || store == "" || lifetime < time.Minute || lifetime > 90*24*time.Hour {
 		return errors.New("issuer requires a private listener, enrollment state and certificate lifetime from one minute to 90 days")
 	}
@@ -31,8 +31,8 @@ func serveIssuer(listen string, signer signerFiles, store enrollment.Store, life
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /enroll", issuerHandler(signer, store, lifetime, false))
-	mux.HandleFunc("POST /renew", issuerHandler(signer, store, lifetime, true))
+	mux.HandleFunc("POST /enroll", issuerHandler(signer, store, lifetime, false, rotation))
+	mux.HandleFunc("POST /renew", issuerHandler(signer, store, lifetime, true, rotation))
 	server := http.Server{
 		Addr: listen, Handler: mux, ReadHeaderTimeout: 3 * time.Second,
 		ReadTimeout: 8 * time.Second, WriteTimeout: 8 * time.Second, MaxHeaderBytes: 8192,
@@ -40,7 +40,7 @@ func serveIssuer(listen string, signer signerFiles, store enrollment.Store, life
 	return server.ListenAndServe()
 }
 
-func issuerHandler(signer signerFiles, store enrollment.Store, lifetime time.Duration, renew bool) http.HandlerFunc {
+func issuerHandler(signer signerFiles, store enrollment.Store, lifetime time.Duration, renew bool, rotation string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		pair, err := signer.load(time.Now())
 		if err != nil {
@@ -49,6 +49,9 @@ func issuerHandler(signer signerFiles, store enrollment.Store, lifetime time.Dur
 		}
 		issuer := enrollment.Issuer{Store: store, CA: pair, Lifetime: lifetime}
 		if renew {
+			if rotation != "" {
+				issuer.Rotation = &enrollment.RotationExchange{Directory: rotation}
+			}
 			issuer.Renew(w, r)
 			return
 		}

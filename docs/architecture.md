@@ -32,7 +32,7 @@ flowchart TD
 
 The direct and relay paths terminate public TLS at Caddy. Inside the relay path,
 the private mTLS layer identifies the entry. Only the gateway and entries load
-the private CA trust bundle. See the [CA rotation runbook](../relay/README.md#private-ca-rotation).
+the private CA trust bundle. See the [CA rotation runbook](../relay/README.md#automatic-private-ca-rotation).
 
 
 Traefik uses a TCP HostSNI router for the configured hostname. It never terminates

@@ -16,30 +16,36 @@ const gatewayCheckInterval = 24 * time.Hour
 const gatewayRetryInterval = time.Hour
 const signerWarningWindow = 90 * 24 * time.Hour
 
-func runGatewayRenewal(cert, key string, signer signerFiles, name string, lifetime time.Duration, store enrollment.Store, observations string) {
+func runGatewayRenewal(cert, key string, signer signerFiles, name string, lifetime time.Duration, store enrollment.Store, observations, rotation string, checkInterval, overlap time.Duration) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
 	var lastRelayAlert string
 	var lastRelayAlertAt time.Time
 	check := func() error {
+		var rotationErr error
+		if rotation != "" {
+			job := caRotation{dir: rotation, observations: observations, gatewayCert: cert, gatewayKey: key,
+				gatewayName: name, signer: signer, store: store, lifetime: lifetime, overlap: overlap}
+			rotationErr = job.advance(time.Now())
+		}
 		renewal := renewGatewayWithSigner(cert, key, signer, name, lifetime, false)
 		signerHealth := checkSigner(signer, time.Now())
 		if observations != "" {
 			reportRelayCertificates(ctx, store, observations, &lastRelayAlert, &lastRelayAlertAt)
 		}
-		return errors.Join(renewal, signerHealth)
+		return errors.Join(renewal, signerHealth, rotationErr)
 	}
 	report := func(ctx context.Context, failure error) {
 		log.Printf("gateway renewal check: %v", failure)
-		err := sendRenewalAlert(ctx, "NaiveProxy gateway renewal or CA expiry check failed")
+		err := sendRenewalAlert(ctx, "NaiveProxy gateway renewal or CA rotation check failed\n"+failure.Error())
 		if err != nil {
 			log.Printf("renewal notification: %v", err)
 		}
 	}
 
 	log.Print("checking the gateway certificate now and daily")
-	checkGatewayOnSchedule(ctx, gatewayCheckInterval, gatewayRetryInterval, check, report)
+	checkGatewayOnSchedule(ctx, checkInterval, gatewayRetryInterval, check, report)
 }
 
 func checkSigner(signer signerFiles, now time.Time) error {

@@ -26,10 +26,10 @@ func TestRelayCertificateWarningTracksRegisteredKeyAndPresentedLeaf(t *testing.T
 
 	observations.record("entry-a", &x509.Certificate{
 		Raw: []byte("old"), RawSubjectPublicKeyInfo: key, NotAfter: now.Add(20 * 24 * time.Hour),
-	})
+	}, nil)
 	observations.record("entry-b", &x509.Certificate{
 		Raw: []byte("different key"), RawSubjectPublicKeyInfo: key, NotAfter: now.Add(time.Hour),
-	})
+	}, nil)
 	warning, unknown := checkRelayCertificates(store, dir, now)
 	if warning == nil || !strings.Contains(warning.Error(), "entry-a") || strings.Contains(warning.Error(), "entry-b") {
 		t.Fatalf("unexpected expiry warning: %v", warning)
@@ -40,7 +40,7 @@ func TestRelayCertificateWarningTracksRegisteredKeyAndPresentedLeaf(t *testing.T
 
 	observations.record("entry-a", &x509.Certificate{
 		Raw: []byte("renewed"), RawSubjectPublicKeyInfo: key, NotAfter: now.Add(90 * 24 * time.Hour),
-	})
+	}, nil)
 	warning, _ = checkRelayCertificates(store, dir, now)
 	if warning != nil {
 		t.Fatalf("renewed certificate should clear the warning: %v", warning)

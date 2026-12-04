@@ -14,10 +14,11 @@ services:
     restart: unless-stopped
     networks: [auth]
     user: "${STACK_UID:-0}:${STACK_GID:-0}"
-    command: [-mode, issuer, -listen, ":8082", -state, /peers, -cert, /signer/ca.pem, -key, /signer/ca.key, -active-signer, /signer/active.pem]
+    command: [-mode, issuer, -listen, ":8082", -state, /peers, -cert, /signer/ca.pem, -key, /signer/ca.key, -active-signer, /signer/rotation/active.pem, -rotation-state, /rotation]
     volumes:
       - ./.state/relay-enrollment:/peers
       - ./data/relay-signer:/signer:ro
+      - ./data/relay-rotation:/rotation
     read_only: true
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
@@ -43,7 +44,7 @@ services:
     restart: unless-stopped
     networks: [renewal]
     user: "${STACK_UID:-0}:${STACK_GID:-0}"
-    command: [-mode, gateway-renewal, -server-name, "${ENROLLMENT_GATEWAY_NAME:-}", -cert, /keys/gateway.pem, -key, /keys/gateway.key, -signer-cert, /signer/ca.pem, -signer-key, /signer/ca.key, -active-signer, /signer/active.pem, -state, /peers, -relay-observations, /observations]
+    command: [-mode, gateway-renewal, -server-name, "${ENROLLMENT_GATEWAY_NAME:-}", -cert, /keys/gateway.pem, -key, /keys/gateway.key, -signer-cert, /signer/ca.pem, -signer-key, /signer/ca.key, -active-signer, /signer/rotation/active.pem, -state, /peers, -relay-observations, /observations, -rotation-state, /rotation]
     env_file:
       - path: ./.env.alerts
         required: false
@@ -52,6 +53,8 @@ services:
       - ./.state/relay-enrollment:/peers:ro
       - ./data/relay-observations:/observations:ro
       - ./data/relay-signer:/signer:ro
+      - ./data/relay-signer/rotation:/signer/rotation
+      - ./data/relay-rotation:/rotation
     read_only: true
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]

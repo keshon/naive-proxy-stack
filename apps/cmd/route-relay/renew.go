@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/tls"
@@ -8,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"errors"
 	"log"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -18,15 +21,16 @@ import (
 )
 
 type renewal struct {
-	route, endpoint, httpsCA, certPath string
-	key                                crypto.Signer
-	keyPEM                             []byte
-	caPath, triggerPath                string
-	lastTrigger                        string
-	current                            atomic.Pointer[tls.Certificate]
+	route, target, endpoint, httpsCA, certPath string
+	active                                     *atomic.Pointer[tls.Config]
+	key                                        crypto.Signer
+	keyPEM                                     []byte
+	caPath, triggerPath                        string
+	lastTrigger                                string
+	current                                    atomic.Pointer[tls.Certificate]
 }
 
-func startRenewal(config *tls.Config, route, cert, key, ca, endpoint, httpsCA string, interval time.Duration) error {
+func startRenewal(config *tls.Config, active *atomic.Pointer[tls.Config], route, target, cert, key, ca, endpoint, httpsCA string, interval time.Duration) error {
 	address, err := url.Parse(endpoint)
 	if err != nil || address.Scheme != "https" || address.Host == "" || address.User != nil {
 		return errors.New("renewal requires an HTTPS endpoint")
@@ -40,7 +44,7 @@ func startRenewal(config *tls.Config, route, cert, key, ca, endpoint, httpsCA st
 	if err != nil {
 		return err
 	}
-	r := &renewal{route: route, endpoint: endpoint, httpsCA: httpsCA, certPath: cert,
+	r := &renewal{route: route, target: target, active: active, endpoint: endpoint, httpsCA: httpsCA, certPath: cert,
 		key: signingKey, keyPEM: keyPEM, caPath: ca, triggerPath: filepath.Join(filepath.Dir(cert), "renew-now")}
 	r.current.Store(&initial)
 	config.Certificates = nil
@@ -70,10 +74,22 @@ func (r *renewal) check(now time.Time) error {
 	}
 	forced := len(trigger) > 0 && string(trigger) != r.lastTrigger
 	previous := r.current.Load()
-	if !forced && previous.Leaf.NotAfter.Sub(now) > 30*24*time.Hour {
+	localBundle, err := os.ReadFile(r.caPath)
+	if err != nil {
+		return err
+	}
+	roots, err := parseRoots(localBundle)
+	if err != nil {
+		return err
+	}
+	if !r.active.Load().RootCAs.Equal(roots) {
+		// Report only trust loaded by the transport.
 		return nil
 	}
-	template := &x509.CertificateRequest{Subject: pkix.Name{CommonName: enrollment.RenewalSubject(r.route, now)}}
+	template := &x509.CertificateRequest{Subject: pkix.Name{
+		CommonName:   enrollment.RenewalSubject(r.route, now),
+		SerialNumber: enrollment.RotationStatus(localBundle, previous.Leaf),
+	}}
 	csr, err := x509.CreateCertificateRequest(rand.Reader, template, r.key)
 	if err != nil {
 		return err
@@ -86,16 +102,38 @@ func (r *renewal) check(now time.Time) error {
 	if err != nil || identity.Route != r.route || enrollment.CertificateRoute(pair.Leaf) != r.route {
 		return errors.New("issuer returned an identity for a different route or key")
 	}
-	roots, err := loadRoots(r.caPath)
-	if err != nil {
-		return err
+	if identity.Trust != nil && !bytes.Equal(localBundle, identity.Trust.Bundle) {
+		err = identity.Trust.Verify(localBundle)
+		if err != nil {
+			return err
+		}
+		next, err := parseRoots(identity.Trust.Bundle)
+		if err != nil {
+			return err
+		}
+		// Keep the currently installed identity usable through the trust change.
+		_, err = previous.Leaf.Verify(x509.VerifyOptions{Roots: next, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
+		if err != nil {
+			return err
+		}
+		_, err = pair.Leaf.Verify(x509.VerifyOptions{Roots: next, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
+		if err != nil {
+			return err
+		}
+		err = publishCertificate(r.caPath, identity.Trust.Bundle)
+		if err != nil {
+			return err
+		}
 	}
 	_, err = pair.Leaf.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
 	if err != nil {
 		return err
 	}
-	if !forced && !pair.Leaf.NotAfter.After(previous.Leaf.NotAfter) {
-		return nil
+	sameSigner := bytes.Equal(pair.Leaf.RawIssuer, previous.Leaf.RawIssuer) &&
+		bytes.Equal(pair.Leaf.AuthorityKeyId, previous.Leaf.AuthorityKeyId)
+	due := previous.Leaf.NotAfter.Sub(now) <= 30*24*time.Hour
+	if !forced && sameSigner && (!due || !pair.Leaf.NotAfter.After(previous.Leaf.NotAfter)) {
+		return r.probeDuringRotation(identity.Trust != nil)
 	}
 
 	err = publishCertificate(r.certPath, identity.Certificate)
@@ -107,6 +145,24 @@ func (r *renewal) check(now time.Time) error {
 		r.lastTrigger = string(trigger)
 	}
 	log.Printf("renewed relay certificate for %s; expires %s", r.route, pair.Leaf.NotAfter.UTC().Format(time.RFC3339))
+	return r.probeDuringRotation(identity.Trust != nil)
+}
+
+func (r *renewal) probeDuringRotation(pending bool) error {
+	if !pending {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+	defer cancel()
+	dialer := tls.Dialer{NetDialer: &net.Dialer{}, Config: r.active.Load()}
+	conn, err := dialer.DialContext(ctx, "tcp", r.target)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if !prepareStream(conn, r.route, "") {
+		return errors.New("could not send rotation probe route")
+	}
 	return nil
 }
 

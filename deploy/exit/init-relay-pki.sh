@@ -9,10 +9,16 @@ uid=${STACK_UID:-0}
 gid=${STACK_GID:-0}
 name=${ENROLLMENT_GATEWAY_NAME:?Set ENROLLMENT_GATEWAY_NAME in .env}
 
-observations=data/relay-observations
-[ ! -L "$observations" ] || { printf 'Relay observations directory must not be a symlink\n' >&2; exit 1; }
-if [ ! -d "$observations" ]; then
-    install -d -m 700 -o "$uid" -g "$gid" "$observations"
+for dir in data/relay-observations data/relay-rotation; do
+    [ ! -L "$dir" ] || { printf 'Relay state directory must not be a symlink\n' >&2; exit 1; }
+    if [ ! -d "$dir" ]; then
+        install -d -m 700 -o "$uid" -g "$gid" "$dir"
+    fi
+done
+
+if [ -L "$signer/rotation" ]; then
+    printf 'Signer rotation directory must not be a symlink\n' >&2
+    exit 1
 fi
 
 if [ -d "$signer" ] || [ -d "$gateway" ]; then
@@ -20,12 +26,15 @@ if [ -d "$signer" ] || [ -d "$gateway" ]; then
         [ -s "$file" ] || { printf 'Missing relay identity: %s\n' "$file" >&2; exit 1; }
     done
     [ -d "$peers" ] || { printf 'Missing relay enrollment state: %s\n' "$peers" >&2; exit 1; }
+    if [ ! -d "$signer/rotation" ]; then
+        install -d -m 700 -o "$uid" -g "$gid" "$signer/rotation"
+    fi
     exit 0
 fi
 
 work=$(mktemp -d data/relay-pki.XXXXXX)
 trap 'rm -rf "$work"' EXIT
-mkdir "$work/signer" "$work/gateway"
+mkdir "$work/signer" "$work/signer/rotation" "$work/gateway"
 openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
     -days 1825 -subj '/CN=Naive route transport CA' \
     -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \

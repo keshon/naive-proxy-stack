@@ -252,13 +252,46 @@ and is rebuilt as entries connect. The gateway writes it and the renewal service
 mounts it read-only.
 
 The issuer and gateway renewal service can read an atomic signer file at
-`data/relay-signer/active.pem`. It must contain both the CA certificate and
+`data/relay-signer/rotation/active.pem`. It must contain both the CA certificate and
 its matching private key. Existing installations continue using `ca.pem` and
 `ca.key` while the atomic file is absent. If the atomic file exists and is
 invalid, issuance stops until the file is corrected. The private key stays
 on the exit. Publishing an active signer does not publish trust to the relays.
 
-### Private CA rotation
+### Automatic private CA rotation
+
+The exit starts a rollover when the private CA has 180 days or less left.
+Upgrade the issuer, gateway, renewal service and every enrolled entry to a
+release that understands rotation before relying on it. Keep the existing
+entry identity volumes and route IDs. An older or offline entry blocks cutover
+until it reports back.
+
+1. The renewal service creates the successor CA on the exit. It makes both
+   roots available through the existing HTTPS renewal endpoint, signed by the
+   current CA. Each entry checks the signature against the roots it already
+   trusts and confirms the bundle only after loading it for new connections.
+2. After every registered entry confirms overlap, the renewal service switches
+   the signer and renews the gateway certificate. Entries renew their leaf with
+   their existing private key and open a fresh authenticated probe through
+   the relay path.
+3. After at least 24 hours of overlap with the new signer, the service waits
+   for fresh confirmations and an observed new-certificate handshake from every
+   entry. Then it publishes only the new root, signed by the new CA. Rotation
+   completes when entries confirm the new-only bundle.
+
+The exit keeps rotation progress in `data/relay-rotation/` and signer material
+in `data/relay-signer/`. Back up both with the gateway identity and enrollment
+registry. A phase waiting for confirmations for more than 72 hours raises a
+renewal alert. An unavailable entry can delay rotation. Recover it before the
+old CA expires. Private keys stay on their original hosts.
+
+### Manual CA rotation or recovery
+
+Pause the `gateway-renewal` service before running the manual procedure.
+After an automatic rotation the effective signer is `active.pem`. Take a
+copy of it in the rollback backup and update it atomically when switching or
+restoring the signer. The older two-file signer is used only when
+`active.pem` is absent.
 
 Keep the public TLS hostname, route IDs, profile endpoints, and subscription
 tokens stable. The CA in this procedure authenticates the private relay

@@ -23,9 +23,10 @@ type Request struct {
 }
 
 type Identity struct {
-	Route       string `json:"route"`
-	Certificate []byte `json:"certificate"`
-	CA          []byte `json:"ca"`
+	Route       string       `json:"route"`
+	Certificate []byte       `json:"certificate"`
+	CA          []byte       `json:"ca"`
+	Trust       *SignedTrust `json:"trust,omitempty"`
 }
 
 type Renewal struct {
@@ -37,6 +38,7 @@ type Issuer struct {
 	Store    Store
 	CA       tls.Certificate
 	Lifetime time.Duration
+	Rotation *RotationExchange
 }
 
 func CertificateRoute(cert *x509.Certificate) string {
@@ -110,6 +112,10 @@ func (i Issuer) Renew(w http.ResponseWriter, r *http.Request) {
 	if err != nil || !found || route != request.Route || delta < -2*time.Minute ||
 		delta > 10*time.Minute || !i.Store.Check(route, csr.RawSubjectPublicKeyInfo) {
 		http.Error(w, "This key cannot renew the route certificate.", http.StatusForbidden)
+		return
+	}
+	if csr.Subject.SerialNumber != "" && i.Rotation != nil {
+		i.rotationRenew(w, csr, route, now)
 		return
 	}
 	identity, err := i.issue(route, csr, now)
