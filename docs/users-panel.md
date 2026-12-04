@@ -1,7 +1,7 @@
 # Optional users panel
 
 Run the proxy bootstrap on the Linux host as described in [Running and recovery](running.md).
-Use the same checkout for the proxy and panel. The panel source is in `cmd/panel/`,
+Use the same checkout for the proxy and panel. The panel source is in `apps/cmd/panel/`,
 and the built binary and any panel-specific rollback files belong in
 `.state/panel/`. Both features use the same user registry. A server used only
 as an entry relay does not need the panel.
@@ -18,7 +18,7 @@ docker run --rm \
   --mount "type=bind,src=$PWD,dst=/src" \
   --workdir /src \
   golang:1.26 \
-  go build -o .state/panel/users-panel ./cmd/panel
+  go -C apps build -o ../.state/panel/users-panel ./cmd/panel
 
 ./.state/panel/users-panel -stack "$PWD" -port 8090
 ```
@@ -26,7 +26,7 @@ docker run --rm \
 Run the panel as a dedicated account with access to the stack registry and
 exports. It does not need Docker access. The build container needs no Docker
 socket. If you already have
-Go 1.25 or later locally, `go build -o .state/panel/users-panel ./cmd/panel` also works.
+Go 1.25 or later locally, `go -C apps build -o ../.state/panel/users-panel ./cmd/panel` also works.
 
 The HTML, CSS and JavaScript are embedded. The VPS needs the binary and the
 existing shell stack. The Docker image supplies Go for the build. For evaluation,
@@ -55,7 +55,7 @@ have no recorded creation date.
 
 To evaluate locally, point the panel at a scratch copy of the stack with
 an example `.env` and run `sh ctl generate` in that copy. Then run
-`go run ./cmd/panel -stack /path/to/scratch-stack` from this repository. Set
+`go -C apps run ./cmd/panel -stack /path/to/scratch-stack` from this repository. Set
 `RELAY_ADDRESS` in the scratch `.env` to try both profiles in the picker.
 
 On Windows with Git for Windows, add

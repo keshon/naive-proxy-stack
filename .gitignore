@@ -7,3 +7,5 @@ compose.override.yaml
 /users-panel.exe
 
 /routes.conf
+
+.env.alerts

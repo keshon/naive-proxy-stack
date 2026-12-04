@@ -1,0 +1,58 @@
+{
+	admin off
+	email {$ACME_EMAIL}
+	cert_issuer acme {
+		disable_tlsalpn_challenge
+	}
+	servers 127.0.0.1:9444 {
+		protocols h1 h2
+		listener_wrappers {
+			proxy_protocol {
+				fallback_policy require
+			}
+			tls
+		}
+	}
+	servers {
+		protocols h1 h2
+	}
+	log {
+		exclude http.log.error
+	}
+}
+
+import connect.caddy
+
+:443, {$NAIVE_DOMAIN} {
+	import naive_connect direct
+	handle /relay-enroll {
+		reverse_proxy enrollment-issuer:8082 {
+			rewrite /enroll
+		}
+	}
+	handle /relay-renew {
+		reverse_proxy enrollment-issuer:8082 {
+			rewrite /renew
+		}
+	}
+	root * /srv
+	encode gzip
+	file_server
+}
+
+# Container-local liveness only; neither this port nor Caddy's admin API is public.
+http://127.0.0.1:8080 {
+	respond /healthz "ok" 200
+}
+
+https://:9444 {
+	bind 127.0.0.1
+	import naive_connect enrolled:{remote_host}
+	handle /.well-known/naive-relay-ready {
+		reverse_proxy auth:8081 {
+			rewrite /relay-ready
+			header_up X-Naive-Ingress enrolled:{remote_host}
+		}
+	}
+	respond 404
+}

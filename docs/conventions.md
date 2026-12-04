@@ -4,8 +4,8 @@
 authorizer images. `deploy/exit/` holds the Caddyfile, UDP-over-TCP configuration
 and starter site. `relay/` is the standalone entry relay deployment.
 
-`cmd/panel/` contains the Go panel and its embedded assets. It calls `ctl` for
-account operations. `cmd/authorizer/` checks new tunnels against the registry.
+`apps/cmd/panel/` contains the Go panel and its embedded assets. It calls `ctl` for
+account operations. `apps/cmd/authorizer/` checks new tunnels against the registry.
 `lib/users.sh` owns user storage, migration, exports and mutation
 rollback. `ctl` owns setup and commands; it parses `.env` as data and never
 sources it. Keep new settings in its allowlist and document them in `running.md`.
@@ -23,8 +23,8 @@ outside this repository.
 ```sh
 for script in ctl lib/users.sh tests/run.sh; do sh -n "$script"; done
 sh tests/run.sh
-go test ./...
-go vet ./...
+go -C apps test ./...
+go -C apps vet ./...
 ```
 
 The shell tests use isolated temporary directories and a Docker command stub.
@@ -49,8 +49,8 @@ relay, and a disposable registry:
 
 ```sh
 python3 -m pip install h2==4.4.1
-go build -o /tmp/naive-authorizer ./cmd/authorizer
-go build -o /tmp/naive-panel ./cmd/panel
+go -C apps build -o /tmp/naive-authorizer ./cmd/authorizer
+go -C apps build -o /tmp/naive-panel ./cmd/panel
 python3 tests/live_accounts.py /path/to/caddy /path/to/sing-box \
   --authorizer /tmp/naive-authorizer --panel /tmp/naive-panel
 ```
@@ -70,7 +70,7 @@ To exercise the authenticated transport as well, build the relay and append
 requires OpenSSL to issue disposable server and client certificates.
 
 ```sh
-go build -o /tmp/naive-route-relay ./cmd/route-relay
+go -C apps build -o /tmp/naive-route-relay ./cmd/route-relay
 ```
 
 The two chained paths then carry the original client TLS session inside

@@ -41,7 +41,8 @@ type panel struct {
 func main() {
 	root := flag.String("stack", ".", "directory containing ctl")
 	shell := flag.String("shell", "sh", "shell executable")
-	port := flag.Uint("port", 8090, "IPv4 loopback port (0 picks a free port)")
+	port := flag.Uint("port", 8090, "HTTP port (0 picks a free port)")
+	bind := flag.String("bind", "127.0.0.1", "IPv4 bind address")
 	publicHost := flag.String("public-host", "", "optional public hostname used by the HTTPS reverse proxy")
 	enrollmentURL := flag.String("relay-enrollment-url", "", "public HTTPS relay enrollment endpoint")
 	gateway := flag.String("relay-gateway", "", "shared relay gateway host and port")
@@ -65,7 +66,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	listener, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", *port))
+	listener, err := net.Listen("tcp4", net.JoinHostPort(*bind, fmt.Sprint(*port)))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -80,7 +81,7 @@ func main() {
 	}
 	app := &panel{root: rootPath, shell: shellPath, enrollment: enrollment}
 	server := &http.Server{
-		Handler:           app.handler(address, *publicHost),
+		Handler:           app.handler(net.JoinHostPort("127.0.0.1", fmt.Sprint(listener.Addr().(*net.TCPAddr).Port)), *publicHost),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		IdleTimeout:       time.Minute,

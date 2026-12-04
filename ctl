@@ -95,7 +95,7 @@ load_env() {
         case "$line" in *=*) ;; *) die '.env requires KEY=value lines' ;; esac
         key=${line%%=*}; value=${line#*=}
         case "$key" in
-            NAIVE_DOMAIN|ACME_EMAIL|TRAEFIK_MODE|PROXY_NETWORK|HTTP_ENTRYPOINT|HTTPS_ENTRYPOINT|TRAEFIK_IMAGE|TZ|RELAY_ADDRESS|ROUTE_ACCESS) ;;
+            NAIVE_DOMAIN|ACME_EMAIL|TRAEFIK_MODE|PROXY_NETWORK|HTTP_ENTRYPOINT|HTTPS_ENTRYPOINT|TRAEFIK_IMAGE|TZ|RELAY_ADDRESS|ROUTE_ACCESS|STACK_UID|STACK_GID|STACK_PANEL|STACK_ENROLLMENT|ENROLLMENT_BIND|ENROLLMENT_PORT|ENROLLMENT_URL|ENROLLMENT_GATEWAY|ENROLLMENT_GATEWAY_NAME|ENROLLMENT_IMAGE|ENROLLMENT_IMAGE_ARCHIVE|ENROLLMENT_IMAGE_SHA256) ;;
             *) die "Unknown .env setting: $key" ;;
         esac
         # Deliberately no sourcing, expansion, quoted strings or inline comments.
@@ -130,6 +130,10 @@ validate_settings() {
             die 'RELAY_ADDRESS must be an IPv4 address'
     fi
     case "$ROUTE_ACCESS" in on|off) ;; *) die 'ROUTE_ACCESS must be on or off' ;; esac
+    case "${STACK_PANEL:-off}:${STACK_ENROLLMENT:-off}" in
+        off:off|on:off|on:on) ;;
+        *) die 'STACK_PANEL and STACK_ENROLLMENT must be on or off; enrollment requires the panel' ;;
+    esac
     export NAIVE_DOMAIN ACME_EMAIL TRAEFIK_MODE PROXY_NETWORK HTTP_ENTRYPOINT HTTPS_ENTRYPOINT TRAEFIK_IMAGE TZ
 }
 
@@ -163,11 +167,14 @@ docker_required() {
 
 compose() {
     if [ "$TRAEFIK_MODE" = bundled ]; then set -- --profile bundled "$@"; fi
+    if [ "${STACK_PANEL:-off}" = on ]; then set -- --profile panel "$@"; fi
     if [ -f "$ROOT/compose.override.yaml" ]; then
         set -- -f "$ROOT/compose.override.yaml" "$@"
     fi
-    # Select this checkout's files even if COMPOSE_FILE was inherited.
-    docker compose --project-directory "$ROOT" --env-file "$ROOT/.env" -p naive-proxy-stack \
+    if [ "${STACK_ENROLLMENT:-off}" = on ]; then
+        set -- -f "$ROOT/deploy/exit/enrollment.compose.yaml" --profile enrollment "$@"
+    fi
+    docker compose --project-directory "$ROOT" --env-file "$ROOT/.env" -p "${STACK_PROJECT:-naive-proxy-stack}" \
         -f "$ROOT/compose.yaml" "$@"
 }
 
@@ -256,7 +263,10 @@ case "$action" in
         [ ! -L data ] && [ ! -L data/caddy ] && [ ! -L data/config ] || die 'Data directories must not be symlinks'
         mkdir -p data/caddy data/config
         chmod 700 data data/caddy data/config
-        compose build naive auth
+        if [ "${STACK_ENROLLMENT:-off}" = on ]; then
+            sh "$ROOT/deploy/exit/init-relay-pki.sh"
+        fi
+        compose build
         validate_caddy
         [ "$action" != validate ] || exit 0
         compose up -d --wait --wait-timeout 180

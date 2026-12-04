@@ -136,6 +136,8 @@ def https_stream(proxy, stream, port):
 
 def caddy_config(auth, proxy, origin, relay, panel, route_ports=None):
     config = (ROOT / "deploy/exit/caddy/Caddyfile").read_text()
+    connect = (ROOT / "deploy/exit/caddy/connect.caddy").read_text()
+    config = config.replace("import connect.caddy", connect)
     config = config.replace("admin off", "admin off\n default_bind 127.0.0.1\n skip_install_trust\n auto_https disable_redirects")
     config = config.replace("email {$ACME_EMAIL}", "")
     config = config.replace(":443, {$NAIVE_DOMAIN}", f"https://:{proxy}, https://127.0.0.1:{proxy}")

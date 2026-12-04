@@ -1,0 +1,37 @@
+services:
+  naive:
+    ports:
+      - "${ENROLLMENT_BIND:-0.0.0.0}:${ENROLLMENT_PORT:-17442}:17442"
+    volumes:
+      - ./deploy/exit/caddy/enrollment.Caddyfile:/etc/caddy/Caddyfile:ro
+
+  enrollment-issuer:
+    profiles: [enrollment]
+    image: naive-route-relay:local
+    build:
+      context: .
+      target: route-relay
+    restart: unless-stopped
+    networks: [auth]
+    user: "${STACK_UID:-0}:${STACK_GID:-0}"
+    command: [-mode, issuer, -listen, ":8082", -state, /peers, -cert, /signer/ca.pem, -key, /signer/ca.key]
+    volumes:
+      - ./.state/relay-enrollment:/peers
+      - ./data/relay-signer:/signer:ro
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+
+  enrollment-gateway:
+    profiles: [enrollment]
+    image: naive-route-relay:local
+    restart: unless-stopped
+    network_mode: service:naive
+    user: "${STACK_UID:-0}:${STACK_GID:-0}"
+    command: [-mode, gateway, -listen, ":17442", -target, "127.0.0.1:9444", -state, /peers, -cert, /keys/gateway.pem, -key, /keys/gateway.key, -ca, /keys/ca.pem]
+    volumes:
+      - ./.state/relay-enrollment:/peers:ro
+      - ./data/relay-gateway:/keys:ro
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]

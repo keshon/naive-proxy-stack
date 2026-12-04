@@ -7,9 +7,9 @@ RUN xcaddy build v${CADDY_VERSION} \
 
 FROM golang:1.26-alpine AS auth-builder
 WORKDIR /src
-COPY go.mod ./
-COPY cmd/authorizer ./cmd/authorizer
-COPY internal/enrollment ./internal/enrollment
+COPY apps/go.mod ./
+COPY apps/cmd/authorizer ./cmd/authorizer
+COPY apps/internal/enrollment ./internal/enrollment
 RUN CGO_ENABLED=0 go build -trimpath -o /naive-auth ./cmd/authorizer
 
 FROM alpine:3.24 AS auth
@@ -18,15 +18,30 @@ ENTRYPOINT ["/usr/local/bin/naive-auth"]
 
 FROM golang:1.26-alpine AS route-relay-builder
 WORKDIR /src
-COPY go.mod ./
-COPY cmd/route-relay ./cmd/route-relay
-COPY internal/enrollment ./internal/enrollment
+COPY apps/go.mod ./
+COPY apps/cmd/route-relay ./cmd/route-relay
+COPY apps/internal/enrollment ./internal/enrollment
 RUN CGO_ENABLED=0 go build -trimpath -o /route-relay ./cmd/route-relay
 
 FROM alpine:3.24 AS route-relay
 RUN apk add --no-cache ca-certificates
 COPY --from=route-relay-builder /route-relay /usr/local/bin/route-relay
 ENTRYPOINT ["/usr/local/bin/route-relay"]
+
+FROM golang:1.26-alpine AS panel-builder
+WORKDIR /src
+COPY apps/go.mod ./
+COPY apps/cmd/panel ./cmd/panel
+COPY apps/internal/enrollment ./internal/enrollment
+RUN CGO_ENABLED=0 go build -trimpath -o /naive-panel ./cmd/panel
+
+FROM alpine:3.24 AS panel
+RUN apk add --no-cache ca-certificates
+WORKDIR /stack
+COPY --from=panel-builder /naive-panel /usr/local/bin/naive-panel
+COPY ctl ./ctl
+COPY lib ./lib
+ENTRYPOINT ["/usr/local/bin/naive-panel"]
 
 FROM caddy:${CADDY_VERSION}-alpine
 COPY --from=builder /usr/bin/caddy /usr/bin/caddy
