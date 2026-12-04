@@ -1,0 +1,30 @@
+#!/bin/sh
+set -eu
+
+message="NaiveProxy renewal failed on $1 ($2)"
+config=/etc/naive-renewal-alert
+status=0
+
+if [ -f "$config/smtp.curl" ]; then
+    if [ -z "${SMTP_FROM:-}" ] || [ -z "${SMTP_TO:-}" ]; then
+        logger -p daemon.err -t naive-renewal-alert 'SMTP sender or recipient is missing'
+        status=1
+    elif ! printf 'From: %s\r\nTo: %s\r\nDate: %s\r\nSubject: NaiveProxy renewal failed\r\n\r\n%s\r\n' \
+        "$SMTP_FROM" "$SMTP_TO" "$(LC_ALL=C date -Ru)" "$message" |
+        curl --disable --config "$config/smtp.curl" --proto '=smtp,smtps' --ssl-reqd \
+            --silent --max-time 15 --output /dev/null --mail-from "$SMTP_FROM" \
+            --mail-rcpt "$SMTP_TO" --upload-file - 2>/dev/null; then
+        logger -p daemon.err -t naive-renewal-alert 'SMTP delivery failed'
+        status=1
+    fi
+fi
+
+if [ -f "$config/telegram.curl" ]; then
+    if ! curl --disable --config "$config/telegram.curl" --proto '=https' --fail \
+        --silent --max-time 15 --output /dev/null --data-urlencode "text=$message" 2>/dev/null; then
+        logger -p daemon.err -t naive-renewal-alert 'Telegram delivery failed'
+        status=1
+    fi
+fi
+
+exit "$status"

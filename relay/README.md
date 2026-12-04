@@ -225,22 +225,114 @@ route-relay -mode renew-gateway -server-name route-gateway.example.com \
 The gateway and entries check their TLS files every 15 seconds by default.
 They keep their last working configuration if a replacement file is invalid.
 New connections use the reloaded material. Open TLS connections keep running.
-Check the timer's exit status and alert before the active CA expires.
+### Renewal failure alert
+
+On the exit, install the alert unit and add its hook to the gateway renewal
+service. The hook runs when renewal fails or the renewal service's CA expiry
+check fails. Add an expiry check such as
+`ExecStartPost=/usr/bin/openssl x509 -checkend 7776000 -noout -in /path/to/ca.pem`
+to the renewal service if it does not already have one. This flags a CA with
+fewer than 90 days left.
+
+From the repository root on the exit, as root:
+
+```sh
+install -D -m 0755 deploy/exit/systemd/naive-renewal-alert \
+  /usr/local/libexec/naive-renewal-alert
+install -D -m 0644 deploy/exit/systemd/naive-renewal-alert@.service \
+  /etc/systemd/system/naive-renewal-alert@.service
+install -D -m 0644 deploy/exit/systemd/naive-gateway-renewal.service.d/alert.conf \
+  /etc/systemd/system/naive-gateway-renewal.service.d/alert.conf
+systemctl daemon-reload
+```
+
+The alert always writes to the journal. Set up SMTP and Telegram on the exit
+with root-owned files under `/etc/naive-renewal-alert/`. Create the directory
+with mode `0700` and the files with mode `0600`. Keep them outside the checkout.
+Either channel works on its own. If both are configured, both are attempted.
+
+For SMTP, use these two files:
+
+```ini
+# smtp.curl
+url = "smtp://smtp.example.com:587"
+user = "alerts@example.com:APP_PASSWORD"
+```
+
+```sh
+# smtp-addresses
+SMTP_FROM=alerts@example.com
+SMTP_TO=operator@example.com
+```
+
+The sender requires TLS. Use `smtps://smtp.example.com:465` if your provider
+uses implicit TLS. See the [curl SMTP options](https://curl.se/docs/manpage.html#--mail-from).
+
+For Telegram, start the bot in the destination chat and create
+`telegram.curl`. Use the token from BotFather and the chat ID:
+
+```ini
+url = "https://api.telegram.org/botBOT_TOKEN/sendMessage"
+data-urlencode = "chat_id=CHAT_ID"
+```
+
+See the [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage).
+
+Send a test with `systemctl start naive-renewal-alert@delivery-test.service`
+and check the email inbox and Telegram chat. Delivery errors appear in
+`journalctl -t naive-renewal-alert`. Relay renewal retries are logged on each
+relay. A host or timer that stops running needs external monitoring.
 
 ### Private CA rotation
 
-1. Back up the current signer and trust bundles. Put both CA certificates in
-   each gateway and entry trust file. Replace the files atomically and allow
-   the reload interval to pass.
-2. Switch the issuer to the new signing CA. Restart the issuer alone to load
-   its new signing files. Run gateway renewal with `-force-renew` and the new
-   signer paths.
-3. Write a new rotation identifier to `renew-now` beside each entry
-   certificate. Each entry checks for it on its next renewal poll. Verify that
-   the gateway and each entry now present certificates under the new CA.
-4. Verify fresh HTTPS and UoT connections through every route. Remove the old
-   CA from the live bundles after the rollback window. Keep the public TLS
-   hostname, profile endpoints, and route IDs stable.
+Keep the public TLS hostname, route IDs, profile endpoints, and subscription
+tokens stable. The CA in this procedure authenticates the private relay
+transport. Caddy continues serving the public certificate.
 
-The issuer is separate from the traffic path. Existing tunnels do not depend
-on the issuer staying online during the signing switch.
+1. Back up the current signer certificate and key, gateway certificate, and
+   each entry certificate and trust bundle. Keep the signer key on the exit.
+   Record the active CA fingerprint and save the current feeds and profile
+   strings privately for comparison.
+2. Open one HTTPS tunnel and one UoT stream on Direct and every relay. Keep
+   sending traffic over the same streams throughout the cutover. Use a
+   controlled UDP echo target for the continuity check and use DNS for a
+   separate fresh UoT check. Confirm the baseline before publishing anything.
+3. Generate the new CA on the exit. Atomically replace the gateway and each
+   entry trust file with a bundle containing both roots. Preserve ownership
+   and permissions. Allow at least one TLS reload interval and check fresh
+   connections through every route.
+4. Switch the issuer's signing files to the new CA and restart only the issuer.
+   Run the gateway renewal command above with `-force-renew`. Verify the
+   gateway leaf against the new CA by itself and check fresh traffic again
+   after the reload.
+5. Write a unique rotation ID to `renew-now` beside each entry certificate.
+   Entries renew on their next poll, which defaults to hourly. Schedule the
+   cutover near that poll to shorten the overlap. For every relay, verify that
+   its certificate chains to the new CA alone before proceeding.
+6. Verify fresh HTTPS and UoT on every route and exercise the original streams.
+   Once every host is ready to retire the old root, atomically publish the new
+   CA alone into all trust files. Wait for the reload and repeat the same
+   checks. Feed URLs should still respond with the same profiles. Remove the
+   rotation triggers and staging copies, and keep the private rollback backup.
+
+The production check exercised Direct and three relays. The original HTTPS and
+UoT streams survived, fresh connections worked with only the new root trusted,
+and the existing profile links and subscription contents matched.
+
+### Roll back a CA rotation
+
+If any checkpoint fails, stop advancing the rotation. Restore the overlap
+bundle on the gateway and every entry first so both generations of leaf
+certificates can connect. Restore the old signing files and gateway certificate
+and restart only the issuer. Remove any pending `renew-now` triggers from the
+aborted run.
+
+If an entry already renewed under the new CA, keep the overlap bundle in place.
+Issue a new rotation ID under the restored signer and wait for that entry to
+renew. Verify every entry and the gateway against the old CA alone before
+restoring old-only trust. If no entry renewed, verify their current certificates
+and restore old-only trust directly.
+
+Repeat fresh HTTPS and UoT checks on Direct and every relay, check the original
+streams if they are still open, and verify existing subscription URLs. Keep
+the rollback backups private and remove temporary probes and staged signer files.

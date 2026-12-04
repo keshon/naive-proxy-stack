@@ -1,11 +1,39 @@
 # Architecture
 
-```text
-Client -- TCP 443 / TLS --> Traefik -- encrypted TCP --> Caddy + forwardproxy
-                                                         |-- public site
-                                                         `-- authenticated tunnel --> Internet
-ACME   -- TCP 80 / HTTP --> Traefik -- HTTP -----------> Caddy HTTP-01 handler
+```mermaid
+flowchart TD
+    Client["NaïveProxy client"]
+    Entry["Entry relay"]
+    Gateway["Exit relay gateway"]
+    Caddy["Caddy · public TLS and CONNECT"]
+    Internet["Internet"]
+
+    Client -->|Direct via public ingress| Caddy
+    Client -->|Relay profile| Entry
+    Entry -->|Private mTLS, optionally via middle relays| Gateway
+    Gateway -->|Client TLS and route identity| Caddy
+    Caddy -->|HTTPS or UoT via sing-box| Internet
 ```
+
+Caddy checks new CONNECT requests with the Go authorizer, which reads the
+account registry. Browser requests go to the decoy site.
+
+```mermaid
+flowchart TD
+    CA["Private CA on the exit"]
+    Issuer["Issuer"]
+    Job["Daily renewal job"]
+    Entry["Entry certificate"]
+    Gateway["Gateway certificate"]
+
+    CA --> Issuer -->|Entry renews by HTTPS| Entry
+    CA --> Job -->|Job replaces the certificate| Gateway
+```
+
+The direct and relay paths terminate public TLS at Caddy. Inside the relay path,
+the private mTLS layer identifies the entry. Only the gateway and entries load
+the private CA trust bundle. See the [CA rotation runbook](../relay/README.md#private-ca-rotation).
+
 
 Traefik uses a TCP HostSNI router for the configured hostname. It never terminates
 that TLS connection. Caddy terminates TLS and provides the NaГЇveProxy padding
