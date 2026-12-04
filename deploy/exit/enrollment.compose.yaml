@@ -28,10 +28,11 @@ services:
     restart: unless-stopped
     network_mode: service:naive
     user: "${STACK_UID:-0}:${STACK_GID:-0}"
-    command: [-mode, gateway, -listen, ":17442", -target, "127.0.0.1:9444", -state, /peers, -cert, /keys/gateway.pem, -key, /keys/gateway.key, -ca, /keys/ca.pem]
+    command: [-mode, gateway, -listen, ":17442", -target, "127.0.0.1:9444", -state, /peers, -cert, /keys/gateway.pem, -key, /keys/gateway.key, -ca, /keys/ca.pem, -relay-observations, /observations]
     volumes:
       - ./.state/relay-enrollment:/peers:ro
       - ./data/relay-gateway:/keys:ro
+      - ./data/relay-observations:/observations
     read_only: true
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
@@ -42,12 +43,14 @@ services:
     restart: unless-stopped
     networks: [renewal]
     user: "${STACK_UID:-0}:${STACK_GID:-0}"
-    command: [-mode, gateway-renewal, -server-name, "${ENROLLMENT_GATEWAY_NAME:-}", -cert, /keys/gateway.pem, -key, /keys/gateway.key, -signer-cert, /signer/ca.pem, -signer-key, /signer/ca.key]
+    command: [-mode, gateway-renewal, -server-name, "${ENROLLMENT_GATEWAY_NAME:-}", -cert, /keys/gateway.pem, -key, /keys/gateway.key, -signer-cert, /signer/ca.pem, -signer-key, /signer/ca.key, -state, /peers, -relay-observations, /observations]
     env_file:
       - path: ./.env.alerts
         required: false
     volumes:
       - ./data/relay-gateway:/keys
+      - ./.state/relay-enrollment:/peers:ro
+      - ./data/relay-observations:/observations:ro
       - ./data/relay-signer:/signer:ro
     read_only: true
     security_opt: [no-new-privileges:true]

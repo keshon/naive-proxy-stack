@@ -9,19 +9,26 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"naive-proxy-stack/internal/enrollment"
 )
 
 const gatewayCheckInterval = 24 * time.Hour
 const gatewayRetryInterval = time.Hour
 const signerWarningWindow = 90 * 24 * time.Hour
 
-func runGatewayRenewal(cert, key, signer, signerKey, name string, lifetime time.Duration) {
+func runGatewayRenewal(cert, key, signer, signerKey, name string, lifetime time.Duration, store enrollment.Store, observations string) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
+	var lastRelayAlert string
+	var lastRelayAlertAt time.Time
 	check := func() error {
 		renewal := renewGateway(cert, key, signer, signerKey, name, lifetime, false)
 		signerHealth := checkSigner(signer, signerKey, time.Now())
+		if observations != "" {
+			reportRelayCertificates(ctx, store, observations, &lastRelayAlert, &lastRelayAlertAt)
+		}
 		return errors.Join(renewal, signerHealth)
 	}
 	report := func(ctx context.Context, failure error) {
@@ -72,4 +79,29 @@ func checkGatewayOnSchedule(ctx context.Context, interval, retry time.Duration, 
 		}
 		timer.Reset(delay)
 	}
+}
+
+func reportRelayCertificates(ctx context.Context, store enrollment.Store, dir string, lastAlert *string, lastAlertAt *time.Time) {
+	now := time.Now()
+	warning, unknown := checkRelayCertificates(store, dir, now)
+	if unknown != nil {
+		log.Printf("relay certificate coverage: %v", unknown)
+	}
+	if warning == nil {
+		*lastAlert = ""
+		return
+	}
+
+	message := "NaiveProxy relay certificate warning\n" + warning.Error()
+	if *lastAlert == message && now.Sub(*lastAlertAt) < gatewayCheckInterval {
+		return
+	}
+	log.Print(message)
+	err := sendRenewalAlert(ctx, message)
+	if err != nil {
+		log.Printf("relay certificate notification: %v", err)
+		return
+	}
+	*lastAlert = message
+	*lastAlertAt = now
 }

@@ -33,6 +33,7 @@ func main() {
 	peerKey := flag.String("peer-key-sha256", "", "hex SHA-256 of the entry public key DER (exit mode)")
 	limit := flag.Int("max-connections", 256, "maximum simultaneous connections")
 	state := flag.String("state", "", "enrollment state directory")
+	observations := flag.String("relay-observations", "", "directory for authenticated relay certificate observations")
 	route := flag.String("route", "", "enrolled route ID (entry mode)")
 	url := flag.String("enrollment-url", "", "HTTPS enrollment endpoint (enroll mode)")
 	roots := flag.String("enrollment-ca", "", "optional HTTPS trust root (enroll mode)")
@@ -48,7 +49,7 @@ func main() {
 	store := enrollment.Store(*state)
 	switch *mode {
 	case "gateway-renewal":
-		runGatewayRenewal(*cert, *key, *signerCert, *signerKey, *serverName, *lifetime)
+		runGatewayRenewal(*cert, *key, *signerCert, *signerKey, *serverName, *lifetime, store, *observations)
 		return
 	case "renewal-alert-test":
 		if os.Getenv("SMTP_URL") == "" && os.Getenv("TELEGRAM_TOKEN") == "" {
@@ -103,6 +104,9 @@ func main() {
 	relay := tcpRelay{exit: *mode != "entry", target: *target, tls: active, route: *route}
 	if *mode == "gateway" {
 		relay.store = store
+		if *observations != "" {
+			relay.observations = &relayObservations{dir: *observations, routes: make(map[string]relayObservation)}
+		}
 	}
 	err = relay.serve(*listen, *limit)
 	if err != nil {
@@ -157,11 +161,12 @@ func relayTLS(mode, certPath, keyPath, caPath, serverName, peerKey string) (*tls
 }
 
 type tcpRelay struct {
-	exit   bool
-	target string
-	tls    *atomic.Pointer[tls.Config]
-	route  string
-	store  enrollment.Store
+	exit         bool
+	target       string
+	tls          *atomic.Pointer[tls.Config]
+	route        string
+	store        enrollment.Store
+	observations *relayObservations
 }
 
 func (r tcpRelay) serve(address string, limit int) error {
@@ -253,6 +258,9 @@ func (r tcpRelay) readRoute(conn *tls.Conn) string {
 	cert := conn.ConnectionState().PeerCertificates[0]
 	if enrollment.CertificateRoute(cert) != route || !r.store.Check(route, cert.RawSubjectPublicKeyInfo) {
 		return ""
+	}
+	if r.observations != nil {
+		r.observations.record(route, cert)
 	}
 	return route
 }

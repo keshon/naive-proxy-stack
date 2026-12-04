@@ -9,6 +9,12 @@ uid=${STACK_UID:-0}
 gid=${STACK_GID:-0}
 name=${ENROLLMENT_GATEWAY_NAME:?Set ENROLLMENT_GATEWAY_NAME in .env}
 
+observations=data/relay-observations
+[ ! -L "$observations" ] || { printf 'Relay observations directory must not be a symlink\n' >&2; exit 1; }
+if [ ! -d "$observations" ]; then
+    install -d -m 700 -o "$uid" -g "$gid" "$observations"
+fi
+
 if [ -d "$signer" ] || [ -d "$gateway" ]; then
     for file in "$signer/ca.pem" "$signer/ca.key" "$gateway/ca.pem" "$gateway/gateway.pem" "$gateway/gateway.key"; do
         [ -s "$file" ] || { printf 'Missing relay identity: %s\n' "$file" >&2; exit 1; }

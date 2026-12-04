@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -100,6 +101,34 @@ func (s Store) Lookup(address netip.Addr) (Peer, error) {
 		return Peer{}, errors.New("invalid enrolled peer")
 	}
 	return peer, nil
+}
+
+func (s Store) Peers() ([]Peer, error) {
+	entries, err := os.ReadDir(filepath.Join(string(s), "peers"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	var peers []Peer
+	for _, entry := range entries {
+		name, ok := strings.CutSuffix(entry.Name(), ".json")
+		if !ok {
+			continue
+		}
+		raw, err := hex.DecodeString(name)
+		if err != nil || len(raw) != 16 {
+			return nil, errors.New("invalid enrolled peer filename")
+		}
+		peer, err := s.Lookup(netip.AddrFrom16([16]byte(raw)))
+		if err != nil {
+			return nil, err
+		}
+		peers = append(peers, peer)
+	}
+	return peers, nil
 }
 
 func (s Store) Check(route string, publicKey []byte) bool {

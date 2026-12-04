@@ -240,7 +240,16 @@ and `TELEGRAM_CHAT_ID` to enable Telegram. Each channel is attempted independent
 Run `sh ctl renewal-alert-test` to send a message through every configured
 channel. Apply changes to the running service with `sh ctl up`. Delivery
 failures appear in `sh ctl logs`. A host or container that stops running needs
-external monitoring. Relay renewal failures are still logged on each relay.
+external monitoring. The gateway records the certificate presented by each authenticated entry.
+The renewal service includes the route ID and expiry in an alert when the last
+observed certificate has 21 days or less left. If an entry has never connected
+since monitoring was enabled, or its key changed, the service logs that coverage
+is missing. Open a fresh connection through the route to record its certificate.
+An idle entry can retain an old observation until its next handshake.
+
+The observations directory is `data/relay-observations/`. It contains no keys
+and is rebuilt as entries connect. The gateway writes it and the renewal service
+mounts it read-only.
 
 ### Private CA rotation
 
