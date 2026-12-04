@@ -150,6 +150,12 @@ fixed listeners and manually provisioned entries can stay in service alongside i
   the archive digest before loading it. This option needs `curl` and
   `sha256sum` on the entry and an image built for that host's architecture.
 
+For the packaged exit, set `STACK_PANEL=on` and `STACK_ENROLLMENT=on`,
+fill in the enrollment settings shown in `.env.example`, and run `sh ctl up`.
+The overlay runs the issuer and gateway in Compose and preserves existing
+relay identities. Keep the public gateway address and TLS name when moving
+an enrolled exit.
+
 The gateway must be the only workload with access to the private listener.
 For example, share Caddy's network namespace with the gateway, bind the
 listener to loopback, and leave that listener's port unpublished.
@@ -234,54 +240,19 @@ check fails. Add an expiry check such as
 to the renewal service if it does not already have one. This flags a CA with
 fewer than 90 days left.
 
-From the repository root on the exit, as root:
+Run `sh ctl renewal-install` as root after starting the enrollment services.
+This installs the daily renewal timer and its failure hook.
 
-```sh
-install -D -m 0755 deploy/exit/systemd/naive-renewal-alert \
-  /usr/local/libexec/naive-renewal-alert
-install -D -m 0644 deploy/exit/systemd/naive-renewal-alert@.service \
-  /etc/systemd/system/naive-renewal-alert@.service
-install -D -m 0644 deploy/exit/systemd/naive-gateway-renewal.service.d/alert.conf \
-  /etc/systemd/system/naive-gateway-renewal.service.d/alert.conf
-systemctl daemon-reload
-```
-
-The alert always writes to the journal. Set up SMTP and Telegram on the exit
-with root-owned files under `/etc/naive-renewal-alert/`. Create the directory
-with mode `0700` and the files with mode `0600`. Keep them outside the checkout.
-Either channel works on its own. If both are configured, both are attempted.
-
-For SMTP, use these two files:
-
-```ini
-# smtp.curl
-url = "smtp://smtp.example.com:587"
-user = "alerts@example.com:APP_PASSWORD"
-```
-
-```sh
-# smtp-addresses
-SMTP_FROM=alerts@example.com
-SMTP_TO=operator@example.com
-```
-
-The sender requires TLS. Use `smtps://smtp.example.com:465` if your provider
-uses implicit TLS. See the [curl SMTP options](https://curl.se/docs/manpage.html#--mail-from).
-
-For Telegram, start the bot in the destination chat and create
-`telegram.curl`. Use the token from BotFather and the chat ID:
-
-```ini
-url = "https://api.telegram.org/botBOT_TOKEN/sendMessage"
-data-urlencode = "chat_id=CHAT_ID"
-```
-
-See the [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage).
+Copy `.env.alerts.example` to `.env.alerts` beside `.env` and set mode `0600`.
+Set `SMTP_URL`, `SMTP_FROM` and `SMTP_TO` to enable SMTP. If authentication
+is required, set `SMTP_USER` and `SMTP_PASSWORD`. SMTP requires TLS.
+Set `TELEGRAM_TOKEN` and `TELEGRAM_CHAT_ID` to enable Telegram.
+Each configured channel is attempted independently.
 
 Send a test with `systemctl start naive-renewal-alert@delivery-test.service`
-and check the email inbox and Telegram chat. Delivery errors appear in
-`journalctl -t naive-renewal-alert`. Relay renewal retries are logged on each
-relay. A host or timer that stops running needs external monitoring.
+and check the inbox and chat. Delivery errors appear in
+`journalctl -t naive-renewal-alert`. Relay renewal retries are logged on
+each relay. A host or timer that stops running needs external monitoring.
 
 ### Private CA rotation
 

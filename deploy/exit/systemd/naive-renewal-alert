@@ -1,30 +1,44 @@
 #!/bin/sh
 set -eu
+umask 077
 
 message="NaiveProxy renewal failed on $1 ($2)"
-config=/etc/naive-renewal-alert
 status=0
 
-if [ -f "$config/smtp.curl" ]; then
-    if [ -z "${SMTP_FROM:-}" ] || [ -z "${SMTP_TO:-}" ]; then
-        logger -p daemon.err -t naive-renewal-alert 'SMTP sender or recipient is missing'
-        status=1
-    elif ! printf 'From: %s\r\nTo: %s\r\nDate: %s\r\nSubject: NaiveProxy renewal failed\r\n\r\n%s\r\n' \
-        "$SMTP_FROM" "$SMTP_TO" "$(LC_ALL=C date -Ru)" "$message" |
-        curl --disable --config "$config/smtp.curl" --proto '=smtp,smtps' --ssl-reqd \
-            --silent --max-time 15 --output /dev/null --mail-from "$SMTP_FROM" \
-            --mail-rcpt "$SMTP_TO" --upload-file - 2>/dev/null; then
-        logger -p daemon.err -t naive-renewal-alert 'SMTP delivery failed'
-        status=1
-    fi
-fi
+curl_setting() {
+    value=$(printf '%s' "$2" | sed 's/[\\"]/\\&/g')
+    printf '%s = "%s"\n' "$1" "$value"
+}
 
-if [ -f "$config/telegram.curl" ]; then
-    if ! curl --disable --config "$config/telegram.curl" --proto '=https' --fail \
-        --silent --max-time 15 --output /dev/null --data-urlencode "text=$message" 2>/dev/null; then
-        logger -p daemon.err -t naive-renewal-alert 'Telegram delivery failed'
-        status=1
-    fi
-fi
+send_smtp() (
+    [ -n "${SMTP_FROM:-}" ] && [ -n "${SMTP_TO:-}" ] || exit 1
+    mail=$(mktemp)
+    trap 'rm -f "$mail"' EXIT
+    printf 'From: %s\r\nTo: %s\r\nDate: %s\r\nSubject: NaiveProxy renewal failed\r\n\r\n%s\r\n' \
+        "$SMTP_FROM" "$SMTP_TO" "$(LC_ALL=C date -Ru)" "$message" > "$mail"
+    {
+        curl_setting url "$SMTP_URL"
+        if [ -n "${SMTP_USER:-}" ]; then
+            curl_setting user "$SMTP_USER:${SMTP_PASSWORD:-}"
+        fi
+    } | curl --disable --config - --proto '=smtp,smtps' --ssl-reqd --silent --max-time 15 \
+        --output /dev/null --mail-from "$SMTP_FROM" --mail-rcpt "$SMTP_TO" --upload-file "$mail" 2>/dev/null
+)
 
+send_telegram() {
+    [ -n "${TELEGRAM_CHAT_ID:-}" ] || return 1
+    curl_setting url "https://api.telegram.org/bot$TELEGRAM_TOKEN/sendMessage" |
+        curl --disable --config - --proto '=https' --fail --silent --max-time 15 \
+            --output /dev/null --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
+            --data-urlencode "text=$message" 2>/dev/null
+}
+
+if [ -n "${SMTP_URL:-}" ] && ! send_smtp; then
+    logger -p daemon.err -t naive-renewal-alert 'SMTP delivery failed'
+    status=1
+fi
+if [ -n "${TELEGRAM_TOKEN:-}" ] && ! send_telegram; then
+    logger -p daemon.err -t naive-renewal-alert 'Telegram delivery failed'
+    status=1
+fi
 exit "$status"

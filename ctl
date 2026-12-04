@@ -11,6 +11,7 @@ usage() {
         '  validate  Build image, validate Compose and Caddy; do not start services.' \
         '  up        Build, validate and start configured services.' \
         '  down      Stop this project; preserve certificates and credentials.' \
+        '  renewal-install  Install the gateway renewal timer and alert on this exit.' \
         '  topology  Print configured exit, relay and ingress mode.' \
         '  route create|edit ID LABEL HOP...  Save a named relay path.' \
         '  route rename ID LABEL             Change only a profile name.' \
@@ -72,7 +73,7 @@ case "$action" in
         esac
         ;;
     users) [ "$#" -eq 1 ] || die 'Usage: sh ctl users'; user_action=list ;;
-    setup|generate|validate|up|down|status|logs|client|check|topology)
+    setup|generate|validate|up|down|status|logs|client|check|topology|renewal-install)
         [ "$#" -le 1 ] || die 'Expected one command'
         ;;
     route)
@@ -251,6 +252,11 @@ case "$action" in
         ;;
 esac
 
+if [ "$action" = renewal-install ]; then
+    [ "${STACK_ENROLLMENT:-off}" = on ] || die 'Enable STACK_ENROLLMENT first'
+    exec sh "$ROOT/deploy/exit/systemd/install.sh" "$ROOT" "${STACK_UID:-0}" "${STACK_GID:-0}" "${ENROLLMENT_GATEWAY_NAME:-}"
+fi
+
 docker_required
 compose config --quiet
 case "$action" in
@@ -266,7 +272,10 @@ case "$action" in
         if [ "${STACK_ENROLLMENT:-off}" = on ]; then
             sh "$ROOT/deploy/exit/init-relay-pki.sh"
         fi
-        compose build
+        set -- naive auth
+        if [ "${STACK_PANEL:-off}" = on ]; then set -- "$@" panel; fi
+        if [ "${STACK_ENROLLMENT:-off}" = on ]; then set -- "$@" enrollment-issuer; fi
+        compose build "$@"
         validate_caddy
         [ "$action" != validate ] || exit 0
         compose up -d --wait --wait-timeout 180
