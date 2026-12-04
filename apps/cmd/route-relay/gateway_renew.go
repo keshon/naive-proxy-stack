@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-func renewGateway(certPath, keyPath, caPath, caKeyPath, name string, lifetime time.Duration, force bool) error {
+func renewGatewayWithSigner(certPath, keyPath string, signer signerFiles, name string, lifetime time.Duration, force bool) error {
 	if name == "" || lifetime < time.Minute || lifetime > 90*24*time.Hour {
 		return errors.New("gateway renewal requires a DNS name and a lifetime from one minute to 90 days")
 	}
@@ -28,7 +28,7 @@ func renewGateway(certPath, keyPath, caPath, caKeyPath, name string, lifetime ti
 		return err
 	}
 
-	ca, err := tls.LoadX509KeyPair(caPath, caKeyPath)
+	ca, err := signer.load(now)
 	if err != nil {
 		return err
 	}

@@ -43,13 +43,15 @@ func main() {
 	reloadInterval := flag.Duration("tls-reload-interval", 15*time.Second, "certificate and CA file check interval")
 	signerCert := flag.String("signer-cert", "", "local issuer certificate (renew-gateway mode)")
 	signerKey := flag.String("signer-key", "", "local issuer private key (renew-gateway mode)")
+	activeSigner := flag.String("active-signer", "", "optional atomic PEM containing the active CA certificate and key")
 	force := flag.Bool("force-renew", false, "renew a gateway certificate immediately (rotation)")
 	flag.Parse()
 
 	store := enrollment.Store(*state)
+	signer := signerFiles{cert: *signerCert, key: *signerKey, active: *activeSigner}
 	switch *mode {
 	case "gateway-renewal":
-		runGatewayRenewal(*cert, *key, *signerCert, *signerKey, *serverName, *lifetime, store, *observations)
+		runGatewayRenewal(*cert, *key, signer, *serverName, *lifetime, store, *observations)
 		return
 	case "renewal-alert-test":
 		if os.Getenv("SMTP_URL") == "" && os.Getenv("TELEGRAM_TOKEN") == "" {
@@ -61,12 +63,13 @@ func main() {
 		}
 		return
 	case "renew-gateway":
-		if err := renewGateway(*cert, *key, *signerCert, *signerKey, *serverName, *lifetime, *force); err != nil {
+		err := renewGatewayWithSigner(*cert, *key, signer, *serverName, *lifetime, *force)
+		if err != nil {
 			log.Fatal(err)
 		}
 		return
 	case "issuer":
-		if err := serveIssuer(*listen, *cert, *key, store, *lifetime); err != nil {
+		if err := serveIssuer(*listen, signerFiles{cert: *cert, key: *key, active: *activeSigner}, store, *lifetime); err != nil {
 			log.Fatal(err)
 		}
 		return

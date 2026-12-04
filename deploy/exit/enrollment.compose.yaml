@@ -14,7 +14,7 @@ services:
     restart: unless-stopped
     networks: [auth]
     user: "${STACK_UID:-0}:${STACK_GID:-0}"
-    command: [-mode, issuer, -listen, ":8082", -state, /peers, -cert, /signer/ca.pem, -key, /signer/ca.key]
+    command: [-mode, issuer, -listen, ":8082", -state, /peers, -cert, /signer/ca.pem, -key, /signer/ca.key, -active-signer, /signer/active.pem]
     volumes:
       - ./.state/relay-enrollment:/peers
       - ./data/relay-signer:/signer:ro
@@ -43,7 +43,7 @@ services:
     restart: unless-stopped
     networks: [renewal]
     user: "${STACK_UID:-0}:${STACK_GID:-0}"
-    command: [-mode, gateway-renewal, -server-name, "${ENROLLMENT_GATEWAY_NAME:-}", -cert, /keys/gateway.pem, -key, /keys/gateway.key, -signer-cert, /signer/ca.pem, -signer-key, /signer/ca.key, -state, /peers, -relay-observations, /observations]
+    command: [-mode, gateway-renewal, -server-name, "${ENROLLMENT_GATEWAY_NAME:-}", -cert, /keys/gateway.pem, -key, /keys/gateway.key, -signer-cert, /signer/ca.pem, -signer-key, /signer/ca.key, -active-signer, /signer/active.pem, -state, /peers, -relay-observations, /observations]
     env_file:
       - path: ./.env.alerts
         required: false

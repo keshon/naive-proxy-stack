@@ -21,27 +21,39 @@ import (
 	"naive-proxy-stack/internal/enrollment"
 )
 
-func serveIssuer(listen, cert, key string, store enrollment.Store, lifetime time.Duration) error {
+func serveIssuer(listen string, signer signerFiles, store enrollment.Store, lifetime time.Duration) error {
 	if listen == "" || store == "" || lifetime < time.Minute || lifetime > 90*24*time.Hour {
 		return errors.New("issuer requires a private listener, enrollment state and certificate lifetime from one minute to 90 days")
 	}
-	pair, err := tls.LoadX509KeyPair(cert, key)
+	_, err := signer.load(time.Now())
 	if err != nil {
 		return err
 	}
-	if pair.Leaf == nil || !pair.Leaf.IsCA {
-		return errors.New("issuer certificate must be a CA")
-	}
 
 	mux := http.NewServeMux()
-	issuer := enrollment.Issuer{Store: store, CA: pair, Lifetime: lifetime}
-	mux.Handle("POST /enroll", issuer)
-	mux.HandleFunc("POST /renew", issuer.Renew)
+	mux.HandleFunc("POST /enroll", issuerHandler(signer, store, lifetime, false))
+	mux.HandleFunc("POST /renew", issuerHandler(signer, store, lifetime, true))
 	server := http.Server{
 		Addr: listen, Handler: mux, ReadHeaderTimeout: 3 * time.Second,
 		ReadTimeout: 8 * time.Second, WriteTimeout: 8 * time.Second, MaxHeaderBytes: 8192,
 	}
 	return server.ListenAndServe()
+}
+
+func issuerHandler(signer signerFiles, store enrollment.Store, lifetime time.Duration, renew bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		pair, err := signer.load(time.Now())
+		if err != nil {
+			http.Error(w, "Relay signer unavailable.", http.StatusServiceUnavailable)
+			return
+		}
+		issuer := enrollment.Issuer{Store: store, CA: pair, Lifetime: lifetime}
+		if renew {
+			issuer.Renew(w, r)
+			return
+		}
+		issuer.ServeHTTP(w, r)
+	}
 }
 
 func enroll(endpoint, caPath, route, state string, stdin io.Reader) error {

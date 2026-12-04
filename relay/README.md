@@ -251,6 +251,13 @@ The observations directory is `data/relay-observations/`. It contains no keys
 and is rebuilt as entries connect. The gateway writes it and the renewal service
 mounts it read-only.
 
+The issuer and gateway renewal service can read an atomic signer file at
+`data/relay-signer/active.pem`. It must contain both the CA certificate and
+its matching private key. Existing installations continue using `ca.pem` and
+`ca.key` while the atomic file is absent. If the atomic file exists and is
+invalid, issuance stops until the file is corrected. The private key stays
+on the exit. Publishing an active signer does not publish trust to the relays.
+
 ### Private CA rotation
 
 Keep the public TLS hostname, route IDs, profile endpoints, and subscription

@@ -80,7 +80,7 @@ func TestGatewayRenewalUsesExistingKey(t *testing.T) {
 	writeTestPEM(t, cert, "CERTIFICATE", der)
 	writeTestKey(t, key, gateway)
 
-	err = renewGateway(cert, key, caCert, caKey, name, 90*24*time.Hour, false)
+	err = renewGatewayWithSigner(cert, key, signerFiles{cert: caCert, key: caKey}, name, 90*24*time.Hour, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestGatewayRenewalUsesExistingKey(t *testing.T) {
 	if err != nil || !renewed.Leaf.NotAfter.After(before) || !gateway.PublicKey.Equal(renewed.Leaf.PublicKey) {
 		t.Fatalf("unexpected renewed certificate: %v", err)
 	}
-	err = checkSigner(caCert, caKey, now.Add(11*24*time.Hour))
+	err = checkSigner(signerFiles{cert: caCert, key: caKey}, now.Add(11*24*time.Hour))
 	if err == nil {
 		t.Fatal("expected near-expiry CA warning")
 	}

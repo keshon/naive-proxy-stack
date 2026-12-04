@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"log"
@@ -17,15 +16,15 @@ const gatewayCheckInterval = 24 * time.Hour
 const gatewayRetryInterval = time.Hour
 const signerWarningWindow = 90 * 24 * time.Hour
 
-func runGatewayRenewal(cert, key, signer, signerKey, name string, lifetime time.Duration, store enrollment.Store, observations string) {
+func runGatewayRenewal(cert, key string, signer signerFiles, name string, lifetime time.Duration, store enrollment.Store, observations string) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
 	var lastRelayAlert string
 	var lastRelayAlertAt time.Time
 	check := func() error {
-		renewal := renewGateway(cert, key, signer, signerKey, name, lifetime, false)
-		signerHealth := checkSigner(signer, signerKey, time.Now())
+		renewal := renewGatewayWithSigner(cert, key, signer, name, lifetime, false)
+		signerHealth := checkSigner(signer, time.Now())
 		if observations != "" {
 			reportRelayCertificates(ctx, store, observations, &lastRelayAlert, &lastRelayAlertAt)
 		}
@@ -43,13 +42,10 @@ func runGatewayRenewal(cert, key, signer, signerKey, name string, lifetime time.
 	checkGatewayOnSchedule(ctx, gatewayCheckInterval, gatewayRetryInterval, check, report)
 }
 
-func checkSigner(cert, key string, now time.Time) error {
-	pair, err := tls.LoadX509KeyPair(cert, key)
+func checkSigner(signer signerFiles, now time.Time) error {
+	pair, err := signer.load(now)
 	if err != nil {
 		return fmt.Errorf("load relay CA: %w", err)
-	}
-	if !pair.Leaf.IsCA || now.Before(pair.Leaf.NotBefore) {
-		return errors.New("relay CA is not valid")
 	}
 	if !pair.Leaf.NotAfter.After(now.Add(signerWarningWindow)) {
 		return fmt.Errorf("relay CA expires at %s", pair.Leaf.NotAfter.UTC().Format(time.RFC3339))
