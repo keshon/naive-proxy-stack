@@ -81,7 +81,7 @@ func main() {
 	if enrollment != nil {
 		enrollment.probeCA = *probeCA
 	}
-	exits, err := configureExitPolicies(rootPath, *exitSigner)
+	exits, err := configureExitPolicies(rootPath, *exitSigner, *publicHost)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -111,6 +111,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("POST /setup/relay-invitations/{id}", p.inviteRelay)
 	mux.HandleFunc("GET /operations/{id}", p.operation)
 	if p.exits != nil {
+		mux.HandleFunc("GET /setup/exits", p.exits.list)
 		mux.HandleFunc("POST /setup/exits/{id}", p.exits.register)
 		mux.HandleFunc("GET /setup/exits/{id}", p.exits.status)
 		mux.HandleFunc("GET /exit-policy/{id}", p.exits.serve)

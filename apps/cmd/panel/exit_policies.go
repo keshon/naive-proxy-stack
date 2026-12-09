@@ -24,19 +24,21 @@ import (
 var exitID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
 type exitPolicies struct {
-	mu       sync.Mutex
-	dir      string
-	registry string
-	key      ed25519.PrivateKey
+	mu         sync.Mutex
+	dir        string
+	registry   string
+	publicHost string
+	key        ed25519.PrivateKey
 }
 
 type registeredExit struct {
 	TokenHash string
 	Logins    []string
 	Applied   uint64
+	Published uint64
 }
 
-func configureExitPolicies(root, keyPath string) (*exitPolicies, error) {
+func configureExitPolicies(root, keyPath, publicHost string) (*exitPolicies, error) {
 	if keyPath == "" {
 		return nil, nil
 	}
@@ -53,7 +55,7 @@ func configureExitPolicies(root, keyPath string) (*exitPolicies, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &exitPolicies{dir: dir, registry: filepath.Join(root, ".state", "users"), key: key}, nil
+	return &exitPolicies{dir: dir, publicHost: publicHost, registry: filepath.Join(root, ".state", "users"), key: key}, nil
 }
 
 func (p *exitPolicies) register(w http.ResponseWriter, r *http.Request) {
@@ -103,11 +105,46 @@ func (p *exitPolicies) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	public := p.key.Public().(ed25519.PublicKey)
+	policyURL := ""
+	if p.publicHost != "" {
+		policyURL = "https://" + p.publicHost + "/exit-policy/" + id
+	}
 	writeJSON(w, http.StatusCreated, struct {
 		ID        string `json:"id"`
 		Token     string `json:"token"`
 		PublicKey string `json:"publicKey"`
-	}{id, token, hex.EncodeToString(public)})
+		PolicyURL string `json:"policyURL,omitempty"`
+	}{id, token, hex.EncodeToString(public), policyURL})
+}
+
+type exitStatus struct {
+	ID        string `json:"id"`
+	Applied   uint64 `json:"applied"`
+	Published uint64 `json:"published"`
+}
+
+func (p *exitPolicies) list(w http.ResponseWriter, _ *http.Request) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	files, err := os.ReadDir(p.dir)
+	if err != nil {
+		http.Error(w, "Exit registry unavailable.", http.StatusServiceUnavailable)
+		return
+	}
+	exits := []exitStatus{}
+	for _, file := range files {
+		id, matches := strings.CutSuffix(file.Name(), ".registration")
+		if !matches || !exitID.MatchString(id) {
+			continue
+		}
+		record, err := p.load(id)
+		if err != nil {
+			http.Error(w, "Exit registry unavailable.", http.StatusServiceUnavailable)
+			return
+		}
+		exits = append(exits, exitStatus{id, record.Applied, record.Published})
+	}
+	writeJSON(w, http.StatusOK, exits)
 }
 
 func (p *exitPolicies) status(w http.ResponseWriter, r *http.Request) {
@@ -156,8 +193,13 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ack, err := strconv.ParseUint(r.Header.Get("X-Applied-Policy"), 10, 64)
+	changed := record.Published != version
+	record.Published = version
 	if err == nil && ack <= version && ack > record.Applied {
 		record.Applied = ack
+		changed = true
+	}
+	if changed {
 		data, err := json.Marshal(record)
 		if err != nil || nodepolicy.WritePrivate(p.registration(id), data) != nil {
 			http.Error(w, "Could not save exit acknowledgement.", http.StatusServiceUnavailable)

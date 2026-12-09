@@ -46,6 +46,8 @@ const userPath = name => 'users/' + encodeURIComponent(name);
 const api = {
   list: () => request('details'),
   setup: () => request('setup'),
+  exits: () => request('setup/exits'),
+  registerExit: (id, users) => request('setup/exits/' + encodeURIComponent(id), { users }),
   saveRoute: draft => request('setup/routes', draft),
   inviteRelay: route => request('setup/relay-invitations/' + encodeURIComponent(route), {}),
   setUserRoutes: (name, policy) => change(userPath(name) + '/routes', policy),
@@ -110,7 +112,7 @@ function showSession(active) {
     }
     $('#toast').classList.remove('show');
     $('#toast').textContent = '';
-    for (const id of ['#dlg', '#link-dialog', '#profiles-dialog', '#route-dialog', '#user-routes-dialog']) {
+    for (const id of ['#dlg', '#link-dialog', '#profiles-dialog', '#route-dialog', '#user-routes-dialog', '#exit-dialog']) {
       const dialog = $(id);
       if (dialog.open) {
         if (id === '#dlg') $('#dlgCancel').click();
@@ -118,6 +120,8 @@ function showSession(active) {
       }
     }
     $('#link-value').value = '';
+    $('#exit-settings').value = '';
+    $('#exit-nodes').hidden = true;
     render();
   }
 }
@@ -148,11 +152,95 @@ async function showView(view) {
     if (request !== setupRequest || !signedIn) return;
     setupConfig = config;
     renderTopology(config);
+    void loadExits(request);
     status.textContent = '';
   } catch {
     if (request === setupRequest && signedIn) showUnavailable('setup');
   }
 }
+
+async function loadExits(request = setupRequest) {
+  const section = $('#exit-nodes');
+  const status = $('#exit-status');
+  try {
+    const exits = await api.exits();
+    if (request !== setupRequest || !signedIn) return;
+    section.hidden = false;
+    status.textContent = exits.length ? '' : 'No exit nodes registered.';
+    $('#exit-list').replaceChildren(...exits.map(exit => {
+      const row = document.createElement('li');
+      let state = 'Waiting for first policy request';
+      if (exit.published > 0) {
+        state = exit.applied === exit.published
+          ? `Applied policy ${exit.applied}`
+          : `Applied ${exit.applied || 'none'}, published ${exit.published}`;
+      }
+      row.textContent = `${exit.id} — ${state}`;
+      return row;
+    }));
+  } catch (error) {
+    if (request !== setupRequest) return;
+    if (error.status === 404) section.hidden = true;
+    else status.textContent = error.message;
+  }
+}
+
+$('#refresh-exits').addEventListener('click', () => void loadExits());
+$('#add-exit').addEventListener('click', () => {
+  const list = $('#exit-users');
+  list.querySelectorAll('label').forEach(label => label.remove());
+  for (const user of users) {
+    const label = document.createElement('label');
+    label.className = 'check';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.value = user.name;
+    label.append(checkbox, document.createTextNode(user.name));
+    list.append(label);
+  }
+  $('#exit-id').value = '';
+  $('#exit-id').disabled = false;
+  list.hidden = false;
+  $('#exit-error').textContent = '';
+  $('#exit-settings').value = '';
+  $('#exit-credentials').hidden = true;
+  $('#exit-register').hidden = false;
+  $('#exit-dialog').showModal();
+});
+$('#exit-close').addEventListener('click', () => $('#exit-dialog').close());
+$('#exit-dialog').addEventListener('close', () => { $('#exit-settings').value = ''; });
+$('#exit-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const id = $('#exit-id').value.trim();
+  const allowed = [...$('#exit-users').querySelectorAll('input:checked')].map(input => input.value);
+  const error = $('#exit-error');
+  if (!allowed.length) { error.textContent = 'Select at least one user.'; return; }
+  const button = $('#exit-register');
+  button.disabled = true;
+  error.textContent = '';
+  try {
+    const exit = await api.registerExit(id, allowed);
+    if (!$('#exit-dialog').open) return;
+    $('#exit-settings').value = [
+      `EXIT_NODE_ID=${exit.id}`,
+      `EXIT_NODE_POLICY_URL=${exit.policyURL || 'https://MASTER_HOST/exit-policy/' + exit.id}`,
+      `EXIT_NODE_TOKEN=${exit.token}`,
+      '',
+      'data/node-policy/public.key',
+      exit.publicKey,
+    ].join('\n');
+    $('#exit-credentials').hidden = false;
+    $('#exit-users').hidden = true;
+    $('#exit-id').disabled = true;
+    button.hidden = true;
+    $('#exit-settings').focus();
+    void loadExits();
+  } catch (failure) {
+    error.textContent = failure.message;
+  } finally {
+    button.disabled = false;
+  }
+});
 
 const routeLabel = (id, labels = {}) => Object.hasOwn(labels, id) ? labels[id] : id === 'relay' ? 'Two-hop' : id === 'direct' ? 'Direct' : id;
 const configuredRoutes = ({ routes, labels }) => [{ id: 'direct', hops: [] }, ...routes].map(route => ({ ...route, label: routeLabel(route.id, labels) }));

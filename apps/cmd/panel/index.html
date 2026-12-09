@@ -96,6 +96,15 @@
     </div>
     <p id="setup-status" class="setup-status" role="status"></p>
     <div id="topology"></div>
+    <section id="exit-nodes" hidden>
+      <h2>Exit nodes</h2>
+      <div class="route-toolbar">
+        <button class="btn primary" type="button" id="add-exit">Add exit</button>
+        <button class="btn" type="button" id="refresh-exits">Refresh</button>
+      </div>
+      <p id="exit-status" role="status"></p>
+      <ul id="exit-list"></ul>
+    </section>
   </section>
 </main>
 
@@ -117,6 +126,23 @@
     <button class="btn primary" type="submit" id="dlgOk"></button>
   </div>
 </form></dialog>
+<dialog id="exit-dialog" aria-labelledby="exit-title">
+  <form id="exit-form">
+    <h2 id="exit-title">Add exit</h2>
+    <label class="bm-field"><span>Exit ID</span>
+      <input id="exit-id" required autocomplete="off" maxlength="63" pattern="[a-z][a-z0-9-]*">
+    </label>
+    <fieldset id="exit-users"><legend>Users allowed on this exit</legend></fieldset>
+    <label id="exit-credentials" class="bm-field" hidden><span>Copy these settings to the exit. The token is shown once.</span>
+      <textarea id="exit-settings" rows="6" readonly autocomplete="off"></textarea>
+    </label>
+    <p id="exit-error" class="err" role="alert"></p>
+    <div class="dlg-foot">
+      <button class="btn" type="button" id="exit-close">Close</button>
+      <button class="btn primary" type="submit" id="exit-register">Register exit</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="route-dialog" aria-labelledby="route-title">
   <form id="route-form" novalidate>
     <h2 id="route-title"></h2>

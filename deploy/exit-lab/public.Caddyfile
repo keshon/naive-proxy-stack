@@ -14,5 +14,12 @@ https://:18446, https://{$EXIT_PUBLIC_DOMAIN}:18446 {
 	handle /subscriptions/* {
 		reverse_proxy panel:8090
 	}
+	@exitPolicy {
+		method GET
+		path /exit-policy/*
+	}
+	handle @exitPolicy {
+		reverse_proxy panel:8090
+	}
 	reverse_proxy site:8080
 }

@@ -31,7 +31,7 @@ func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exits, err := configureExitPolicies(root, key)
+	exits, err := configureExitPolicies(root, key, "example.test")
 	if err != nil {
 		t.Fatal(err)
 	}
