@@ -258,7 +258,17 @@ func (p *panel) setup(w http.ResponseWriter, r *http.Request) {
 	routes := make([]route, 0, len(lines)-1)
 	labels := make(map[string]string)
 	nodeLabels := make(map[string]string)
+	relayExits := make(map[string][2]string)
 	for _, line := range lines[1:] {
+		if strings.HasPrefix(line, "@relay-exit\t") {
+			record := strings.Split(line, "\t")
+			if len(record) != 4 {
+				http.Error(w, "Unexpected relay exit.", http.StatusInternalServerError)
+				return
+			}
+			relayExits[record[1]] = [2]string{record[2], record[3]}
+			continue
+		}
 		if strings.HasPrefix(line, "@exit-route\t") {
 			record := strings.Split(line, "\t")
 			if len(record) != 4 {
@@ -292,6 +302,11 @@ func (p *panel) setup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		routes = append(routes, route{ID: parts[0], Hops: parts[1:], ExitID: "local"})
+	}
+	for i := range routes {
+		if target, ok := relayExits[routes[i].ID]; ok {
+			routes[i].ExitID, routes[i].Host = target[0], target[1]
+		}
 	}
 
 	writeJSON(w, http.StatusOK, struct {

@@ -1,0 +1,62 @@
+x-relay: &relay
+  image: naive-route-relay:local
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  exit-node:
+    environment:
+      EXIT_RELAY_PORT: "${EXIT_RELAY_PORT:-17442}"
+
+  naive:
+    ports:
+      - "${EXIT_BIND:-127.0.0.1}:${EXIT_RELAY_PORT:-17442}:17442/tcp"
+    volumes:
+      - ./relay.Caddyfile:/etc/caddy/Caddyfile:ro
+
+  auth:
+    command: [-listen, ":8081", -enrollment-state, /peers, -exit-policy-state, /state]
+    volumes:
+      - ../../../.state/relay-enrollment:/peers:ro
+
+  enrollment-issuer:
+    <<: *relay
+    build:
+      context: ../../..
+      target: route-relay
+    command: [-mode, issuer, -listen, ":8082", -state, /peers, -cert, /signer/ca.pem, -key, /signer/ca.key, -active-signer, /signer/rotation/active.pem, -rotation-state, /rotation, -exit-policy-state, /state]
+    networks: [access]
+    volumes:
+      - state:/state:ro
+      - ../../../.state/relay-enrollment:/peers
+      - ../../../data/relay-signer:/signer:ro
+      - ../../../data/relay-rotation:/rotation
+
+  enrollment-gateway:
+    <<: *relay
+    network_mode: service:naive
+    command: [-mode, gateway, -listen, ":17442", -target, "127.0.0.1:9444", -state, /peers, -cert, /keys/gateway.pem, -key, /keys/gateway.key, -ca, /keys/ca.pem, -relay-observations, /observations]
+    volumes:
+      - ../../../.state/relay-enrollment:/peers:ro
+      - ../../../data/relay-gateway:/keys:ro
+      - ../../../data/relay-observations:/observations
+
+  gateway-renewal:
+    <<: *relay
+    command: [-mode, gateway-renewal, -server-name, "${ENROLLMENT_GATEWAY_NAME:?Set the managed exit hostname}", -cert, /keys/gateway.pem, -key, /keys/gateway.key, -signer-cert, /signer/ca.pem, -signer-key, /signer/ca.key, -active-signer, /signer/rotation/active.pem, -state, /peers, -relay-observations, /observations, -rotation-state, /rotation]
+    networks: [renewal]
+    env_file:
+      - path: ../../../.env.alerts
+        required: false
+    volumes:
+      - ../../../data/relay-gateway:/keys
+      - ../../../.state/relay-enrollment:/peers:ro
+      - ../../../data/relay-observations:/observations:ro
+      - ../../../data/relay-signer:/signer:ro
+      - ../../../data/relay-signer/rotation:/signer/rotation
+      - ../../../data/relay-rotation:/rotation
+
+networks:
+  renewal: {}

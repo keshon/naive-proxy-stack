@@ -39,7 +39,6 @@
         <p class="graph-intro" id="instruction" role="status"></p>
       </div>
       <div class="graph-actions">
-        <button class="bm-btn bm-sm flow-toggle" type="button" id="flow-toggle">Pause flow</button>
         <button class="bm-btn bm-sm" type="button" id="large-example" aria-pressed="false">Large example</button>
       </div>
     </div>
@@ -436,12 +435,6 @@ $('#apply').onclick = () => {
   active = proposed;
   applied = true;
   finishReview();
-};
-$('#flow-toggle').onclick = () => {
-  const panel = $('#topology');
-  const paused = panel.dataset.paused !== 'true';
-  panel.dataset.paused = String(paused);
-  $('#flow-toggle').textContent = paused ? 'Resume flow' : 'Pause flow';
 };
 
 function refreshCamera() {

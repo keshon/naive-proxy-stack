@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -19,9 +20,10 @@ import (
 	"time"
 
 	"naive-proxy-stack/internal/enrollment"
+	"naive-proxy-stack/internal/nodepolicy"
 )
 
-func serveIssuer(listen string, signer signerFiles, store enrollment.Store, lifetime time.Duration, rotation string) error {
+func serveIssuer(listen string, signer signerFiles, store enrollment.Store, lifetime time.Duration, rotation, exitPolicy string) error {
 	if listen == "" || store == "" || lifetime < time.Minute || lifetime > 90*24*time.Hour {
 		return errors.New("issuer requires a private listener, enrollment state and certificate lifetime from one minute to 90 days")
 	}
@@ -33,11 +35,49 @@ func serveIssuer(listen string, signer signerFiles, store enrollment.Store, life
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /enroll", issuerHandler(signer, store, lifetime, false, rotation))
 	mux.HandleFunc("POST /renew", issuerHandler(signer, store, lifetime, true, rotation))
+	if exitPolicy != "" {
+		mux.HandleFunc("POST /invite/{route}", relayControl(exitPolicy, store, true))
+		mux.HandleFunc("GET /peer/{route}", relayControl(exitPolicy, store, false))
+	}
 	server := http.Server{
 		Addr: listen, Handler: mux, ReadHeaderTimeout: 3 * time.Second,
 		ReadTimeout: 8 * time.Second, WriteTimeout: 8 * time.Second, MaxHeaderBytes: 8192,
 	}
 	return server.ListenAndServe()
+}
+
+func relayControl(dir string, store enrollment.Store, invite bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		snapshot, err := nodepolicy.Installed(dir)
+		values := r.Header.Values("Authorization")
+		if err != nil || len(snapshot.RelayControl) != 64 || len(values) != 1 ||
+			subtle.ConstantTimeCompare([]byte(values[0]), []byte("Bearer "+snapshot.RelayControl)) != 1 {
+			http.Error(w, "Forbidden.", http.StatusForbidden)
+			return
+		}
+		route := r.PathValue("route")
+		if !enrollment.ValidRoute(route) {
+			http.Error(w, "Invalid route ID.", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		if invite {
+			token, err := store.Invite(route, time.Now())
+			if err != nil {
+				http.Error(w, "Route already enrolled or invitation unavailable.", http.StatusConflict)
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]string{"token": token})
+			return
+		}
+		peer, err := store.Lookup(enrollment.Address(route))
+		if err != nil || peer.Route != route {
+			http.NotFound(w, r)
+			return
+		}
+		json.NewEncoder(w).Encode(peer)
+	}
 }
 
 func issuerHandler(signer signerFiles, store enrollment.Store, lifetime time.Duration, renew bool, rotation string) http.HandlerFunc {

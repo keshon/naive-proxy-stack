@@ -17,11 +17,12 @@ import (
 )
 
 type policySource struct {
-	URL   *url.URL
-	Token string
-	Dir   string
-	Node  string
-	Key   ed25519.PublicKey
+	URL       *url.URL
+	Token     string
+	Dir       string
+	Node      string
+	Key       ed25519.PublicKey
+	RelayPort uint16
 }
 
 func syncPolicies(ctx context.Context, interval time.Duration, source policySource, protocols []exit.Protocol) {
@@ -75,6 +76,9 @@ func (s policySource) fetch(ctx context.Context, client *http.Client, applied ui
 	}
 	request.Header.Set("Authorization", "Bearer "+s.Token)
 	request.Header.Set("X-Applied-Policy", fmt.Sprint(applied))
+	if s.RelayPort != 0 {
+		request.Header.Set("X-Relay-Gateway-Port", fmt.Sprint(s.RelayPort))
+	}
 	response, err := client.Do(request)
 	if err != nil {
 		return nodepolicy.Snapshot{}, errors.New("policy master unavailable")

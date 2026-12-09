@@ -103,14 +103,14 @@ share_link() {
         if [ "$1" = direct ]; then
             printf 'naive+https://%s:%s@%s:443#%s\n' "$login" "$secret" "$NAIVE_DOMAIN" "$fragment"
         else
-            printf 'naive+https://%s:%s@%s?sni=%s#%s\n' "$login" "$secret" "$2" "$NAIVE_DOMAIN" "$fragment"
+            printf 'naive+https://%s:%s@%s?sni=%s#%s\n' "$login" "$secret" "$2" "${3:-$NAIVE_DOMAIN}" "$fragment"
         fi
         return
     fi
     case "$1" in
         direct) printf 'naive+https://%s:%s@%s:443#NaiveProxy-%s\n' "$login" "$secret" "$NAIVE_DOMAIN" "$name" ;;
         relay) printf 'naive+https://%s:%s@%s?sni=%s#NaiveProxy-%s-2hop\n' "$login" "$secret" "$2" "$NAIVE_DOMAIN" "$name" ;;
-        *) printf 'naive+https://%s:%s@%s?sni=%s#NaiveProxy-%s-via-%s\n' "$login" "$secret" "$2" "$NAIVE_DOMAIN" "$name" "$1" ;;
+        *) printf 'naive+https://%s:%s@%s?sni=%s#NaiveProxy-%s-via-%s\n' "$login" "$secret" "$2" "${3:-$NAIVE_DOMAIN}" "$name" "$1" ;;
     esac
 }
 
@@ -197,8 +197,12 @@ EOF
     while read -r route_id entry following; do
         [ "$route_id" != relay ] && route_allowed "$route_id" || continue
         link_tmp=$(mktemp "$target/.link.XXXXXX") || return 1
-        share_link "$route_id" "$entry" > "$link_tmp" || return 1
-        mv "$link_tmp" "$target/share-link-route-$route_id.txt" || return 1
+        if relay_route_link "$route_id" "$entry" > "$link_tmp"; then
+            mv "$link_tmp" "$target/share-link-route-$route_id.txt" || return 1
+        else
+            [ "$?" -eq 2 ] || return 1
+            rm -f "$link_tmp"
+        fi
     done <<EOF
 $routes
 EOF
@@ -314,7 +318,7 @@ EOF
                 fi
                 entry=$(printf '%s\n' "$routes" | awk -v id="$profile_route" '$1==id {print $2; exit}')
                 [ -n "$entry" ] || die "Unknown route: $profile_route"
-                share_link "$profile_route" "$entry" ;;
+                relay_route_link "$profile_route" "$entry" || die "Route is not allowed: $profile_route" ;;
         esac
         return
     fi

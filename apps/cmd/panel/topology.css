@@ -97,10 +97,9 @@
 .wire .cable { stroke-width: 2; opacity: .56; }
 .wire.draft .cable { stroke-dasharray: 2 5; opacity: .74; }
 .wire .pulse { stroke-width: 3; stroke-dasharray: 9 47; animation: flow 1.5s linear infinite; }
-.graph-panel[data-paused="true"] .pulse { animation-play-state: paused; }
 @keyframes flow { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -56; } }
 @media (prefers-reduced-motion: reduce) {
-  .wire .pulse, .flow-toggle { display: none; }
+  .wire .pulse { display: none; }
 }
 :is(.graph-node, .mobile-node) {
   --node-radius: 10px;

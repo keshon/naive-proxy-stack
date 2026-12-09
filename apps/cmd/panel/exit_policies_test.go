@@ -72,10 +72,12 @@ func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 		t.Fatal("invalid or repeatable registration")
 	}
 
+	relayPort := ""
 	fetch := func(token, ack string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, "http://example.test/exit-policy/"+id, nil)
 		r.Header.Set("Authorization", "Bearer "+token)
 		r.Header.Set("X-Applied-Policy", ack)
+		r.Header.Set("X-Relay-Gateway-Port", relayPort)
 		w := httptest.NewRecorder()
 		panel.ServeHTTP(w, r)
 		return w
@@ -111,5 +113,16 @@ func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 	record, err := exits.load(id)
 	if err != nil || record.Applied != 2 || record.TokenHash == selected.Token {
 		t.Fatal("wrong persisted registration state")
+	}
+	relayPort = "17442"
+	apply("2", 3)
+	record, err = exits.load(id)
+	if err != nil || record.RelayPort != 17442 || record.RelayVersion != 3 || record.Applied != 2 {
+		t.Fatal("relay capability must wait for the signed policy acknowledgement")
+	}
+	apply("3", 3)
+	snapshot, err := nodepolicy.Installed(exit)
+	if err != nil || len(snapshot.RelayControl) != 64 || snapshot.RelayControl != record.RelayControl {
+		t.Fatal("exit did not install its private relay control token")
 	}
 }

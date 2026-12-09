@@ -214,4 +214,19 @@ rm routes.conf
 sh ctl client >/dev/null
 test ! -e clients/mom/share-link-route-chain.txt || fail 'Removed route left a generated export'
 
+login=$(awk -F: '$1=="mom" {print $2}' .state/users)
+sh ctl route exit remote-direct 'Remote direct' remote exit.example.com "$login"
+sh ctl route create-to remote-relay 'Remote relay' remote 192.0.2.40
+sh ctl user link mom remote-relay > "$work/remote-link"
+grep -Fq '@192.0.2.40:443?sni=exit.example.com' "$work/remote-link" || fail 'Remote relay uses the wrong exit hostname'
+cmp "$work/remote-link" clients/mom/share-link-route-remote-relay.txt || fail 'Remote relay exports differ'
+reject user link renamed remote-relay
+reject route create-to missing 'Missing exit' other 192.0.2.41
+reject route create local-chain 'Conflicting upstreams' 192.0.2.41 192.0.2.40
+sh ctl route edit remote-relay 'Remote relay' 192.0.2.42
+sh ctl user link mom remote-relay > "$work/remote-link"
+grep -Fq '@192.0.2.42:443?sni=exit.example.com' "$work/remote-link" || fail 'Edit lost the managed exit assignment'
+sh ctl topology | grep -Eq '^@relay-exit[[:space:]]+remote-relay[[:space:]]+remote[[:space:]]+exit.example.com$' ||
+    fail 'Topology omitted remote relay assignment'
+
 printf 'PASS: generation, migration, users, rollback, lifecycle and external mode\n'

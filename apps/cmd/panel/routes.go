@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -90,6 +91,30 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
 
+	if p.exits != nil && input.Action == "edit" {
+		routes, err := readExitRoutes(p.exits.registry)
+		if err != nil {
+			http.Error(w, "Could not read the current exit assignment.", http.StatusServiceUnavailable)
+			return
+		}
+		assignment := "local"
+		for node, spec := range routes {
+			if slices.Contains(spec.Relays, input.ID) {
+				assignment = node
+				break
+			}
+		}
+		if input.ExitID != "" && input.ExitID != assignment {
+			http.Error(w, "Create a new route to enroll an entry at a different exit.", http.StatusConflict)
+			return
+		}
+		input.ExitID = assignment
+	}
+	if input.ExitID != "" && input.ExitID != "local" {
+		p.saveManagedRelay(w, ctx, input.Action, input.ID, label, input.ExitID, input.Hops)
+		return
+	}
+
 	verify := p.enrollment != nil && input.Action == "create"
 	if p.enrollment != nil && input.Action == "edit" {
 		_, lookupErr := p.enrollment.store.Lookup(enrollment.Address(input.ID))
@@ -112,6 +137,34 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	args := append([]string{"route", input.Action, input.ID, label}, input.Hops...)
 	p.writeRoute(w, args)
+}
+
+func (p *panel) saveManagedRelay(w http.ResponseWriter, ctx context.Context, action, id, label, exitID string, hops []string) {
+	if p.enrollment == nil || (action != "create" && action != "edit") || len(hops) == 0 || id == "relay" {
+		http.Error(w, "Choose an enrolled relay route and a managed exit.", http.StatusBadRequest)
+		return
+	}
+	target, err := p.relayExit(exitID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	var peer enrollment.Peer
+	err = target.control(ctx, http.MethodGet, "peer", id, &peer)
+	if err != nil || peer.Route != id || !archiveDigest.MatchString(peer.Key) {
+		http.Error(w, "Enroll the entry on the selected exit before saving.", http.StatusConflict)
+		return
+	}
+	err = p.enrollment.verifyEntry(ctx, "https://"+target.host, id, hops[0], peer.Key)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	args := []string{"route", action, id, label}
+	if action == "create" {
+		args = []string{"route", "create-to", id, label, exitID}
+	}
+	p.writeRoute(w, append(args, hops...))
 }
 
 func (p *panel) renameNode(w http.ResponseWriter, r *http.Request) {
@@ -163,42 +216,94 @@ func validExitHostname(host string) bool {
 	return true
 }
 
-// A managed exit's listener enforces direct access locally. The master
-// translates the selected route grant to that local capability.
-func exitRouteRegistry(path, node, registry string) (string, error) {
+type exitRoute struct {
+	ID     string
+	Host   string
+	Logins string
+	Relays []string
+}
+
+func readExitRoutes(path string) (map[string]exitRoute, error) {
 	file, err := os.ReadFile(filepath.Join(filepath.Dir(path), "routes.conf"))
 	if errors.Is(err, os.ErrNotExist) {
 		file, err = os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(path)), "routes.conf"))
 	}
 	if errors.Is(err, os.ErrNotExist) {
-		return registry, nil
+		return map[string]exitRoute{}, nil
 	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
+	routes := make(map[string]exitRoute)
+	relays := make(map[string][]string)
 	for _, line := range strings.Split(string(file), "\n") {
 		entry := strings.Fields(line)
-		if len(entry) != 6 || entry[0] != "#" || entry[1] != "exit-route" || entry[3] != node {
+		if len(entry) < 2 || entry[0] != "#" {
 			continue
 		}
-		allowed := "," + entry[5] + ","
-		route := "," + entry[2] + ","
-		var selected strings.Builder
-		for _, row := range strings.Split(registry, "\n") {
-			fields := strings.Split(row, ":")
-			if len(fields) < 3 || !strings.Contains(allowed, ","+fields[1]+",") {
-				continue
+		switch entry[1] {
+		case "exit-route":
+			if len(entry) != 6 {
+				return nil, errors.New("invalid exit route record")
 			}
-			if len(fields) == 7 {
-				if !strings.Contains(","+fields[6]+",", route) {
-					continue
-				}
-				fields[6] = "direct"
+			routes[entry[3]] = exitRoute{ID: entry[2], Host: entry[4], Logins: entry[5]}
+		case "relay-exit":
+			if len(entry) < 5 || len(entry) > 12 {
+				return nil, errors.New("invalid relay exit record")
 			}
-			selected.WriteString(strings.Join(fields, ":") + "\n")
+			relays[entry[3]] = append(relays[entry[3]], entry[2])
 		}
-		return selected.String(), nil
 	}
-	return registry, nil
+	for node, ids := range relays {
+		route, exists := routes[node]
+		if !exists {
+			return nil, errors.New("relay route references an unknown exit")
+		}
+		route.Relays = ids
+		routes[node] = route
+	}
+	return routes, nil
+}
+
+func (route exitRoute) project(registry string, relayCapable bool) string {
+	if route.ID == "" {
+		return registry
+	}
+	logins := "," + route.Logins + ","
+	var selected strings.Builder
+	for row := range strings.SplitSeq(registry, "\n") {
+		fields := strings.Split(row, ":")
+		if len(fields) < 3 || !strings.Contains(logins, ","+fields[1]+",") {
+			continue
+		}
+		all := len(fields) < 7 || fields[6] == ""
+		policy := ",,"
+		if len(fields) == 7 {
+			policy = "," + fields[6] + ","
+		}
+		var grants []string
+		if all || strings.Contains(policy, ","+route.ID+",") {
+			grants = append(grants, "direct")
+		}
+		if relayCapable {
+			for _, id := range route.Relays {
+				if all || strings.Contains(policy, ","+id+",") {
+					grants = append(grants, id)
+				}
+			}
+		}
+		if len(grants) == 0 {
+			continue
+		}
+		if len(fields) == 3 {
+			fields = append(fields, "enabled", "", "", "")
+		}
+		for len(fields) < 7 {
+			fields = append(fields, "")
+		}
+		fields[6] = strings.Join(grants, ",")
+		selected.WriteString(strings.Join(fields, ":") + "\n")
+	}
+	return selected.String()
 }

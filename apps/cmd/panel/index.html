@@ -105,10 +105,6 @@
             <h2 class="panel-title">Connection paths</h2>
             <p class="graph-intro">Select a node to see its routes.</p>
           </div>
-          <div class="graph-actions">
-            <button class="btn sm" type="button" id="graph-all-routes" aria-controls="graph-drawer">Routes</button>
-            <button class="btn sm flow-toggle" type="button" id="flow-toggle">Pause flow</button>
-          </div>
         </div>
         <div class="graph-frame">
           <div class="graph-window">
@@ -257,10 +253,13 @@
         <input class="mono" id="route-endpoint" autocomplete="off" placeholder="192.0.2.40:443" spellcheck="false">
         <small>IPv4 address. The port defaults to 443.</small>
       </label>
+      <label id="route-exit-field" hidden>
+        Exit node
+        <select id="route-exit"></select>
+      </label>
       <fieldset class="route-next" id="route-base-field" hidden>
         <legend>Next node</legend>
         <div class="route-next-options" id="route-base"></div>
-        <p class="route-next-hint" id="route-base-hint" hidden></p>
       </fieldset>
     </div>
     <div class="route-review" id="route-review" hidden></div>

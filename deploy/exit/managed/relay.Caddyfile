@@ -1,0 +1,59 @@
+{
+	admin off
+	auto_https disable_redirects
+	servers 127.0.0.1:9444 {
+		protocols h1 h2
+		listener_wrappers {
+			proxy_protocol {
+				fallback_policy require
+			}
+			tls
+		}
+	}
+	servers {
+		protocols h1 h2
+	}
+	log {
+		exclude http.log.error
+	}
+}
+
+import connect.caddy
+
+https://:8443 {
+	tls /tls/cert.pem /tls/key.pem
+	import naive_connect direct
+	handle /relay-enroll {
+		reverse_proxy enrollment-issuer:8082 {
+			rewrite /enroll
+		}
+	}
+	handle /relay-renew {
+		reverse_proxy enrollment-issuer:8082 {
+			rewrite /renew
+		}
+	}
+	handle_path /.well-known/naive-relay-control/* {
+		reverse_proxy enrollment-issuer:8082
+	}
+	root * /srv
+	file_server
+}
+
+:8080 {
+	root * /srv
+	file_server
+}
+
+https://:9444 {
+	bind 127.0.0.1
+	tls /tls/cert.pem /tls/key.pem
+	import naive_connect enrolled:{remote_host}
+	handle /.well-known/naive-relay-ready {
+		reverse_proxy auth:8081 {
+			rewrite /relay-ready
+			header_up X-Naive-Ingress enrolled:{remote_host}
+		}
+	}
+	respond 404
+}

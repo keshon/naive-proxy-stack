@@ -34,7 +34,7 @@ private listener and renewal endpoints.
 Open **Setup** to see the configured paths from the device to each exit.
 Drag the canvas to pan. Use the wheel or zoom controls to change the scale,
 and **Fit** to show the whole graph. Select a node to open its details and
-routes, or select **Routes** to see all configured paths. The node drawer also
+routes. Select **Device** to see all configured paths. The node drawer also
 shows registered exits with no route and their policy status.
 **Copy profile**
 selects an individual route. Use **Add entry** for a relay that forwards to the

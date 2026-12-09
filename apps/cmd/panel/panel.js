@@ -51,7 +51,7 @@ const api = {
   registerExit: (id, users) => request('setup/exits/' + encodeURIComponent(id), { users }),
   saveRoute: draft => request('setup/routes', draft),
   renameNode: (id, label) => request('setup/node-label', { id, label }),
-  inviteRelay: route => request('setup/relay-invitations/' + encodeURIComponent(route), {}),
+  inviteRelay: (route, exitId) => request('setup/relay-invitations/' + encodeURIComponent(route), { exitId }),
   setUserRoutes: (name, policy) => change(userPath(name) + '/routes', policy),
   create: name => change('users', { name }),
   rename: (name, to) => change(userPath(name) + '/rename', { name: to }),
@@ -347,7 +347,13 @@ const routeDialog = $('#route-dialog');
 let routeEditor;
 let routeDraft;
 
-const editableRoute = route => route.id !== 'direct' && !route.host;
+const editableRoute = route => route.hops.length > 0;
+
+function relayExitChoices(routes) {
+  const exits = routes.filter(route => route.host && !route.hops.length &&
+    setupConfig.enrollment && registeredExits.some(exit => exit.id === route.exitId && exit.relayPort));
+  return [routes[0], ...exits];
+}
 
 function openRouteEditor(mode, route) {
   if (!setupConfig) return;
@@ -363,17 +369,22 @@ function openRouteEditor(mode, route) {
   };
   $('#route-title').textContent = title[mode];
   $('#route-description').textContent = description[mode];
-  const scopedRoutes = routes.filter(item => !item.host);
+  const scopedRoutes = routes.filter(item =>
+    mode === 'edit' ? item.exitId === route.exitId : item.hops.length || item.exitId === 'local');
+  if (mode === 'edit' && route.exitId !== 'local' && !scopedRoutes.some(item => !item.hops.length)) {
+    scopedRoutes.unshift({ id: '@exit', label: '', hops: [], exitId: route.exitId, host: route.host });
+  }
   const choices = scopedRoutes.filter(item => item.id !== route?.id && (item.hops.length || mode === 'edit'));
   const tail = route?.hops.slice(1) ?? [];
   const selected = choices.find(item => item.hops.join(' ') === tail.join(' '));
-  if (mode === 'edit' && !selected && tail.length) choices.unshift({ id: '@current', label: '', hops: tail });
+  if (mode === 'edit' && !selected && tail.length) choices.unshift({ id: '@current', label: '', hops: tail, exitId: route.exitId, host: route.host });
   const selectedId = selected?.id ?? choices[0]?.id;
   $('#route-base').replaceChildren(...choices.map(choice => nextNodeOption(choice, selectedId)));
   $('#route-base-field').hidden = mode !== 'extend' && mode !== 'edit';
-  const externalExits = routes.some(item => item.host);
-  $('#route-base-hint').hidden = !externalExits;
-  $('#route-base-hint').textContent = externalExits ? 'Relay routes currently end at the stack exit.' : '';
+  const exitChoices = relayExitChoices(routes);
+  $('#route-exit').replaceChildren(...exitChoices.map(item => new Option(
+    nodeLabel(setupConfig, 'exit:' + item.exitId, item.host ? item.exitId : 'Stack exit'), item.exitId)));
+  $('#route-exit-field').hidden = mode !== 'add' || exitChoices.length < 2;
   $('#route-endpoint-field').hidden = mode === 'rename';
   $('#route-name').value = route?.label ?? '';
   $('#route-endpoint').value = route?.hops[0] ?? '';
@@ -387,8 +398,8 @@ function openRouteEditor(mode, route) {
 }
 
 function nextNodeOption(choice, selected) {
-  const host = setupConfig.exit + ':443';
-  const exitName = nodeLabel(setupConfig, 'exit:local', 'Stack exit');
+  const host = (choice.host ?? setupConfig.exit) + ':443';
+  const exitName = nodeLabel(setupConfig, 'exit:' + choice.exitId, choice.host ? choice.exitId : 'Stack exit');
   const relay = choice.hops[0];
   const title = relay ? nodeLabel(setupConfig, 'relay:' + relay, 'Relay at ' + relay) : exitName;
   const row = document.createElement('label');
@@ -427,16 +438,15 @@ function routeID(label) {
 
 function routeConflict(draft, current) {
   const routes = configuredRoutes(setupConfig);
-  const exitEndpoint = setupConfig.exit + ':443';
   const entries = new Set();
   const downstream = new Map();
-  for (const { hops } of [...routes.filter(route => route.id !== current?.id), draft]) {
+  for (const { hops, exitId } of [...routes.filter(route => route.id !== current?.id), draft]) {
     if (!hops.length) continue;
     if (new Set(hops).size !== hops.length) return 'This path returns to the same relay.';
     if (entries.has(hops[0])) return 'Another route already uses this entry endpoint.';
     entries.add(hops[0]);
     for (const [index, hop] of hops.entries()) {
-      const next = hops[index + 1] ?? exitEndpoint;
+      const next = hops[index + 1] ?? 'exit:' + exitId;
       if (downstream.has(hop) && downstream.get(hop) !== next) return 'A shared relay would need two different upstreams.';
       downstream.set(hop, next);
     }
@@ -447,36 +457,53 @@ function routeConflict(draft, current) {
 function reviewRoute() {
   const { mode, route } = routeEditor;
   const routes = configuredRoutes(setupConfig);
-  const exitHost = route?.host ?? setupConfig.exit;
-  const exitEndpoint = exitHost + ':443';
   const label = $('#route-name').value.trim();
   if (!label) return 'Enter a profile name.';
   if (routes.some(item => item.id !== route?.id && item.label.toLowerCase() === label.toLowerCase())) return 'This profile name is already in use.';
   let hops = route?.hops ?? [];
+  let exitId = route?.exitId ?? 'local';
+  let exitHost = route?.host ?? setupConfig.exit;
   if (mode !== 'rename') {
     const entry = normalizeEndpoint($('#route-endpoint').value.trim());
     if (!entry) return 'Enter an IPv4 address and an optional port from 1 to 65535.';
     const baseId = $('#route-base input:checked')?.value;
     if (mode !== 'add' && !baseId) return 'Choose the next node.';
-    const tail = mode === 'add' ? [] : baseId === '@current' ? route.hops.slice(1) : routes.find(item => item.id === baseId)?.hops ?? [];
+    const base = routes.find(item => item.id === baseId);
+    if (mode === 'add') {
+      const exit = relayExitChoices(routes).find(item => item.exitId === $('#route-exit').value);
+      if (!exit) return 'Choose the exit node.';
+      exitId = exit.exitId;
+      exitHost = exit.host ?? setupConfig.exit;
+    } else if (mode === 'extend' && base) {
+      exitId = base.exitId;
+      exitHost = base.host ?? setupConfig.exit;
+    }
+    const tail = mode === 'add' ? [] : baseId === '@current' ? route.hops.slice(1) : base?.hops ?? [];
     hops = [entry, ...tail];
     if (hops.length > 8) return 'A route can include up to eight relays.';
   }
-  const draft = { id: route?.id ?? routeID(label), label, hops };
+  const draft = { id: route?.id ?? routeID(label), label, hops, exitId };
   const conflict = routeConflict(draft, route);
   if (conflict) return conflict;
 
   const creating = mode === 'add' || mode === 'extend';
+  const managed = registeredExits.find(node => node.id === exitId && node.relayPort);
+  if (creating && exitId !== 'local' && (!managed || !setupConfig.enrollment)) return 'The selected exit has not acknowledged its relay gateway.';
   const enrollment = creating && setupConfig.enrollment
-    ? { ...setupConfig.enrollment, route: draft.id, invite: api.inviteRelay }
+    ? { ...setupConfig.enrollment, route: draft.id, invite: id => api.inviteRelay(id, exitId) }
     : null;
-  const path = ['Device', ...hops, 'Exit at ' + exitEndpoint];
+  if (enrollment && managed) {
+    enrollment.url = 'https://' + exitHost + '/relay-enroll';
+    enrollment.gateway = exitHost + ':' + managed.relayPort;
+    enrollment.gatewayName = exitHost;
+  }
+  const path = ['Device', ...hops, 'Exit at ' + exitHost + ':443'];
   $('#route-review').innerHTML = `
     <section><h3>${esc(label)}</h3><ol class="route-order" aria-label="Full hop order">${path.map(hop => `<li>${esc(hop)}</li>`).join('')}</ol></section>
     ${mode === 'rename'
       ? '<p>The profile name changes. The route ID, endpoints and subscription URL stay the same.</p>'
       : `<section class="relay-commands"><h3>Relay deployment</h3></section>
-         <section><h3>Route definition</h3><pre class="mono">${esc([draft.id, ...hops].join(' '))}</pre></section>
+         <section><h3>Route definition</h3><pre class="mono">${esc([draft.id, ...hops, ...(exitId === 'local' ? [] : ['to', exitId])].join(' '))}</pre></section>
          <p>${enrollment
            ? 'Run the relay commands in reverse hop order. Save after the entry starts so the panel can verify its public endpoint.'
            : 'Run each command on its relay host, starting with the relay closest to the exit. Saving records the route separately.'}</p>`}`;
@@ -490,7 +517,7 @@ function reviewRoute() {
   }
   if (mode === 'extend') $('#route-review').insertAdjacentHTML('beforeend', '<p>The selected route keeps its existing settings.</p>');
   const action = creating ? 'create' : mode;
-  routeDraft = { action, ...draft, hops: action === 'rename' ? [] : draft.hops };
+  routeDraft = { action, ...draft, exitId: action === 'rename' ? '' : exitId, hops: action === 'rename' ? [] : draft.hops };
   $('#route-fields').hidden = true;
   $('#route-review').hidden = false;
   $('#route-back').hidden = false;
@@ -775,9 +802,11 @@ async function pickProfile(user, subscription = false) {
         protocol: 'NaïveProxy', label, endpoint: hops[0] ?? config.exit + ':443',
         getLink: () => api.link(user.name, id),
       }));
-    const remoteRoutes = new Map(configuredRoutes(config).filter(route => route.host).map(route => [route.host, route]));
+    const remoteRoutes = new Map(configuredRoutes(config).filter(route => route.host && !route.hops.length).map(route => [route.host, route]));
+    const remoteEntries = new Map(configuredRoutes(config).filter(route => route.host && route.hops.length).map(route => [route.hops[0], route]));
     for (const { protocol, endpoint, link } of transports) {
-      const remote = remoteRoutes.get(new URL(link).hostname);
+      const url = new URL(link);
+      const remote = remoteRoutes.get(url.hostname) ?? (protocol === 'naive+https' ? remoteEntries.get(url.hostname + ':' + (url.port || '443')) : null);
       if (!remote && protocol === 'naive+https') continue;
       profiles.push({
         protocol: protocolNames[protocol], label: remote?.label ?? routeLabel('direct', config.labels),

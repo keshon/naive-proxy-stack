@@ -14,6 +14,7 @@ usage() {
         '  renewal-alert-test  Send a test through the configured renewal alert channels.' \
         '  topology  Print configured exit, relay and ingress mode.' \
         '  route create|edit ID LABEL HOP...  Save a named relay path.' \
+        '  route create-to ID LABEL NODE HOP...  Save a relay path to a managed exit.' \
         '  route rename ID LABEL             Change only a profile name.' \
         '  route exit ID LABEL NODE HOST LOGINS  Attach a registered exit as a direct route.' \
         '  route node-label ID LABEL         Rename a topology node.' \
@@ -82,6 +83,7 @@ case "$action" in
     route)
         case "${2:-}" in
             create|edit) [ "$#" -ge 5 ] || die 'Usage: sh ctl route create|edit ID LABEL HOP...' ;;
+            create-to) [ "$#" -ge 6 ] || die 'Usage: sh ctl route create-to ID LABEL NODE HOP...' ;;
             rename|node-label) [ "$#" -eq 4 ] || die 'Usage: sh ctl route rename|node-label ID LABEL' ;;
             exit) [ "$#" -eq 7 ] || die 'Usage: sh ctl route exit ID LABEL NODE HOST LOGINS' ;;
             *) die 'Route commands: create, edit, rename' ;;
@@ -215,6 +217,7 @@ if [ "$action" = topology ]; then
         printf '%s\n' "$route_labels" | awk '{print "@label\t" $0}'
     fi
     if [ -n "$exit_routes" ]; then printf '%s\n' "$exit_routes" | awk '{printf "@exit-route\t%s\t%s\t%s\n",$1,$2,$3}'; fi
+    if [ -n "$relay_exits" ]; then printf '%s\n' "$relay_exits" | awk '{printf "@relay-exit\t%s\t%s\t%s\n",$1,$2,$3}'; fi
     if [ -n "$node_labels" ]; then printf '%s\n' "$node_labels" | awk '{print "@node-label\t" $0}'; fi
     exit 0
 fi

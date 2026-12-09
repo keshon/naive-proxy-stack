@@ -50,16 +50,22 @@ routes_load() {
                 if (length(value)>192 || value ~ /[[:cntrl:]]/) exit 1
                 next
             }
-            /^#/ || NF==0 {next}
+            (/^#/ && !/^# relay-exit /) || NF==0 {next}
             {
-                if (NF<2 || NF>9 || $1 !~ /^[a-z][a-z0-9-]*$/ || length($1)>32 ||
-                    $1=="direct" || $1=="routes" || names[$1]++) exit 1
-                row=$1
+                id=$1; start=2
+                if ($1=="#") {
+                    id=$3; start=5
+                    if (id=="relay") exit 1
+                    relay_exits[id]=$4
+                }
+                if (NF<start || NF>=start+8 || id !~ /^[a-z][a-z0-9-]*$/ || length(id)>32 ||
+                    id=="direct" || id=="routes" || names[id]++) exit 1
+                row=id
                 previous=""
-                for (i=2; i<=NF; i++) {
+                for (i=start; i<=NF; i++) {
                     hop=endpoint($i)
                     if (hop=="" || visited[NR,hop]++) exit 1
-                    if (i==2 && entries[hop]++) exit 1
+                    if (i==start && entries[hop]++) exit 1
                     if (previous!="") {
                         if (previous in downstream && downstream[previous]!=hop) exit 1
                         downstream[previous]=hop
@@ -67,15 +73,22 @@ routes_load() {
                     previous=hop
                     row=row " " hop
                 }
-                if (previous in downstream && downstream[previous]!="exit") exit 1
-                downstream[previous]="exit"
-                rows[$1]=row
-                order[++count]=$1
+                last[id]=previous
+                rows[id]=row
+                order[++count]=id
             }
             END {
+                for (id in relay_exits)
+                    if (!(id in rows) || !(relay_exits[id] in exits)) exit 1
+                for (id in last) {
+                    hop=last[id]
+                    target="exit:" ((id in relay_exits) ? relay_exits[id] : "local")
+                    if (hop in downstream && downstream[hop]!=target) exit 1
+                    downstream[hop]=target
+                }
                 if (!("relay" in rows) && legacy != "") {
                     entry=legacy ":443"
-                    if (entries[entry] || (entry in downstream && downstream[entry]!="exit")) exit 1
+                    if (entries[entry] || (entry in downstream && downstream[entry]!="exit:local")) exit 1
                     rows["relay"]="relay " entry
                 }
                 if ("relay" in rows) print rows["relay"]
@@ -93,6 +106,12 @@ routes_load() {
             id=$3; sub(/^# label [a-z0-9-]+ +/, ""); printf "%s\t%s\n",id,$0
         }' "$route_file")
     exit_routes=$(awk '/^# exit-route / {print $3, $4, $5, $6}' "$route_file")
+    relay_exits=$(awk '
+        { sub(/\r$/, ""); sub(/^[[:space:]]+/, "") }
+        /^# exit-route / {host[$4]=$5; logins[$4]=$6}
+        /^# relay-exit / {node[$3]=$4; order[++count]=$3}
+        END {for (i=1; i<=count; i++) { id=order[i]; print id, node[id], host[node[id]], logins[node[id]] }}
+    ' "$route_file")
     node_labels=$(awk '
         /^# node-label / {
             key=$3; sub(/^# node-label [^ ]+ +/, ""); printf "%s\t%s\n",key,$0
@@ -123,10 +142,20 @@ EOF
     [ -n "$routes" ] || return 0
     while read -r route_id entry following; do
         route_allowed "$route_id" || continue
-        share_link "$route_id" "$entry"
+        relay_route_link "$route_id" "$entry" || [ "$?" -eq 2 ] || return 1
     done <<EOF
 $routes
 EOF
+}
+
+relay_route_link() {
+    relay_link_spec=$(printf '%s\n' "$relay_exits" | awk -v id="$1" '$1==id {print $3, $4; exit}')
+    if [ -n "$relay_link_spec" ]; then
+        exit_route_granted "${relay_link_spec#* }" || return 2
+        share_link "$1" "$2" "${relay_link_spec%% *}"
+    else
+        share_link "$1" "$2"
+    fi
 }
 
 exit_route_granted() {
@@ -182,6 +211,14 @@ route_command() {
 
     case "$id" in ''|[!a-z]*|*[!a-z0-9-]*|routes) die 'Invalid route ID' ;; esac
     [ "${#id}" -le 32 ] || die 'Invalid route ID'
+    relay_node=
+    if [ "$op" = create-to ]; then
+        relay_node=$1
+        shift
+        [ "$id" != relay ] && printf '%s\n' "$relay_node" | grep -Eq '^[a-z][a-z0-9-]{0,62}$' ||
+            die 'Choose a managed exit node'
+        op=create
+    fi
     exists=false
     if [ "$id" = direct ] || route_exists "$id"; then exists=true; fi
     case "$op" in
@@ -216,9 +253,18 @@ route_command() {
 
     route_candidate=$(mktemp "$ROOT/.state/routes.XXXXXX")
     row=$id
+    if [ -n "$relay_node" ]; then
+        row="# relay-exit $id $relay_node"
+    fi
     for hop do row="$row $hop"; done
     awk -v id="$id" -v op="$op" -v row="$row" '
         $1=="#" && $2=="label" && $3==id {next}
+        op=="edit" && $1=="#" && $2=="relay-exit" && $3==id {
+            sub("^[^ ]+ ", "", row)
+            print "# relay-exit " id " " $4 " " row
+            replaced=1
+            next
+        }
         op=="edit" && $1==id {print row; replaced=1; next}
         {print}
         END {if (op=="create" || (op=="edit" && !replaced)) print row}

@@ -10,27 +10,31 @@ import (
 func TestManagedExitUsesItsRouteGrant(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "users")
-	routes := "# exit-route other-exit remote exit.example.com u1111111111111111,u2222222222222222,u3333333333333333\n"
-	err := os.WriteFile(filepath.Join(dir, "routes.conf"), []byte(routes), 0600)
+	config := "# exit-route other-exit remote exit.example.com u1111111111111111,u2222222222222222,u3333333333333333\n" +
+		"# relay-exit via-b remote 192.0.2.10:443\n"
+	err := os.WriteFile(filepath.Join(dir, "routes.conf"), []byte(config), 0600)
 	if err != nil {
 		t.Fatal(err)
 	}
 	registry := "allowed:u1111111111111111:secret-one:enabled:::other-exit\n" +
-		"local:u2222222222222222:secret-two:enabled:::direct\n" +
+		"relay:u2222222222222222:secret-two:enabled:::via-b\n" +
 		"all:u3333333333333333:secret-three:enabled::\n" +
 		"unregistered:u4444444444444444:secret-four:enabled::\n"
-	filtered, err := exitRouteRegistry(path, "remote", registry)
+	routes, err := readExitRoutes(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(filtered, "allowed:u1111111111111111:secret-one:enabled:::direct") ||
-		!strings.Contains(filtered, "all:u3333333333333333:") ||
-		strings.Contains(filtered, "secret-two") || strings.Contains(filtered, "secret-four") {
-		t.Fatal("external exit did not enforce its own grant")
+	relayEnabled := routes["remote"].project(registry, true)
+	want := "allowed:u1111111111111111:secret-one:enabled:::direct\n" +
+		"relay:u2222222222222222:secret-two:enabled:::via-b\n" +
+		"all:u3333333333333333:secret-three:enabled:::direct,via-b\n"
+	if relayEnabled != want {
+		t.Fatal("exit did not receive its own direct and relay grants")
 	}
-
-	legacy, err := exitRouteRegistry(path, "before-routes", registry)
-	if err != nil || legacy != registry {
+	if strings.Contains(routes["remote"].project(registry, false), "via-b") {
+		t.Fatal("exit without relay ingress received a relay grant")
+	}
+	if routes["before-routes"].project(registry, true) != registry {
 		t.Fatal("unattached node policy changed")
 	}
 }

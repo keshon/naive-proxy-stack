@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"flag"
+	"io"
 	"log"
 	"net/http"
 	"net/netip"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"naive-proxy-stack/internal/enrollment"
+	"naive-proxy-stack/internal/nodepolicy"
 )
 
 var registryCredentials = regexp.MustCompile(`^u[0-9a-f]{16}:[0-9a-f]{64}$`)
@@ -27,10 +29,11 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:8081", "private HTTP listener")
 	registry := flag.String("registry", ".state/users", "path to the ctl user registry")
 	peers := flag.String("enrollment-state", "", "optional enrolled relay state directory")
+	exitPolicy := flag.String("exit-policy-state", "", "managed exit agent state directory")
 	flag.Parse()
 
 	mux := http.NewServeMux()
-	a := authorizer{registry: *registry, peers: enrollment.Store(*peers)}
+	a := authorizer{registry: *registry, peers: enrollment.Store(*peers), exitPolicy: *exitPolicy}
 	mux.Handle("GET /authorize", a)
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("GET /relay-ready", a.relayReady)
@@ -50,8 +53,9 @@ func main() {
 }
 
 type authorizer struct {
-	registry string
-	peers    enrollment.Store
+	registry   string
+	peers      enrollment.Store
+	exitPolicy string
 }
 
 func (a authorizer) enrolledPeer(ingress string) (enrollment.Peer, bool) {
@@ -114,15 +118,16 @@ func (a authorizer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if len(ingress) == 1 {
 		route = ingress[0]
 	}
-	if strings.HasPrefix(route, "enrolled:") {
+	enrolled := strings.HasPrefix(route, "enrolled:")
+	if enrolled {
 		peer, ok := a.enrolledPeer(route)
-		if !ok || !a.publishedRoute(peer.Route) {
+		if !ok || (a.exitPolicy == "" && !a.publishedRoute(peer.Route)) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
 		route = peer.Route
 	}
-	allowed, err := a.authorize(credentials, route)
+	allowed, err := a.authorize(credentials, route, enrolled)
 	if err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -135,7 +140,7 @@ func (a authorizer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a authorizer) health(w http.ResponseWriter, _ *http.Request) {
-	_, err := a.authorize(nil, "")
+	_, err := a.authorize(nil, "", false)
 	if err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -143,15 +148,29 @@ func (a authorizer) health(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (a authorizer) authorize(credentials []byte, route string) (bool, error) {
+func (a authorizer) authorize(credentials []byte, route string, enrolled bool) (bool, error) {
+	if a.exitPolicy != "" {
+		snapshot, err := nodepolicy.Installed(a.exitPolicy)
+		if err != nil {
+			return false, err
+		}
+		if enrolled && !slices.Contains(snapshot.RelayRoutes, route) {
+			return false, nil
+		}
+		return authorizeRegistry(strings.NewReader(snapshot.Registry), credentials, route)
+	}
+
 	// ctl publishes a complete registry by rename. Each CONNECT opens the current file.
 	file, err := os.Open(a.registry)
 	if err != nil {
 		return false, err
 	}
 	defer file.Close()
+	return authorizeRegistry(file, credentials, route)
+}
 
-	scanner := bufio.NewScanner(file)
+func authorizeRegistry(registry io.Reader, credentials []byte, route string) (bool, error) {
+	scanner := bufio.NewScanner(registry)
 	matched := 0
 	active := false
 	for scanner.Scan() {
@@ -182,7 +201,7 @@ func (a authorizer) authorize(credentials []byte, route string) (bool, error) {
 		}
 	}
 
-	err = scanner.Err()
+	err := scanner.Err()
 	if err != nil {
 		return false, err
 	}

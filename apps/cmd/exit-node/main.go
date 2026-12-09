@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -30,6 +31,7 @@ func main() {
 	tlsKey := flag.String("tls-key", "", "TLS private key for publish server or AnyTLS")
 	output := flag.String("out", "", "private path for published snapshot")
 	interval := flag.Duration("interval", 15*time.Second, "policy polling interval")
+	relayPort := flag.Uint("relay-port", 0, "managed relay gateway port to advertise to the master")
 	trojanAPI := flag.String("trojan-api", "", "private Xray API address for a dedicated Trojan inbound")
 	trojanTag := flag.String("trojan-tag", "trojan", "Xray inbound managed by this exit")
 	xray := flag.String("xray", "xray", "path to the Xray CLI")
@@ -74,9 +76,16 @@ func main() {
 	case "sync":
 		address, err := url.Parse(*source)
 		token := os.Getenv("EXIT_NODE_TOKEN")
+		if value := os.Getenv("EXIT_RELAY_PORT"); value != "" && *relayPort == 0 {
+			port, err := strconv.ParseUint(value, 10, 16)
+			if err != nil {
+				log.Fatal("invalid EXIT_RELAY_PORT")
+			}
+			*relayPort = uint(port)
+		}
 		if err != nil || address.Scheme != "https" || address.Hostname() == "" || address.User != nil ||
 			address.RawQuery != "" || address.Fragment != "" || token == "" || *interval <= 0 ||
-			len(key) != ed25519.PublicKeySize || *node == "" {
+			len(key) != ed25519.PublicKeySize || *node == "" || *relayPort > 65535 {
 			log.Fatal("sync requires a node ID, HTTPS source, bearer token, public key and positive interval")
 		}
 		err = os.MkdirAll(*dir, 0700)
@@ -114,7 +123,7 @@ func main() {
 			}()
 			protocols = append(protocols, exit.Protocol{Name: "anytls", Adapter: adapter})
 		}
-		source := policySource{URL: address, Token: token, Dir: *dir, Node: *node, Key: ed25519.PublicKey(key)}
+		source := policySource{URL: address, Token: token, Dir: *dir, Node: *node, Key: ed25519.PublicKey(key), RelayPort: uint16(*relayPort)}
 		syncPolicies(ctx, *interval, source, protocols)
 	default:
 		log.Fatal("unknown mode")

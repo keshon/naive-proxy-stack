@@ -32,10 +32,13 @@ type exitPolicies struct {
 }
 
 type registeredExit struct {
-	TokenHash string
-	Logins    []string
-	Applied   uint64
-	Published uint64
+	TokenHash    string
+	Logins       []string
+	Applied      uint64
+	Published    uint64
+	RelayPort    uint16
+	RelayVersion uint64
+	RelayControl string
 }
 
 func configureExitPolicies(root, keyPath, publicHost string) (*exitPolicies, error) {
@@ -121,6 +124,7 @@ type exitStatus struct {
 	ID        string `json:"id"`
 	Applied   uint64 `json:"applied"`
 	Published uint64 `json:"published"`
+	RelayPort uint16 `json:"relayPort,omitempty"`
 }
 
 func (p *exitPolicies) list(w http.ResponseWriter, _ *http.Request) {
@@ -142,7 +146,11 @@ func (p *exitPolicies) list(w http.ResponseWriter, _ *http.Request) {
 			http.Error(w, "Exit registry unavailable.", http.StatusServiceUnavailable)
 			return
 		}
-		exits = append(exits, exitStatus{id, record.Applied, record.Published})
+		status := exitStatus{ID: id, Applied: record.Applied, Published: record.Published}
+		if record.RelayVersion > 0 && record.Applied >= record.RelayVersion {
+			status.RelayPort = record.RelayPort
+		}
+		exits = append(exits, status)
 	}
 	writeJSON(w, http.StatusOK, exits)
 }
@@ -186,20 +194,41 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Registry unavailable.", http.StatusServiceUnavailable)
 		return
 	}
-	registry := filterExitRegistry(string(rows), record.Logins)
-	registry, err = exitRouteRegistry(p.registry, id, registry)
+	routes, err := readExitRoutes(p.registry)
 	if err != nil {
 		http.Error(w, "Exit routing unavailable.", http.StatusServiceUnavailable)
 		return
 	}
-	signed, version, err := nodepolicy.Update(filepath.Join(p.dir, id+".policy"), id, []byte(registry), p.key)
+	port, _ := strconv.ParseUint(r.Header.Get("X-Relay-Gateway-Port"), 10, 16)
+	portChanged := record.RelayPort != uint16(port)
+	if port != 0 && record.RelayControl == "" {
+		var secret [32]byte
+		_, err = rand.Read(secret[:])
+		if err != nil {
+			http.Error(w, "Could not provision relay control.", http.StatusServiceUnavailable)
+			return
+		}
+		record.RelayControl = hex.EncodeToString(secret[:])
+	}
+	route := routes[id]
+	registry := filterExitRegistry(string(rows), record.Logins)
+	snapshot := nodepolicy.Snapshot{Node: id, Registry: route.project(registry, port != 0)}
+	if port != 0 {
+		snapshot.RelayControl = record.RelayControl
+		snapshot.RelayRoutes = route.Relays
+	}
+	signed, version, err := nodepolicy.UpdateSnapshot(filepath.Join(p.dir, id+".policy"), snapshot, p.key)
 	if err != nil {
 		http.Error(w, "Could not publish exit policy.", http.StatusServiceUnavailable)
 		return
 	}
 	ack, err := strconv.ParseUint(r.Header.Get("X-Applied-Policy"), 10, 64)
-	changed := record.Published != version
+	changed := record.Published != version || portChanged
 	record.Published = version
+	record.RelayPort = uint16(port)
+	if portChanged {
+		record.RelayVersion = version
+	}
 	if err == nil && ack <= version && ack > record.Applied {
 		record.Applied = ack
 		changed = true

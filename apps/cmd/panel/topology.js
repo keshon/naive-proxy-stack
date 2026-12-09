@@ -29,7 +29,7 @@ function topologyModel(config, exits, routes) {
       const link = [ordered[index - 1], ordered[index]];
       links.set(JSON.stringify(link), link);
     }
-    return { ...route, ordered, protocols: route.host ? 'NaïveProxy, Trojan, AnyTLS, Hysteria 2' : 'NaïveProxy' };
+    return { ...route, ordered, protocols: route.host && !route.hops.length ? 'NaïveProxy, Trojan, AnyTLS, Hysteria 2' : 'NaïveProxy' };
   });
 
   const lastColumn = Math.max(0, ...paths.map(route => route.hops.length)) + 1;
@@ -145,7 +145,7 @@ function createPanelTopology(root, { escape, icon }) {
   }
 
   function routeItem(route) {
-    const action = route.id === 'direct' || route.host ? 'Rename' : 'Edit';
+    const action = route.hops.length ? 'Edit' : 'Rename';
     const hops = route.ordered.map(id => `<li${id === selected ? ' data-highlight' : ''}>${escape(describe(id))}</li>`);
     return `<li>
       <div class="route-heading">
@@ -209,7 +209,6 @@ function createPanelTopology(root, { escape, icon }) {
   }
 
   $('#close-graph-node').onclick = close;
-  $('#graph-all-routes').onclick = () => select('device');
   drawer.addEventListener('keydown', event => {
     if (event.key === 'Escape') close();
   });
@@ -219,11 +218,6 @@ function createPanelTopology(root, { escape, icon }) {
     if (selected === button.dataset.graphNode) close();
     else select(button.dataset.graphNode);
   });
-  $('#flow-toggle').onclick = event => {
-    const paused = root.dataset.paused !== 'true';
-    root.dataset.paused = String(paused);
-    event.currentTarget.textContent = paused ? 'Resume flow' : 'Pause flow';
-  };
   new ResizeObserver(() => {
     if (root.hidden || !surface.offsetWidth) return;
     camera.resize();

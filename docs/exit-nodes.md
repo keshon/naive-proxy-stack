@@ -56,8 +56,8 @@ were selected during registration. Select a node in Setup and use
 **Rename node** in its drawer to change its display name. Existing profile
 URLs and subscriptions keep their IDs.
 
-Managed exits currently support direct routes with the default protocol
-ports.
+Direct routes use the default protocol ports. Relay routes to managed exits
+carry NaïveProxy HTTPS and UDP over TCP.
 
 ## Headless exit with four client protocols
 
@@ -85,3 +85,29 @@ The exit agent manages Xray's Trojan users, serves Hysteria's HTTP auth,
 and hosts the AnyTLS listener. The Caddy authorizer reads the same local
 registry. A private sing-box listener handles egress for the additional
 transports. View the applied policy version on the master.
+
+## Send a relay route to a managed exit
+
+On the exit host, set `ENROLLMENT_GATEWAY_NAME` to the hostname in its
+direct route. Allow TCP `EXIT_RELAY_PORT` (default 17442) to the exit.
+Initialize the exit's private relay CA and add the relay overlay:
+
+```sh
+ENROLLMENT_GATEWAY_NAME=exit.example.com sh deploy/exit/init-relay-pki.sh
+docker compose --env-file /srv/proxy-exit/.env.node \
+  -f deploy/exit/managed/compose.yaml \
+  -f deploy/exit/managed/relay.compose.yaml up -d --build
+```
+
+Keep the existing `state` volume, `.state/relay-enrollment` and the
+`data/relay-*` directories across upgrades. The gateway renewal service
+maintains the gateway certificate and private CA. Its optional alert
+settings are read from `.env.alerts` in the checkout.
+
+Once the exit acknowledges the signed gateway policy, select it under
+**Setup → Add node → Add entry**. Copy and run the commands on the
+relays, then save the route. The panel verifies the entry against the
+selected exit. The exit picks up policy changes on its next poll. Access
+requires both the user's route grant and inclusion in that exit's
+registration. Changing an existing route's destination requires enrolling
+a new route at that exit.

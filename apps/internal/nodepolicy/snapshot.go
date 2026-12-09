@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -18,9 +19,11 @@ const MaxSnapshot = 4 << 20
 var nodeName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
 type Snapshot struct {
-	Node     string `json:"node"`
-	Version  uint64 `json:"version"`
-	Registry string `json:"registry"`
+	Node         string   `json:"node"`
+	Version      uint64   `json:"version"`
+	Registry     string   `json:"registry"`
+	RelayControl string   `json:"relayControl,omitempty"`
+	RelayRoutes  []string `json:"relayRoutes,omitempty"`
 }
 
 type signedSnapshot struct {
@@ -30,33 +33,38 @@ type signedSnapshot struct {
 
 // Update requires the caller to serialize publication for a node.
 func Update(path, node string, registry []byte, key ed25519.PrivateKey) ([]byte, uint64, error) {
+	return UpdateSnapshot(path, Snapshot{Node: node, Registry: string(registry)}, key)
+}
+
+func UpdateSnapshot(path string, snapshot Snapshot, key ed25519.PrivateKey) ([]byte, uint64, error) {
 	if len(key) != ed25519.PrivateKeySize {
 		return nil, 0, errors.New("invalid policy signing key")
 	}
-	candidate, err := Sign(node, 1, registry, key)
+	snapshot.Version = 1
+	candidate, err := sign(snapshot, key)
 	if err != nil {
 		return nil, 0, err
 	}
 	public := key.Public().(ed25519.PublicKey)
-	next, err := verify(candidate, node, public)
+	next, err := verify(candidate, snapshot.Node, public)
 	if err != nil {
 		return nil, 0, err
 	}
 
 	previous, err := os.ReadFile(path)
 	if err == nil {
-		current, err := verify(previous, node, public)
+		current, err := verify(previous, snapshot.Node, public)
 		if err != nil {
 			return nil, 0, err
 		}
-		if current.Registry == next.Registry {
+		if samePolicy(current, next) {
 			return previous, current.Version, nil
 		}
 		if current.Version == ^uint64(0) {
 			return nil, 0, errors.New("policy version exhausted")
 		}
 		next.Version = current.Version + 1
-		candidate, err = Sign(node, next.Version, registry, key)
+		candidate, err = sign(next, key)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -71,14 +79,18 @@ func Update(path, node string, registry []byte, key ed25519.PrivateKey) ([]byte,
 }
 
 func Sign(node string, version uint64, registry []byte, key ed25519.PrivateKey) ([]byte, error) {
-	if !nodeName.MatchString(node) || version == 0 || len(key) != ed25519.PrivateKeySize {
+	return sign(Snapshot{Node: node, Version: version, Registry: string(registry)}, key)
+}
+
+func sign(snapshot Snapshot, key ed25519.PrivateKey) ([]byte, error) {
+	if !nodeName.MatchString(snapshot.Node) || snapshot.Version == 0 || len(key) != ed25519.PrivateKeySize {
 		return nil, errors.New("invalid policy node, version, registry or signing key")
 	}
-	if len(registry) > MaxSnapshot/2 {
+	if len(snapshot.Registry) > MaxSnapshot/2 {
 		return nil, errors.New("registry exceeds policy size limit")
 	}
 	// Subscription tokens grant feed access and belong only on the master.
-	lines := strings.Split(string(registry), "\n")
+	lines := strings.Split(snapshot.Registry, "\n")
 	for i, line := range lines {
 		fields := strings.Split(line, ":")
 		if len(fields) >= 6 {
@@ -86,12 +98,39 @@ func Sign(node string, version uint64, registry []byte, key ed25519.PrivateKey) 
 			lines[i] = strings.Join(fields, ":")
 		}
 	}
-	snapshot := Snapshot{Node: node, Version: version, Registry: strings.Join(lines, "\n")}
+	snapshot.Registry = strings.Join(lines, "\n")
 	payload, err := json.Marshal(snapshot)
 	if err != nil {
 		return nil, err
 	}
 	return json.Marshal(signedSnapshot{Payload: payload, Signature: ed25519.Sign(key, signedBytes(payload))})
+}
+
+func samePolicy(a, b Snapshot) bool {
+	return a.Registry == b.Registry && a.RelayControl == b.RelayControl && slices.Equal(a.RelayRoutes, b.RelayRoutes)
+}
+
+// Installed reads the snapshot already verified by the managed exit agent.
+// Consumers mount the agent's state directory read-only.
+func Installed(dir string) (Snapshot, error) {
+	var snapshot Snapshot
+	data, err := os.ReadFile(filepath.Join(dir, "node-policy.json"))
+	if err != nil {
+		return snapshot, err
+	}
+	if len(data) > MaxSnapshot {
+		return snapshot, errors.New("installed policy exceeds the size limit")
+	}
+	var signed signedSnapshot
+	err = json.Unmarshal(data, &signed)
+	if err != nil {
+		return snapshot, err
+	}
+	err = json.Unmarshal(signed.Payload, &snapshot)
+	if err != nil || snapshot.Version == 0 || !nodeName.MatchString(snapshot.Node) {
+		return Snapshot{}, errors.New("invalid installed policy")
+	}
+	return snapshot, nil
 }
 
 func verify(data []byte, node string, key ed25519.PublicKey) (Snapshot, error) {
@@ -148,7 +187,7 @@ func Apply(dir, node string, key ed25519.PublicKey, data []byte) (Snapshot, erro
 		if next.Version < current.Version {
 			return Snapshot{}, errors.New("policy version moved backwards")
 		}
-		if next.Version == current.Version && next.Registry != current.Registry {
+		if next.Version == current.Version && !samePolicy(next, current) {
 			return Snapshot{}, errors.New("conflicting payload for policy version")
 		}
 	case !errors.Is(err, os.ErrNotExist):

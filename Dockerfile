@@ -10,6 +10,7 @@ WORKDIR /src
 COPY apps/go.mod ./
 COPY apps/cmd/authorizer ./cmd/authorizer
 COPY apps/internal/enrollment ./internal/enrollment
+COPY apps/internal/nodepolicy ./internal/nodepolicy
 RUN CGO_ENABLED=0 go build -trimpath -o /naive-auth ./cmd/authorizer
 
 FROM alpine:3.24 AS auth
@@ -21,6 +22,7 @@ WORKDIR /src
 COPY apps/go.mod ./
 COPY apps/cmd/route-relay ./cmd/route-relay
 COPY apps/internal/enrollment ./internal/enrollment
+COPY apps/internal/nodepolicy ./internal/nodepolicy
 RUN CGO_ENABLED=0 go build -trimpath -o /route-relay ./cmd/route-relay
 
 FROM alpine:3.24 AS route-relay

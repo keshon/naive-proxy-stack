@@ -1,0 +1,56 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+)
+
+type relayExit struct {
+	host         string
+	controlToken string
+}
+
+func (p *panel) relayExit(id string) (relayExit, error) {
+	if p.exits == nil || !exitID.MatchString(id) || id == "local" {
+		return relayExit{}, errors.New("choose a registered exit with an active relay gateway")
+	}
+	routes, err := readExitRoutes(p.exits.registry)
+	if err != nil {
+		return relayExit{}, errors.New("could not read exit routes")
+	}
+	route := routes[id]
+	if !validExitHostname(route.Host) {
+		return relayExit{}, errors.New("attach a direct route to set the exit hostname first")
+	}
+	record, err := p.exits.load(id)
+	if err != nil || record.RelayPort == 0 || record.RelayVersion == 0 ||
+		record.Applied < record.RelayVersion || record.RelayControl == "" {
+		return relayExit{}, errors.New("the exit has not acknowledged its relay gateway configuration")
+	}
+	return relayExit{host: route.Host, controlToken: record.RelayControl}, nil
+}
+
+func (x relayExit) control(ctx context.Context, method, operation, route string, dst any) error {
+	endpoint := "https://" + x.host + "/.well-known/naive-relay-control/" + operation + "/" + route
+	request, err := http.NewRequestWithContext(ctx, method, endpoint, nil)
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Authorization", "Bearer "+x.controlToken)
+
+	client := http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	response, err := client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return errors.New("exit relay control request was rejected")
+	}
+	return json.NewDecoder(http.MaxBytesReader(nil, response.Body, 4096)).Decode(dst)
+}

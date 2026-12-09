@@ -48,6 +48,7 @@ func main() {
 	signerCert := flag.String("signer-cert", "", "local issuer certificate (renew-gateway mode)")
 	signerKey := flag.String("signer-key", "", "local issuer private key (renew-gateway mode)")
 	activeSigner := flag.String("active-signer", "", "optional atomic PEM containing the active CA certificate and key")
+	exitPolicy := flag.String("exit-policy-state", "", "managed exit state authorizing relay control")
 	force := flag.Bool("force-renew", false, "renew a gateway certificate immediately (rotation)")
 	flag.Parse()
 
@@ -76,7 +77,7 @@ func main() {
 		}
 		return
 	case "issuer":
-		if err := serveIssuer(*listen, signerFiles{cert: *cert, key: *key, active: *activeSigner}, store, *lifetime, *rotation); err != nil {
+		if err := serveIssuer(*listen, signerFiles{cert: *cert, key: *key, active: *activeSigner}, store, *lifetime, *rotation, *exitPolicy); err != nil {
 			log.Fatal(err)
 		}
 		return

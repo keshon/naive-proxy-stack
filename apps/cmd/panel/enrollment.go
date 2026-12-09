@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -67,6 +69,15 @@ func (p *panel) inviteRelay(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid route ID.", http.StatusBadRequest)
 		return
 	}
+	var input struct {
+		ExitID string `json:"exitId"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	err := decoder.Decode(&input)
+	if (err != nil && err != io.EOF) || (err == nil && decoder.Decode(new(any)) != io.EOF) {
+		http.Error(w, "Invalid invitation settings.", http.StatusBadRequest)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	topology, err := p.ctlCommand(ctx, "topology").Output()
@@ -77,10 +88,27 @@ func (p *panel) inviteRelay(w http.ResponseWriter, r *http.Request) {
 	_, lines, _ := strings.Cut(string(topology), "\n")
 	for line := range strings.SplitSeq(lines, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) > 1 && fields[0] == route {
+		if len(fields) > 1 && (fields[0] == route || fields[0] == "@exit-route" && fields[1] == route) {
 			http.Error(w, "This route is already configured.", http.StatusConflict)
 			return
 		}
+	}
+	if input.ExitID != "" && input.ExitID != "local" {
+		target, err := p.relayExit(input.ExitID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		var invitation struct {
+			Token string `json:"token"`
+		}
+		err = target.control(ctx, http.MethodPost, "invite", route, &invitation)
+		if err != nil || !archiveDigest.MatchString(invitation.Token) {
+			http.Error(w, "The selected exit could not issue an invitation.", http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusOK, invitation)
+		return
 	}
 	token, err := p.enrollment.store.Invite(route, time.Now())
 	if err != nil {
@@ -95,11 +123,15 @@ func (e *relayEnrollment) verify(ctx context.Context, route, hop string) error {
 	if err != nil || peer.Route != route {
 		return errors.New("enroll this route before saving")
 	}
+	return e.verifyEntry(ctx, e.URL, route, hop, peer.Key)
+}
+
+func (e *relayEnrollment) verifyEntry(ctx context.Context, address, route, hop, probeKey string) error {
 	entry, err := netip.ParseAddrPort(hop)
 	if err != nil || !entry.Addr().Is4() || entry.Port() == 0 {
 		return errors.New("invalid entry endpoint")
 	}
-	endpoint, err := url.Parse(e.URL)
+	endpoint, err := url.Parse(address)
 	if err != nil {
 		return err
 	}
@@ -108,7 +140,7 @@ func (e *relayEnrollment) verify(ctx context.Context, route, hop string) error {
 	if err != nil {
 		return err
 	}
-	request.Header.Set("X-Naive-Probe-Key", peer.Key)
+	request.Header.Set("X-Naive-Probe-Key", probeKey)
 
 	dialer := net.Dialer{Timeout: 4 * time.Second}
 	transport := &http.Transport{
