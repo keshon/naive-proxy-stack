@@ -1,37 +1,38 @@
-# Exit transport lab
+# Unified exit lab
 
-This independent Compose project tests Trojan, AnyTLS and Hysteria 2 on
-one direct exit. It binds to host loopback only. Its account and short-lived
-TLS identity are disposable and separate from the production registry.
-The lab has no access to the production state or Docker socket.
+This Compose project runs NaïveProxy, Trojan, AnyTLS and Hysteria 2 on one
+direct exit. It binds only to host loopback. NaïveProxy uses the same Caddy
+CONNECT handler, authorizer, UoT service, panel and `ctl` as the main stack.
 
-From the repository root, with Go and Docker Compose installed:
+From the repository root:
 
 ```sh
 go -C apps run ./cmd/exit-lab ../deploy/exit-lab/state
 docker compose -f deploy/exit-lab/compose.yaml run --rm --no-deps exit check -c /lab/config.json
-docker compose -f deploy/exit-lab/compose.yaml up -d
+docker compose -f deploy/exit-lab/compose.yaml up -d --build
 ```
 
-Open `deploy/exit-lab/state/profiles.txt` privately. Configure the test client
-to trust only the generated certificate for the lab connection. The profiles
-use the host's loopback address, so run the test client on the same host as
-Docker. Keep certificate verification enabled. The certificate lasts seven
-days.
-
-Trojan listens on TCP 18443 and sends ordinary HTTP/1.1 requests to the
-static sample site. AnyTLS listens on TCP 18444. Hysteria 2 listens on
-UDP 18445 and serves the same static site for its HTTP/3 fallback.
-
-Stop the lab with:
+Map `lab.example.com` to `127.0.0.1` on the test machine. Use the generated
+`state/cert.pem` as the lab trust anchor and leave certificate validation
+enabled. Open `https://lab.example.com:18446/panel/` locally. Get an account's
+single feed from the panel or generate it with:
 
 ```sh
-docker compose -f deploy/exit-lab/compose.yaml down
+docker compose -f deploy/exit-lab/compose.yaml exec -T panel sh ctl user subscription lab
 ```
 
-The lab deliberately uses sing-box's static users. It does not publish
-these profiles to a production subscription or import real credentials.
-Production integration requires node enrollment, a local applied policy
-version and a way to enforce revocation on newly opened streams. Test TCP
-and UDP on each protocol with a disposable client before evaluating that
-integration.
+The accounts `lab` and `control` both have four direct profiles. The
+authorizer reads the same registry as the policy watcher. For sing-box,
+the watcher translates that registry into per-account routing rule sets.
+Once the rule set reloads, a disabled account's new traffic is rejected.
+Existing sing-box credentials are fixed at lab initialization. Account
+creation and password replacement for sing-box need a separate lifecycle
+design before production.
+
+To exercise live revocation, open all four profiles for both accounts,
+disable only `lab` using the panel or `sh ctl user disable lab` in the
+panel container, and check new flows for both accounts. NaïveProxy listens
+on TCP 18446, Trojan on TCP 18443, AnyTLS on TCP 18444 and Hysteria 2 on UDP
+18445. The lab does not participate in the production relay chain.
+
+Stop it with `docker compose -f deploy/exit-lab/compose.yaml down`.

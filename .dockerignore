@@ -15,3 +15,5 @@
 !ctl
 !lib/
 !lib/*.sh
+!apps/cmd/exit-lab/
+!apps/cmd/exit-lab/*.go

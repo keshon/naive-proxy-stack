@@ -43,5 +43,15 @@ COPY ctl ./ctl
 COPY lib ./lib
 ENTRYPOINT ["/usr/local/bin/naive-panel"]
 
+FROM golang:1.26-alpine AS exit-lab-builder
+WORKDIR /src
+COPY apps/go.mod ./
+COPY apps/cmd/exit-lab ./cmd/exit-lab
+RUN CGO_ENABLED=0 go build -trimpath -o /exit-lab ./cmd/exit-lab
+
+FROM alpine:3.24 AS exit-lab
+COPY --from=exit-lab-builder /exit-lab /usr/local/bin/exit-lab
+ENTRYPOINT ["/usr/local/bin/exit-lab"]
+
 FROM caddy:${CADDY_VERSION}-alpine
 COPY --from=builder /usr/bin/caddy /usr/bin/caddy

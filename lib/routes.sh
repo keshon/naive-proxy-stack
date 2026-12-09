@@ -75,7 +75,14 @@ routes_load() {
 }
 
 route_links() {
-    if route_allowed direct; then share_link direct; fi
+    if route_allowed direct; then
+        share_link direct
+        if [ "${EXIT_LAB:-off}" = on ]; then
+            printf 'trojan://%s@127.0.0.1:18443?sni=%s#Trojan-lab\n' "$secret" "$NAIVE_DOMAIN"
+            printf 'anytls://%s@127.0.0.1:18444?sni=%s#AnyTLS-lab\n' "$secret" "$NAIVE_DOMAIN"
+            printf 'hysteria2://%s@127.0.0.1:18445?sni=%s#Hysteria2-lab\n' "$secret" "$NAIVE_DOMAIN"
+        fi
+    fi
     [ -n "$routes" ] || return 0
     while read -r route_id entry following; do
         route_allowed "$route_id" || continue

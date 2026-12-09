@@ -92,6 +92,10 @@ route_allowed() {
 }
 
 share_link() {
+    if [ "${EXIT_LAB:-off}:$1" = on:direct ]; then
+        printf 'naive+https://%s:%s@127.0.0.1:18446?sni=%s#NaiveProxy-lab\n' "$login" "$secret" "$NAIVE_DOMAIN"
+        return
+    fi
     fragment=$(route_label_fragment "$1")
     if [ -n "$fragment" ]; then
         if [ "$1" = direct ]; then
@@ -120,13 +124,18 @@ EOF
     route_links
 }
 
+subscription_host() {
+    if [ "${EXIT_LAB:-off}" = on ]; then printf '%s:18446' "$NAIVE_DOMAIN"; return; fi
+    printf '%s' "$NAIVE_DOMAIN"
+}
+
 subscription_command() {
     token=$(awk -F: -v user="$user_name" '$1 == user {print $6; exit}' .state/users)
     if [ "$user_action" != subscription-revoke ]; then
         user_enabled "$user_name" || die "User is disabled: $user_name"
     fi
     case "$user_action:$token" in
-        subscription:?*) printf 'https://%s/subscriptions/%s\n' "$NAIVE_DOMAIN" "$token"; return ;;
+        subscription:?*) printf 'https://%s/subscriptions/%s\n' "$(subscription_host)" "$token"; return ;;
         subscription-revoke:) return ;;
     esac
     replacement=
@@ -144,7 +153,7 @@ subscription_command() {
     mv "$candidate" .state/users
     candidate=
     if [ -n "$replacement" ]; then
-        printf 'https://%s/subscriptions/%s\n' "$NAIVE_DOMAIN" "$replacement"
+        printf 'https://%s/subscriptions/%s\n' "$(subscription_host)" "$replacement"
     fi
 }
 
