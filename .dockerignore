@@ -17,3 +17,7 @@
 !lib/*.sh
 !apps/cmd/exit-lab/
 !apps/cmd/exit-lab/*.go
+!apps/cmd/exit-node/
+!apps/cmd/exit-node/*.go
+!apps/internal/nodepolicy/
+!apps/internal/nodepolicy/*.go
