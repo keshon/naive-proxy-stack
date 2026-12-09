@@ -1,0 +1,25 @@
+name: naive-exit-lab
+services:
+  site:
+    image: caddy:2.11.9-alpine
+    command: [caddy, file-server, --listen, ":8080", --root, /srv]
+    networks: [site]
+    volumes:
+      - ../exit/site:/srv:ro
+  exit:
+    image: ghcr.io/sagernet/sing-box:v1.14.5
+    command: [run, -c, /lab/config.json]
+    depends_on: [site]
+    networks: [site, egress]
+    ports:
+      - "127.0.0.1:18443:18443/tcp"
+      - "127.0.0.1:18444:18444/tcp"
+      - "127.0.0.1:18445:18445/udp"
+    volumes:
+      - ./state:/lab:ro
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+networks:
+  site:
+    internal: true
+  egress: {}
