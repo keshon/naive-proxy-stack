@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setup · two exits · Proxy Stack UI kit</title>
+<script src="./theme-init.js"></script>
+<link rel="stylesheet" href="./tokens.css">
+<link rel="stylesheet" href="./base.css">
+<link rel="stylesheet" href="./components.css">
+<style>
+body { background: var(--bm-bg); color: var(--bm-text); }
+.bm-page { --bm-max: 1180px; }
+.preview-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.preview-header h1 { margin-top: 6px; }
+.back { color: var(--bm-muted); font-size: 13px; }
+.topology { padding: clamp(14px, 2.5vw, 24px); }
+.source { display: flex; align-items: center; gap: 10px; padding-bottom: 16px; }
+.node-icon { width: 30px; height: 30px; flex: 0 0 30px; display: inline-grid; place-items: center; border-radius: 8px; background: var(--bm-accent-soft); color: var(--bm-accent); }
+.node-icon svg { width: 17px; height: 17px; }
+.exit-group { display: grid; grid-template-columns: minmax(0, 1fr) minmax(148px, 22%); align-items: stretch; gap: 20px; padding: 14px 0 14px 14px; border-left: 1px solid var(--bm-border-strong); }
+.exit-group:last-child { padding-bottom: 0; }
+.route-list { display: grid; gap: 8px; position: relative; }
+.route-list::after { position: absolute; content: ""; height: calc(100% - var(--row-height)); right: -11px; top: calc(var(--row-height) / 2); border-right: 1px solid var(--bm-border-strong); }
+.exit-group { --row-height: 76px; }
+.route { min-width: 0; min-height: var(--row-height); position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--bm-border); border-radius: 8px; padding: 10px 12px; }
+.route::before, .route::after { content: ""; position: absolute; top: 50%; width: 11px; border-top: 1px dashed var(--bm-accent); }
+.route::before { right: 100%; width: 15px; }
+.route::after { left: 100%; }
+.route-info, .exit-info { display: grid; gap: 4px; min-width: 0; }
+.protocols { color: var(--bm-muted); display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 12px; }
+.hops { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0; }
+.hop { display: inline-flex; gap: 5px; align-items: center; }
+.hop + .hop::before { content: "→"; color: var(--bm-muted); margin-right: 2px; }
+.relay-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px; border: 1px solid var(--bm-border); border-radius: 6px; background: var(--bm-subtle); font-size: 12px; }
+.relay-chip .bm-mono { color: var(--bm-muted); font-size: 11px; }
+.relay-chip svg { width: 14px; height: 14px; color: var(--bm-accent); }
+.exit { align-self: center; position: relative; display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--bm-border-strong); border-radius: 8px; min-width: 0; }
+.exit::before { content: ""; position: absolute; width: 11px; right: 100%; top: 50%; border-top: 1px solid var(--bm-border-strong); }
+.exit-info small, .path small { color: var(--bm-muted); overflow-wrap: anywhere; }
+.mobile { display: none; }
+@media (max-width: 720px) {
+  .desktop { display: none; }
+  .mobile { display: grid; gap: 8px; }
+  .mobile details { border: 1px solid var(--bm-border); border-radius: 8px; }
+  .mobile summary { list-style: none; position: relative; cursor: pointer; display: grid; gap: 4px; padding: 10px 32px 10px 12px; }
+  .mobile summary::-webkit-details-marker { display:none; }
+  .mobile summary::after { content:""; position:absolute; width:7px; height:7px; top:17px; right:14px; border-right: 1.5px solid var(--bm-muted); border-top: 1.5px solid var(--bm-muted); transform: rotate(45deg); }
+  .mobile details[open] summary::after { transform: rotate(135deg); }
+  .destination { color: var(--bm-muted); font-size: 12px; }
+  .path { padding: 0 12px 12px; margin: 0; display: grid; gap: 8px; list-style: none; }
+  .path li { display: flex; gap: 10px; align-items: center; position: relative; font-size: 13px; }
+  .path li:not(:last-child)::after { content:""; position:absolute; top:100%; left:14px; height:8px; border-left: 1px dashed var(--bm-accent); }
+  .path li > span:last-child { display: grid; }
+}
+</style>
+</head>
+<body>
+<main class="bm-page">
+  <header class="preview-header">
+    <div><a class="back" href="./naive-proxy-stack.html?view=setup">← Setup preview</a><h1 class="bm-h1">Setup</h1></div>
+    <span class="bm-badge">5 routes · 2 exits</span>
+  </header>
+  <section class="bm-card topology" aria-label="Example topology">
+    <div class="source"><span class="node-icon"><i data-icon="laptop" aria-hidden="true"></i></span><strong>Device</strong></div>
+    <div class="desktop" id="desktop"></div>
+    <div class="mobile" id="mobile"></div>
+  </section>
+</main>
+<script>
+const exits = {
+  a: { name: 'Exit A', address: 'a.example.com:443' },
+  b: { name: 'Exit B', address: 'b.example.com:443' },
+};
+const relays = {
+  North: '192.0.2.10:443',
+  West: '192.0.2.20:443',
+  East: '192.0.2.30:443',
+  Central: '192.0.2.40:443',
+};
+const routes = [
+  { name: 'Direct A', exit: 'a', hops: [], protocols: ['NaïveProxy', 'Trojan'] },
+  { name: 'Via North', exit: 'a', hops: ['North'], protocols: ['NaïveProxy'] },
+  { name: 'Direct B', exit: 'b', hops: [], protocols: ['NaïveProxy', 'AnyTLS', 'Hysteria 2'] },
+  { name: 'Via West', exit: 'b', hops: ['West'], protocols: ['NaïveProxy'] },
+  { name: 'Via East', exit: 'b', hops: ['East', 'Central'], protocols: ['NaïveProxy'] },
+];
+const nodeIcon = name => `<span class="node-icon"><i data-icon="${name}" aria-hidden="true"></i></span>`;
+const protocols = items => `<span class="protocols">${items.map(item => `<span>${item}</span>`).join('')}</span>`;
+const relayChips = hops => hops.length ? `<ol class="hops" aria-label="Relay order">${hops.map(hop =>
+  `<li class="hop"><span class="relay-chip"><i data-icon="branch" aria-hidden="true"></i><span>${hop}<br><span class="bm-mono">${relays[hop]}</span></span></span></li>`).join('')}</ol>` : '';
+const pathNode = (icon, label, address = '') => `<li>${nodeIcon(icon)}<span><strong>${label}</strong>${address ? `<small class="bm-mono">${address}</small>` : ''}</span></li>`;
+
+document.querySelector('#desktop').innerHTML = Object.entries(exits).map(([id, exit]) => `
+  <section class="exit-group" aria-label="Routes to ${exit.name}">
+    <div class="route-list">${routes.filter(route => route.exit === id).map(route => `
+      <div class="route">
+        <div class="route-info"><strong>${route.name}</strong>${protocols(route.protocols)}</div>
+        ${relayChips(route.hops)}
+      </div>`).join('')}</div>
+    <div class="exit">${nodeIcon('server')}<span class="exit-info"><strong>${exit.name}</strong><small class="bm-mono">${exit.address}</small></span></div>
+  </section>`).join('');
+document.querySelector('#mobile').innerHTML = routes.map(route => {
+  const exit = exits[route.exit];
+  const count = route.hops.length + 1;
+  return `<details${count === 3 ? ' open' : ''}>
+    <summary><strong>${route.name}</strong><span class="destination">To ${exit.name} · ${count} ${count === 1 ? 'hop' : 'hops'}</span>${protocols(route.protocols)}</summary>
+    <ol class="path">${pathNode('laptop', 'Device')}${route.hops.map(hop => pathNode('branch', 'Relay ' + hop, relays[hop])).join('')}${pathNode('server', exit.name, exit.address)}</ol>
+  </details>`;
+}).join('');
+</script>
+<script src="./kit.js"></script>
+</body>
+</html>

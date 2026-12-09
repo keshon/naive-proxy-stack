@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NaïveProxy UI</title>
+<title>Proxy Stack</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232459e6'/%3E%3Cpath d='M9 23V13l14 10V13' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='13' cy='7.5' r='1.8' fill='%23fff'/%3E%3Ccircle cx='19' cy='7.5' r='1.8' fill='%23fff'/%3E%3C/svg%3E">
 <script src="./theme-init.js"></script>
 <link rel="stylesheet" href="./tokens.css">
@@ -16,10 +16,10 @@
 .mobile-routes { display: none; }
 .mobile-route-list { display: grid; gap: 8px; }
 .mobile-route { padding: 12px; }
-:is(.mobile-route, .relay-command) > summary { position: relative; padding-inline-start: 22px; list-style: none; cursor: pointer; }
-:is(.mobile-route, .relay-command) > summary::-webkit-details-marker { display: none; }
-:is(.mobile-route, .relay-command) > summary::before { content: ""; position: absolute; inset: calc(.5lh - 6px) auto auto 0; width: 12px; height: 12px; background: var(--bm-muted); clip-path: polygon(18% 10%, 28% 0, 82% 50%, 28% 100%, 18% 90%, 62% 50%); transition: transform 160ms ease; }
-:is(.mobile-route, .relay-command)[open] > summary::before { transform: rotate(90deg); }
+:is(.mobile-route, .relay-command, .registered-nodes) > summary { position: relative; padding-inline-start: 22px; list-style: none; cursor: pointer; }
+:is(.mobile-route, .relay-command, .registered-nodes) > summary::-webkit-details-marker { display: none; }
+:is(.mobile-route, .relay-command, .registered-nodes) > summary::before { content: ""; position: absolute; inset: calc(.5lh - 6px) auto auto 0; width: 12px; height: 12px; background: var(--bm-muted); clip-path: polygon(18% 10%, 28% 0, 82% 50%, 28% 100%, 18% 90%, 62% 50%); transition: transform 160ms ease; }
+:is(.mobile-route, .relay-command, .registered-nodes)[open] > summary::before { transform: rotate(90deg); }
 .mobile-route summary strong { margin-inline-end: 5px; }
 .mobile-route summary small { color: var(--bm-muted); white-space: nowrap; }
 .mobile-route summary .route-entry { display: block; overflow-wrap: anywhere; }
@@ -38,10 +38,8 @@
 .route-hop-list { counter-reset: relay; }
 .bm-branch .route-hop-list li { counter-increment: relay; border: 1px solid var(--bm-border); background: var(--bm-subtle); border-radius: 6px; padding: 2px 6px; overflow-wrap: anywhere; }
 .bm-branch .route-hop-list li::before, .bm-branch .route-hop-list li + li::before { content: counter(relay); margin-right: 6px; color: var(--bm-accent); }
-@media (prefers-reduced-motion: reduce) { .mobile-path li::after { animation: none; } :is(.mobile-route, .relay-command) > summary::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .mobile-path li::after { animation: none; } :is(.mobile-route, .relay-command, .registered-nodes) > summary::before { transition: none; } }
 .mobile-route-body button { justify-self: end; }
-.mobile-exit { margin-bottom: 12px; padding: 12px; }
-.mobile-exit span { display: block; margin-top: 4px; overflow-wrap: anywhere; }
 .route-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .route-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .route-row strong { overflow-wrap: anywhere; min-width: 0; }
@@ -53,6 +51,11 @@
 .route-review section { padding: 12px; border: 1px solid var(--bm-border); border-radius: 8px; background: var(--bm-subtle); }
 .route-review h3 { margin: 0 0 6px; font-size: 13px; }
 .route-review pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.exit-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.exit-list li { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px 12px; padding: 12px; border: 1px solid var(--bm-border); border-radius: 8px; }
+.node-label { display: grid; gap: 2px; min-width: 0; }
+.node-label small { color: var(--bm-muted); }
+.exit-list strong { min-width: 0; overflow-wrap: anywhere; }
 .relay-command { margin-top: 8px; border: 1px solid var(--bm-border); border-radius: 8px; background: var(--bm-surface); }
 .relay-commands .relay-command > summary { padding: 10px 12px 10px 32px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .relay-commands .relay-command > summary::before { inset: calc(10px + .5lh - 6px) auto auto 12px; }
@@ -133,6 +136,22 @@ body:has(> .state-page:not([hidden])) > :is(.bm-topbar, .bm-sitefoot) { display:
   .bm-sw::after { top: 3px; left: 3px; width: 18px; height: 18px; }
   .bm-sw[aria-checked="true"]::after { transform: translateX(16px); }
 }
+
+#setup-title { margin-bottom: 20px; }
+.topology-panel { display: grid; gap: 20px; padding: clamp(14px, 2.5vw, 22px); }
+.topology-toolbar { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.topology-toolbar .route-toolbar { margin: 0; }
+.registered-nodes > summary { cursor: pointer; color: var(--bm-muted); }
+.registered-nodes[open] summary { margin-bottom: 12px; }
+#sample-profiles { padding: 24px; }
+.node-choices { display: grid; gap: 8px; margin: 16px 0; }
+.node-choices > button { display: grid; justify-items: start; gap: 4px; height: auto; padding: 8px 12px; text-align: left; }
+.node-choices small { color: var(--bm-muted); }
+#sample-profiles-context { color: var(--bm-muted); margin: 8px 0 16px; }
+#sample-profile-options { display: grid; gap: 8px; }
+#sample-profile-options > * { display: grid; justify-items: start; gap: 4px; height: auto; padding: 8px 12px; border: 1px solid var(--bm-border); border-radius: 8px; }
+#sample-profile-options small { color: var(--bm-muted); }
+#sample-profiles form { margin-top: 12px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 </style>
 </head>
 <body class="bm-app">
@@ -147,7 +166,7 @@ body:has(> .state-page:not([hidden])) > :is(.bm-topbar, .bm-sitefoot) { display:
       <circle class="bm-dot" cx="9" cy="23" r="2"/><circle class="bm-dot" cx="23" cy="13" r="2"/>
       <circle class="bm-dot" cx="13" cy="7" r="1.7"/><circle class="bm-dot" cx="19" cy="7" r="1.7"/>
     </svg>
-    <span>NaïveProxy UI</span>
+    <span>Proxy Stack</span>
   </div>
   <div class="bm-top-actions">
     <button class="bm-icon-btn bm-header-btn" type="button" data-bm-theme-toggle data-header-theme title="Toggle theme"></button>
@@ -187,16 +206,23 @@ body:has(> .state-page:not([hidden])) > :is(.bm-topbar, .bm-sitefoot) { display:
     </table>
   </div><div id="empty" class="bm-empty" hidden></div></div>
 
-  <p class="foot"><i data-icon="lock"></i><span>Copy profile selects one route. Subscription includes all configured profiles. Share these links privately.</span></p>
+  <p class="foot"><i data-icon="lock"></i><span>Use Subscription to review the profiles in a user’s feed.</span></p>
   </section>
   <section id="setup-view" hidden>
-    <h1 class="bm-h1">Setup</h1>
-    <p class="bm-lead">Changes in this preview reset when you refresh.</p>
-    <div class="route-toolbar">
-      <button class="bm-btn bm-primary" type="button" data-route-action="add"><i data-icon="plus"></i>Add entry</button>
-      <button class="bm-btn" type="button" data-route-action="extend">Extend route</button>
-    </div>
-    <div id="topology"></div>
+    <h1 class="bm-h1" id="setup-title">Setup</h1>
+    <section class="bm-card topology-panel" aria-label="Topology">
+      <div class="topology-toolbar">
+        <button class="bm-btn bm-primary" type="button" id="sample-add-node" aria-haspopup="dialog">Add node</button>
+        <a class="bm-btn" href="./topology-two-exits.html">Two-exit example</a>
+      </div>
+      <div id="topology"></div>
+      <details class="registered-nodes" id="sample-registered-nodes">
+        <summary>Nodes outside routes (1)</summary>
+        <ul class="exit-list">
+          <li><span class="node-label"><strong>exit-b</strong><small>Exit</small></span><span class="bm-badge bm-dot bm-off">Waiting for first policy request</span></li>
+        </ul>
+      </details>
+    </section>
   </section>
 </main>
 <main class="state-page" id="state-preview" hidden>
@@ -215,6 +241,26 @@ body:has(> .state-page:not([hidden])) > :is(.bm-topbar, .bm-sitefoot) { display:
   </section>
 </main>
 
+<dialog class="bm-dialog" id="sample-node-dialog" aria-labelledby="sample-node-title">
+  <form method="dialog">
+    <h2 id="sample-node-title">Add node</h2>
+    <div class="node-choices">
+      <button class="bm-btn" type="button" data-route-action="add"><strong>Relay for a new route</strong><small>Forward traffic to the stack exit.</small></button>
+      <button class="bm-btn" type="button" data-route-action="extend"><strong>Relay for an existing route</strong><small>Put a relay in front of an existing chain.</small></button>
+      <button class="bm-btn" type="button" id="sample-register-node"><strong>Exit</strong><small>Register a server to receive access policies.</small></button>
+    </div>
+    <button class="bm-btn">Cancel</button>
+  </form>
+</dialog>
+<dialog class="bm-dialog" id="sample-profiles" aria-labelledby="sample-profiles-title">
+  <h2 id="sample-profiles-title"></h2>
+  <p id="sample-profiles-context"></p>
+  <div id="sample-profile-options"></div>
+  <form method="dialog" class="bm-dialog-foot">
+    <button class="bm-btn">Close</button>
+    <button id="sample-copy-subscription" class="bm-btn bm-primary" type="button">Copy subscription URL</button>
+  </form>
+</dialog>
 <dialog class="bm-dialog" id="route-dialog" aria-labelledby="route-title">
   <form id="route-form" novalidate>
     <h2 id="route-title"></h2>
@@ -246,7 +292,7 @@ body:has(> .state-page:not([hidden])) > :is(.bm-topbar, .bm-sitefoot) { display:
 </dialog>
 
 <footer class="bm-sitefoot"><div class="bm-in">
-  <span>NaïveProxy UI</span>
+  <span>Proxy Stack</span>
   <nav>
     <a href="https://github.com/keshon/naive-proxy-stack" target="_blank" rel="noopener noreferrer">GitHub</a>
     <a href="https://github.com/keshon/naive-proxy-stack/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a>
@@ -371,19 +417,56 @@ function openMenu(btn, u) {
     { label: 'Rename', icon: 'edit', onSelect: () => renameUser(u) },
     ...(!lastActive ? [{ label: u.enabled ? 'Disable' : 'Enable', icon: 'power', onSelect: () => toggleUser(u) },
     '-',
-    { label: 'Revoke', icon: 'trash', danger: true, onSelect: () => revokeUser(u) }] : []),
+    { label: 'Revoke', icon: 'userRemove', danger: true, onSelect: () => revokeUser(u) }] : []),
   ]);
 }
+
+function showSampleProfiles(user, subscription) {
+  const dialog = $('#sample-profiles');
+  $('#sample-profiles-title').textContent = subscription ? 'Subscription' : 'Copy profile';
+  $('#sample-profiles-context').textContent = subscription
+    ? `Profiles in the feed for ${user.name}.`
+    : `Choose a protocol and route for ${user.name}.`;
+  $('#sample-copy-subscription').hidden = !subscription;
+  const profiles = [
+    ...routes.map(route => ({ protocol: 'NaïveProxy', label: route.label, endpoint: route.hops[0] ?? exitEndpoint, route })),
+    ...[['Trojan', 18443], ['AnyTLS', 18444], ['Hysteria 2', 18445]].map(([protocol, port]) => ({
+      protocol, label: 'Direct', endpoint: 'proxy.example.com:' + port,
+    })),
+  ];
+  $('#sample-profile-options').replaceChildren(...profiles.map(({ protocol, label, endpoint, route }) => {
+    const row = document.createElement(subscription ? 'div' : 'button');
+    if (!subscription) {
+      row.className = 'bm-btn';
+      row.onclick = () => {
+        dialog.close();
+        if (route) void copyLink(user, route);
+        else toast(protocol + ' profile selected in preview');
+      };
+    }
+    row.innerHTML = `<strong>${esc(protocol)}</strong><small>${esc(label)} <span class="bm-mono">${esc(endpoint)}</span></small>`;
+    return row;
+  }));
+  dialog.showModal();
+}
+$('#sample-copy-subscription').onclick = () => {
+  $('#sample-profiles').close();
+  void copySubscription();
+};
+$('#sample-add-node').onclick = () => $('#sample-node-dialog').showModal();
+$('#sample-register-node').onclick = () => {
+  $('#sample-node-dialog').close();
+  $('#sample-registered-nodes').open = true;
+};
 
 /* ---------- Wiring ---------- */
 $('#rows').addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const u = users.find(x => x.name === b.closest('tr').dataset.name); if (!u) return;
   if (b.dataset.act === 'toggle') toggleUser(u);
-  else if (b.dataset.act === 'subscription') copySubscription();
-  else if (b.dataset.act === 'profiles') BM.menu(b, routes.map(route => ({
-    label: route.label, icon: 'copy', onSelect: () => copyLink(u, route),
-  })));
+  else if (b.dataset.act === 'subscription' || b.dataset.act === 'profiles') {
+    showSampleProfiles(u, b.dataset.act === 'subscription');
+  }
   else if (b.dataset.act === 'menu') openMenu(b, u);
 });
 $('#q').addEventListener('input', e => { query = e.target.value; render(); });
@@ -403,7 +486,6 @@ const editableRoute = route => route.id !== 'direct';
 
 function renderRoutes() {
   $('#topology').innerHTML = `<section class="bm-panel bm-branch-panel">
-    <div class="bm-branch-title"><h2>Connection paths</h2><span class="bm-cap">Configured</span></div>
     <div class="bm-branch-tree">
       <div class="bm-branch-end"><strong>Device</strong></div>
       <ul class="bm-branch-list" aria-label="Available profiles">${routes.map(route => `
@@ -411,12 +493,11 @@ function renderRoutes() {
           <div class="route-row"><strong>${esc(route.label)}</strong>
             <button class="bm-btn bm-sm" type="button" data-route-edit="${esc(route.id)}" aria-label="${editableRoute(route) ? 'Edit' : 'Rename'} ${esc(route.label)}">${editableRoute(route) ? 'Edit' : 'Rename'}</button>
           </div>
-        ${route.hops.length ? `<ol class="route-hop-list" aria-label="Relays in connection order">${route.hops.map(hop => `<li>${esc(hop)}</li>`).join('')}</ol>` : '<span>TCP 443</span>'}</li>`).join('')}</ul>
+        ${route.hops.length ? `<ol class="route-hop-list" aria-label="Relays in connection order">${route.hops.map(hop => `<li>Relay ${esc(hop)}</li>`).join('')}</ol>` : '<span>TCP 443</span>'}</li>`).join('')}</ul>
       <div class="bm-branch-end"><strong>Exit</strong><span>proxy.example.com:443</span><span>Bundled Traefik</span><span>TLS SNI proxy.example.com</span></div>
     </div>
   </section>`;
-  $('#topology').insertAdjacentHTML('beforeend', `<section class="mobile-routes" aria-label="Connection paths">
-    <div class="bm-panel mobile-exit"><strong>Shared exit</strong><span class="bm-mono">${exitEndpoint}</span></div>
+  $('#topology').insertAdjacentHTML('beforeend', `<section class="mobile-routes" aria-label="Routes">
     <div class="mobile-route-list">${routes.map(route => {
       const count = route.hops.length + 1;
       return `<details class="bm-panel mobile-route" name="route-preview" data-mobile-route="${esc(route.id)}">
@@ -432,8 +513,7 @@ function renderRoutes() {
         </div>
       </details>`;
     }).join('')}</div>
-  </section>
-  <p class="foot">${icon('globe')} All routes reach the internet through this exit.</p>`);
+  </section>`);
   $('[data-route-action=extend]').disabled = !routes.some(route => route.hops.length);
 }
 
@@ -589,7 +669,10 @@ $('#route-back').addEventListener('click', () => {
   $('#route-name').focus();
 });
 for (const button of document.querySelectorAll('[data-route-action]')) {
-  button.addEventListener('click', () => openRouteEditor(button.dataset.routeAction));
+  button.addEventListener('click', () => {
+    $('#sample-node-dialog').close();
+    openRouteEditor(button.dataset.routeAction);
+  });
 }
 $('#topology').addEventListener('click', event => {
   const button = event.target.closest('[data-route-edit]');

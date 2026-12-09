@@ -46,6 +46,7 @@ const userPath = name => 'users/' + encodeURIComponent(name);
 const api = {
   list: () => request('details'),
   setup: () => request('setup'),
+  transportProfiles: name => request(userPath(name) + '/transport-profiles', {}),
   exits: () => request('setup/exits'),
   registerExit: (id, users) => request('setup/exits/' + encodeURIComponent(id), { users }),
   saveRoute: draft => request('setup/routes', draft),
@@ -73,6 +74,11 @@ const P = {
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
+  branch: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="6" r="2"/><path d="M6 7v10m2-3h4a6 6 0 0 0 6-6"/>',
+  key: '<circle cx="8" cy="8" r="4"/><path d="m11 11 9 9m-4-4 3-3m-6 0 3-3"/>',
+  refresh: '<path d="M20 8a8 8 0 0 0-13-3L4 8m0-4v4h4m-4 8a8 8 0 0 0 13 3l3-3m0 4v-4h-4"/>',
+  unlink: '<path d="m10 13 4-4m-6 6-2 2a3 3 0 1 1-4-4l3-3m11-1 2-2a3 3 0 1 1 4 4l-3 3M3 3l18 18"/>',
+  userRemove: '<circle cx="9" cy="7" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-10 5 5m0-5-5 5"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   device: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
   server: '<rect x="4" y="3" width="16" height="7" rx="2"/><rect x="4" y="14" width="16" height="7" rx="2"/><path d="M8 7h.01M8 18h.01m4-11h4m-4 11h4"/>',
@@ -112,7 +118,7 @@ function showSession(active) {
     }
     $('#toast').classList.remove('show');
     $('#toast').textContent = '';
-    for (const id of ['#dlg', '#link-dialog', '#profiles-dialog', '#route-dialog', '#user-routes-dialog', '#exit-dialog']) {
+    for (const id of ['#dlg', '#link-dialog', '#profiles-dialog', '#route-dialog', '#user-routes-dialog', '#add-node-dialog', '#exit-dialog']) {
       const dialog = $(id);
       if (dialog.open) {
         if (id === '#dlg') $('#dlgCancel').click();
@@ -120,7 +126,7 @@ function showSession(active) {
       }
     }
     $('#link-value').value = '';
-    $('#exit-settings').value = '';
+    clearExitCredentials();
     $('#exit-nodes').hidden = true;
     render();
   }
@@ -144,14 +150,20 @@ async function showView(view) {
   if (view !== 'setup') return;
 
   setupConfig = null;
+  $('#add-node').disabled = true;
+  $('#add-exit').hidden = true;
   const status = $('#setup-status');
   $('#topology').replaceChildren();
-  status.textContent = 'Reading configuration…';
+  $('#exit-nodes').hidden = true;
+  $('#exit-list').replaceChildren();
+  $('#exit-status').textContent = '';
+  status.textContent = 'Reading configurationвЂ¦';
   try {
     const config = await api.setup();
     if (request !== setupRequest || !signedIn) return;
     setupConfig = config;
     renderTopology(config);
+    $('#add-node').disabled = false;
     void loadExits(request);
     status.textContent = '';
   } catch {
@@ -159,39 +171,59 @@ async function showView(view) {
   }
 }
 
+function nodeRow(name, role, status, ready = false) {
+  const row = document.createElement('li');
+  const label = document.createElement('span');
+  label.className = 'node-label';
+  const id = document.createElement('strong');
+  id.textContent = name;
+  const type = document.createElement('small');
+  type.textContent = role;
+  label.append(id, type);
+  const badge = document.createElement('span');
+  badge.className = ready ? 'badge' : 'badge waiting';
+  badge.textContent = status;
+  row.append(label, badge);
+  return row;
+}
+
 async function loadExits(request = setupRequest) {
-  const section = $('#exit-nodes');
   const status = $('#exit-status');
   try {
     const exits = await api.exits();
     if (request !== setupRequest || !signedIn) return;
-    section.hidden = false;
-    status.textContent = exits.length ? '' : 'No exit nodes registered.';
+    $('#add-exit').hidden = false;
+    $('#exit-nodes').hidden = exits.length === 0;
+    $('#exit-nodes-title').textContent = `Nodes outside routes (${exits.length})`;
+    status.textContent = '';
     $('#exit-list').replaceChildren(...exits.map(exit => {
-      const row = document.createElement('li');
       let state = 'Waiting for first policy request';
       if (exit.published > 0) {
         state = exit.applied === exit.published
           ? `Applied policy ${exit.applied}`
           : `Applied ${exit.applied || 'none'}, published ${exit.published}`;
       }
-      row.textContent = `${exit.id} � ${state}`;
-      return row;
+      return nodeRow(exit.id, 'Exit', state, exit.published > 0 && exit.applied === exit.published);
     }));
   } catch (error) {
     if (request !== setupRequest) return;
-    if (error.status === 404) section.hidden = true;
-    else status.textContent = error.message;
+    $('#add-exit').hidden = error.status === 404;
+    if (error.status !== 404) {
+      $('#exit-nodes').hidden = false;
+      status.textContent = 'Could not refresh node status.';
+    }
   }
 }
 
 $('#refresh-exits').addEventListener('click', () => void loadExits());
+const addNodeDialog = $('#add-node-dialog');
+$('#add-node').addEventListener('click', () => addNodeDialog.showModal());
 $('#add-exit').addEventListener('click', () => {
+  addNodeDialog.close();
   const list = $('#exit-users');
   list.querySelectorAll('label').forEach(label => label.remove());
   for (const user of users) {
     const label = document.createElement('label');
-    label.className = 'check';
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
     checkbox.value = user.name;
@@ -199,16 +231,39 @@ $('#add-exit').addEventListener('click', () => {
     list.append(label);
   }
   $('#exit-id').value = '';
-  $('#exit-id').disabled = false;
-  list.hidden = false;
+  $('#exit-title').textContent = 'Register exit node';
+  $('#exit-description').textContent = 'Choose which users can connect through this exit.';
+  $('#exit-fields').hidden = false;
   $('#exit-error').textContent = '';
-  $('#exit-settings').value = '';
+  clearExitCredentials();
   $('#exit-credentials').hidden = true;
   $('#exit-register').hidden = false;
   $('#exit-dialog').showModal();
 });
 $('#exit-close').addEventListener('click', () => $('#exit-dialog').close());
-$('#exit-dialog').addEventListener('close', () => { $('#exit-settings').value = ''; });
+function clearExitCredentials() {
+  $('#exit-settings').textContent = '';
+  $('#exit-public-key').textContent = '';
+  $('#exit-copy-status').textContent = '';
+}
+$('#exit-dialog').addEventListener('close', clearExitCredentials);
+$('#exit-credentials').addEventListener('click', async event => {
+  const button = event.target.closest('[data-copy-exit]');
+  if (!button) return;
+  const block = document.getElementById(button.dataset.copyExit);
+  const status = $('#exit-copy-status');
+  try {
+    await navigator.clipboard.writeText(block.textContent);
+    status.textContent = 'Copied.';
+  } catch {
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(block);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    status.textContent = 'Press Ctrl+C or Command+C to copy.';
+  }
+});
 $('#exit-form').addEventListener('submit', async event => {
   event.preventDefault();
   const id = $('#exit-id').value.trim();
@@ -221,19 +276,18 @@ $('#exit-form').addEventListener('submit', async event => {
   try {
     const exit = await api.registerExit(id, allowed);
     if (!$('#exit-dialog').open) return;
-    $('#exit-settings').value = [
+    $('#exit-settings').textContent = [
       `EXIT_NODE_ID=${exit.id}`,
       `EXIT_NODE_POLICY_URL=${exit.policyURL || 'https://MASTER_HOST/exit-policy/' + exit.id}`,
       `EXIT_NODE_TOKEN=${exit.token}`,
-      '',
-      'data/node-policy/public.key',
-      exit.publicKey,
     ].join('\n');
+    $('#exit-public-key').textContent = exit.publicKey;
+    $('#exit-title').textContent = 'Exit registered';
+    $('#exit-description').textContent = 'Copy these two files to the exit server. The token is shown once.';
     $('#exit-credentials').hidden = false;
-    $('#exit-users').hidden = true;
-    $('#exit-id').disabled = true;
+    $('#exit-fields').hidden = true;
     button.hidden = true;
-    $('#exit-settings').focus();
+    $('#exit-credentials [data-copy-exit]').focus();
     void loadExits();
   } catch (failure) {
     error.textContent = failure.message;
@@ -258,9 +312,10 @@ function renderTopology(config) {
   const branches = paths.map(route => `
     <li class="map-branch">
       <div class="route-row"><strong>${esc(route.label)}</strong>${editButton(route)}</div>
-      ${route.hops.length ? `<ol aria-label="Relays in connection order">${route.hops.map(hop => `<li class="map-address">${esc(hop)}</li>`).join('')}</ol>` : '<span class="map-detail">TCP 443</span>'}
+      ${route.hops.length ? `<ol aria-label="Relays in connection order">${route.hops.map(hop => `<li class="map-address"><span class="hop-role">Relay</span> ${esc(hop)}</li>`).join('')}</ol>` : '<span class="map-detail">TCP 443</span>'}
     </li>`).join('');
   const exitEndpoint = exit + ':443';
+  const ingressName = ingress === 'bundled' ? 'Bundled Traefik' : 'External Traefik';
   const mobile = paths.map(route => {
     const count = route.hops.length + 1;
     return `<details class="panel mobile-route" name="setup-route" data-mobile-route="${esc(route.id)}">
@@ -271,32 +326,24 @@ function renderTopology(config) {
         <ol class="mobile-path" aria-label="Full hop order">
           <li class="path-anchor"><strong>Device</strong></li>
           ${route.hops.map((hop, index) => `<li class="path-relay"><strong>Relay ${index + 1}</strong><span class="mono">${esc(hop)}</span></li>`).join('')}
-          <li class="path-anchor"><strong>Exit</strong><span class="mono">${esc(exitEndpoint)}</span></li>
+          <li class="path-anchor"><strong>Exit</strong><span class="mono">${esc(exitEndpoint)}</span><small class="map-detail">${ingressName}</small></li>
         </ol>
         ${editButton(route)}
       </div>
     </details>`;
   }).join('');
-  const ingressName = ingress === 'bundled' ? 'Bundled Traefik' : 'External Traefik';
   $('[data-route-action=extend]').disabled = !config.routes.length;
-  $('#topology').innerHTML = `<section class="panel map-panel">
-    <div class="map-heading"><h2>Connection paths</h2><span class="map-state">Configured</span></div>
+  $('#topology').innerHTML = `<div class="map-panel">
     <div class="map-tree">
       ${end('device', 'Device', '')}
       <ul class="map-branches" aria-label="Available profiles">${branches}</ul>
       ${end('server', 'Exit', `<span class="map-address">${esc(exit)}:443</span>
         <span class="map-detail">${ingressName}</span><span class="map-detail">TLS SNI <span class="map-address">${esc(exit)}</span></span>`)}
     </div>
-  </section>
-  <section class="mobile-routes" aria-label="Connection paths">
-    <div class="panel mobile-exit"><div class="route-row"><strong>Shared exit</strong><span class="map-state">Configured</span></div>
-      <span class="mono">${esc(exitEndpoint)}</span>
-      <span class="map-detail">${ingressName}</span>
-      <span class="map-detail">TLS SNI <span class="mono">${esc(exit)}</span></span>
-    </div>
+  </div>
+  <section class="mobile-routes" aria-label="Routes">
     <div class="mobile-route-list">${mobile}</div>
-  </section>
-  <p class="foot">${icon('internet')} All routes reach the internet through this exit.</p>`;
+  </section>`;
 }
 
 const routeDialog = $('#route-dialog');
@@ -476,7 +523,10 @@ $('#route-back').addEventListener('click', () => {
   $('#route-name').focus();
 });
 for (const button of document.querySelectorAll('[data-route-action]')) {
-  button.addEventListener('click', () => openRouteEditor(button.dataset.routeAction));
+  button.addEventListener('click', () => {
+    addNodeDialog.close();
+    openRouteEditor(button.dataset.routeAction);
+  });
 }
 $('#topology').addEventListener('click', event => {
   const button = event.target.closest('[data-route-edit]');
@@ -514,9 +564,9 @@ function render() {
       <td><span class="state">
         <button class="sw" role="switch" aria-checked="${u.enabled}" aria-label="${u.enabled ? 'Disable' : 'Enable'} ${esc(u.name)}" data-act="toggle" ${busy || (u.enabled && active === 1) ? 'disabled' : ''}></button>
         <span class="badge">${u.enabled ? 'Active' : 'Disabled'}</span></span></td>
-      <td class="col-created mono">${esc(u.created || '—')}</td>
+      <td class="col-created mono">${esc(u.created || 'вЂ”')}</td>
       <td class="r"><span class="acts">
-        <button class="btn sm subscription-btn" data-act="subscription" aria-label="Copy subscription URL for ${esc(u.name)}" ${u.enabled && !busy ? '' : 'disabled'}>${icon('copy')}<span>Subscription</span></button>
+        <button class="btn sm subscription-btn" data-act="subscription" aria-label="View subscription for ${esc(u.name)}" ${u.enabled && !busy ? '' : 'disabled'}>${icon('copy')}<span>Subscription</span></button>
         <button class="btn sm" data-act="profiles" aria-haspopup="dialog" aria-label="Copy a profile for ${esc(u.name)}" ${u.enabled && !busy ? '' : 'disabled'}>${icon('copy')}<span>Copy profile</span></button>
         <button class="icon-btn" data-act="menu" aria-label="More actions for ${esc(u.name)}" aria-haspopup="menu" ${busy ? 'disabled' : ''}>${icon('more')}</button>
       </span></td>
@@ -525,7 +575,7 @@ function render() {
   const empty = $('#empty');
   empty.hidden = list.length > 0;
   if (!list.length) empty.textContent = users.length ? 'No users match your search or filter.' : 'No users yet. Add the first one to get started.';
-  $('#foot').innerHTML = icon('lock') + '<span>Copy profile selects one route. Subscription includes the user’s allowed profiles. Share these links privately.</span>';
+  $('#foot').innerHTML = icon('lock') + '<span>Copy profile selects one route. Subscription includes the userвЂ™s allowed profiles. Share these links privately.</span>';
 }
 
 /* ---------- Dialog (one reusable instance) ---------- */
@@ -662,32 +712,77 @@ $('#user-routes-form').addEventListener('submit', event => {
   run(() => api.setUserRoutes(editingUserRoutes.user.name, { all, ids }), 'Allowed routes updated');
 });
 
-async function pickProfile(user) {
+async function pickProfile(user, subscription = false) {
   const request = ++profileRequest;
   const dialog = $('#profiles-dialog');
   const options = $('#profile-options');
-  options.textContent = 'Reading configured profiles…';
+  const copy = $('#profiles-copy-subscription');
+  const edit = $('#profiles-edit-routes');
+  $('#profiles-title').textContent = subscription ? 'Subscription' : 'Copy profile';
+  $('#profiles-context').textContent = subscription
+    ? `Profiles in the feed for ${user.name}. Changes to allowed routes apply on refresh.`
+    : `Choose a protocol and route for ${user.name}.`;
+  copy.hidden = true;
+  copy.onclick = null;
+  edit.hidden = !subscription || !routeAccess;
+  edit.onclick = () => {
+    dialog.close();
+    void editUserRoutes(user);
+  };
+  options.textContent = 'Reading available profiles…';
   dialog.showModal();
   try {
-    const { exit, routes, labels } = await api.setup();
+    const [config, transports] = await Promise.all([
+      api.setup(),
+      api.transportProfiles(user.name),
+    ]);
     if (request !== profileRequest || !dialog.open || !signedIn) return;
-    const profiles = [{ id: 'direct', hops: [exit + ':443'] }, ...routes];
-    options.innerHTML = profiles.filter(({ id }) => !user.routes || user.routes.includes(id)).map(({ id, hops }) => `
-      <button class="btn profile-option" type="button" data-profile="${esc(id)}">
-        ${icon('copy')}<span><strong>${esc(routeLabel(id, labels))}</strong>
-        <small class="map-address">${esc(hops[0])}</small></span>
-      </button>`).join('') || 'No allowed profiles are configured.';
-    for (const button of options.querySelectorAll('button')) {
-      button.addEventListener('click', () => {
-        dialog.close();
-        const id = button.dataset.profile;
-        copyPrivateLink(api.link(user.name, id), `Copied ${routeLabel(id, labels)} profile link`);
+
+    const protocolNames = { trojan: 'Trojan', anytls: 'AnyTLS', hysteria2: 'Hysteria 2' };
+    const profiles = configuredRoutes(config)
+      .filter(({ id }) => !user.routes || user.routes.includes(id))
+      .map(({ id, label, hops }) => ({
+        protocol: 'NaïveProxy', label, endpoint: hops[0] ?? config.exit + ':443',
+        getLink: () => api.link(user.name, id),
+      }));
+    for (const { protocol, endpoint, link } of transports) {
+      profiles.push({
+        protocol: protocolNames[protocol], label: routeLabel('direct', config.labels),
+        endpoint, getLink: () => Promise.resolve({ link }),
       });
     }
+
+    options.replaceChildren(...profiles.map(({ protocol, label, endpoint, getLink }) => {
+      const row = document.createElement(subscription ? 'div' : 'button');
+      row.className = subscription ? 'profile-preview' : 'btn profile-option';
+      row.innerHTML = `${subscription ? '' : icon('copy')}<span><strong>${esc(protocol)}</strong>
+        <small>${esc(label)} <span class="map-address">${esc(endpoint)}</span></small></span>`;
+      if (!subscription) {
+        row.type = 'button';
+        row.addEventListener('click', () => {
+          dialog.close();
+          void copyPrivateLink(getLink(), `Copied ${protocol} profile link`);
+        });
+      }
+      return row;
+    }));
+    if (!profiles.length) options.textContent = 'No profiles available.';
+    copy.hidden = !subscription || !profiles.length;
+    copy.onclick = () => {
+      dialog.close();
+      void copyPrivateLink(api.subscription(user.name, 'copy'), 'Copied subscription URL');
+    };
   } catch {
     if (request === profileRequest && dialog.open) options.textContent = 'Profiles could not be loaded.';
   }
 }
+
+$('#profiles-dialog').addEventListener('close', () => {
+  if ($('#profiles-dialog').open) return;
+  $('#profile-options').replaceChildren();
+  $('#profiles-copy-subscription').onclick = null;
+  $('#profiles-edit-routes').onclick = null;
+});
 
 async function copyPrivateLink(pending, message) {
   try {
@@ -712,10 +807,6 @@ async function copyPrivateLink(pending, message) {
   }
 }
 
-function copySubscription(u) {
-  return copyPrivateLink(api.subscription(u.name, 'copy'), 'Copied subscription URL');
-}
-
 async function rotateSubscription(u) {
   const yes = await ask({ title: 'Replace subscription URL?', desc: 'The old subscription URL will stop working. Downloaded profiles keep their credentials.', ok: 'Replace' });
   if (yes) await copyPrivateLink(api.subscription(u.name, 'rotate'), 'Copied replacement subscription URL');
@@ -735,12 +826,12 @@ function openMenu(btn, u) {
   const canDisable = !u.enabled || users.filter(user => user.enabled).length > 1;
   menuEl.innerHTML = `
     <button role="menuitem" data-m="rename">${icon('edit')}Rename</button>
-    ${routeAccess ? `<button role="menuitem" data-m="routes">${icon('edit')}Allowed routes</button>` : ''}
+    ${routeAccess ? `<button role="menuitem" data-m="routes">${icon('branch')}Allowed routes</button>` : ''}
     <button role="menuitem" data-m="toggle" ${canDisable ? '' : 'disabled'}>${icon('power')}${u.enabled ? 'Disable' : 'Enable'}</button>
     <hr>
-    <button role="menuitem" data-m="rotateSubscription" ${u.enabled ? '' : 'disabled'}>${icon('edit')}Replace subscription URL</button>
-    <button role="menuitem" data-m="revokeSubscription">${icon('trash')}Revoke subscription URL</button>
-    <hr><button role="menuitem" class="dng" data-m="revoke" ${canDisable ? '' : 'disabled'}>${icon('trash')}Revoke</button>`;
+    <button role="menuitem" data-m="rotateSubscription" ${u.enabled ? '' : 'disabled'}>${icon('refresh')}Replace subscription URL</button>
+    <button role="menuitem" data-m="revokeSubscription">${icon('unlink')}Revoke subscription URL</button>
+    <hr><button role="menuitem" class="dng" data-m="revoke" ${canDisable ? '' : 'disabled'}>${icon('userRemove')}Revoke</button>`;
   document.body.appendChild(menuEl);
   const r = btn.getBoundingClientRect(), w = menuEl.offsetWidth, h = menuEl.offsetHeight;
   menuEl.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + 'px';
@@ -758,7 +849,7 @@ $('#rows').addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const u = users.find(x => x.name === b.closest('tr').dataset.name); if (!u) return;
   if (b.dataset.act === 'toggle') toggleUser(u);
-  else if (b.dataset.act === 'subscription') copySubscription(u);
+  else if (b.dataset.act === 'subscription') pickProfile(u, true);
   else if (b.dataset.act === 'profiles') pickProfile(u);
   else if (b.dataset.act === 'menu') openMenu(b, u);
 });

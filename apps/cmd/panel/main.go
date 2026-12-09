@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -123,6 +124,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("POST /users/{name}/access/{action}", p.access)
 	mux.HandleFunc("POST /users/{name}/routes", p.setUserRoutes)
 	mux.HandleFunc("POST /users/{name}/link/{route}", p.link)
+	mux.HandleFunc("POST /users/{name}/transport-profiles", p.transportProfiles)
 	mux.HandleFunc("POST /users/{name}/subscription/{action}", p.subscription)
 	feedSlots := make(chan struct{}, 4)
 	mux.HandleFunc("GET /subscriptions/{token}", func(w http.ResponseWriter, r *http.Request) {
@@ -350,6 +352,39 @@ func (p *panel) change(w http.ResponseWriter, r *http.Request, action, name stri
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (p *panel) transportProfiles(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !username.MatchString(name) {
+		http.Error(w, "Invalid user.", http.StatusBadRequest)
+		return
+	}
+
+	output, err := p.command("link", name)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	type profile struct {
+		Protocol string `json:"protocol"`
+		Endpoint string `json:"endpoint"`
+		Link     string `json:"link"`
+	}
+	profiles := []profile{}
+	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
+		link, err := url.Parse(strings.TrimSpace(line))
+		if err != nil || link.User == nil || link.Hostname() == "" {
+			continue
+		}
+		switch link.Scheme {
+		case "trojan", "anytls", "hysteria2":
+			profiles = append(profiles, profile{link.Scheme, link.Host, strings.TrimSpace(line)})
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, profiles)
 }
 
 func (p *panel) link(w http.ResponseWriter, r *http.Request) {
