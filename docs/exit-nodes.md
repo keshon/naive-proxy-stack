@@ -88,8 +88,9 @@ transports. View the applied policy version on the master.
 
 ## Send a relay route to a managed exit
 
-On the exit host, set `ENROLLMENT_GATEWAY_NAME` to the hostname in its
-direct route. Allow TCP `EXIT_RELAY_PORT` (default 17442) to the exit.
+On the exit host, set `ENROLLMENT_GATEWAY_NAME` in the node's env file to
+the hostname in its direct route. Allow TCP `EXIT_RELAY_PORT` (default
+17442) to the exit.
 Initialize the exit's private relay CA and add the relay overlay:
 
 ```sh
@@ -104,8 +105,8 @@ Keep the existing `state` volume, `.state/relay-enrollment` and the
 maintains the gateway certificate and private CA. Its optional alert
 settings are read from `.env.alerts` in the checkout.
 
-Once the exit acknowledges the signed gateway policy, select it under
-**Setup → Add node → Add entry**. Copy and run the commands on the
+Once the exit acknowledges the signed gateway policy, open **Setup → Add
+node → Relay for a new route** and select it. Copy and run the commands on the
 relays, then save the route. The panel verifies the entry against the
 selected exit. The exit picks up policy changes on its next poll. Access
 requires both the user's route grant and inclusion in that exit's
