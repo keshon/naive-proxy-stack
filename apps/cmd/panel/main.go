@@ -36,6 +36,7 @@ type panel struct {
 	sessions   sessions
 	changes    changes
 	enrollment *relayEnrollment
+	exits      *exitPolicies
 }
 
 func main() {
@@ -50,6 +51,7 @@ func main() {
 	relayImage := flag.String("relay-image", "", "registry image for enrolled relays")
 	relayArchive := flag.String("relay-image-archive", "", "optional HTTPS Docker image archive")
 	relayArchiveHash := flag.String("relay-image-sha256", "", "optional SHA-256 of the Docker image archive")
+	exitSigner := flag.String("exit-policy-key", os.Getenv("EXIT_POLICY_KEY"), "optional hex Ed25519 signing key for exit policies")
 	probeCA := flag.String("relay-probe-ca", "", "optional CA for checking public relay TLS")
 	flag.Parse()
 
@@ -79,7 +81,11 @@ func main() {
 	if enrollment != nil {
 		enrollment.probeCA = *probeCA
 	}
-	app := &panel{root: rootPath, shell: shellPath, enrollment: enrollment}
+	exits, err := configureExitPolicies(rootPath, *exitSigner)
+	if err != nil {
+		log.Fatal(err)
+	}
+	app := &panel{root: rootPath, shell: shellPath, enrollment: enrollment, exits: exits}
 	server := &http.Server{
 		Handler:           app.handler(net.JoinHostPort("127.0.0.1", fmt.Sprint(listener.Addr().(*net.TCPAddr).Port)), *publicHost),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -104,6 +110,11 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("POST /setup/routes", p.saveRoute)
 	mux.HandleFunc("POST /setup/relay-invitations/{id}", p.inviteRelay)
 	mux.HandleFunc("GET /operations/{id}", p.operation)
+	if p.exits != nil {
+		mux.HandleFunc("POST /setup/exits/{id}", p.exits.register)
+		mux.HandleFunc("GET /setup/exits/{id}", p.exits.status)
+		mux.HandleFunc("GET /exit-policy/{id}", p.exits.serve)
+	}
 	mux.HandleFunc("GET /users", p.users)
 	mux.HandleFunc("POST /users", p.add)
 	mux.HandleFunc("POST /users/{name}/revoke", p.revoke)

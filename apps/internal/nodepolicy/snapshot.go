@@ -28,8 +28,50 @@ type signedSnapshot struct {
 	Signature []byte          `json:"signature"`
 }
 
+// Update requires the caller to serialize publication for a node.
+func Update(path, node string, registry []byte, key ed25519.PrivateKey) ([]byte, uint64, error) {
+	if len(key) != ed25519.PrivateKeySize {
+		return nil, 0, errors.New("invalid policy signing key")
+	}
+	candidate, err := Sign(node, 1, registry, key)
+	if err != nil {
+		return nil, 0, err
+	}
+	public := key.Public().(ed25519.PublicKey)
+	next, err := verify(candidate, node, public)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	previous, err := os.ReadFile(path)
+	if err == nil {
+		current, err := verify(previous, node, public)
+		if err != nil {
+			return nil, 0, err
+		}
+		if current.Registry == next.Registry {
+			return previous, current.Version, nil
+		}
+		if current.Version == ^uint64(0) {
+			return nil, 0, errors.New("policy version exhausted")
+		}
+		next.Version = current.Version + 1
+		candidate, err = Sign(node, next.Version, registry, key)
+		if err != nil {
+			return nil, 0, err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, 0, err
+	}
+	err = WritePrivate(path, candidate)
+	if err != nil {
+		return nil, 0, err
+	}
+	return candidate, next.Version, nil
+}
+
 func Sign(node string, version uint64, registry []byte, key ed25519.PrivateKey) ([]byte, error) {
-	if !nodeName.MatchString(node) || version == 0 || len(key) != ed25519.PrivateKeySize || len(registry) == 0 {
+	if !nodeName.MatchString(node) || version == 0 || len(key) != ed25519.PrivateKeySize {
 		return nil, errors.New("invalid policy node, version, registry or signing key")
 	}
 	if len(registry) > MaxSnapshot/2 {
@@ -66,7 +108,7 @@ func verify(data []byte, node string, key ed25519.PublicKey) (Snapshot, error) {
 		return snapshot, errors.New("invalid policy signature")
 	}
 	err = json.Unmarshal(signed.Payload, &snapshot)
-	if err != nil || snapshot.Node != node || snapshot.Version == 0 || snapshot.Registry == "" {
+	if err != nil || snapshot.Node != node || snapshot.Version == 0 {
 		return Snapshot{}, errors.New("invalid policy snapshot or node")
 	}
 	return snapshot, nil

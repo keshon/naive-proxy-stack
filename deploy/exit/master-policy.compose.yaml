@@ -1,0 +1,6 @@
+services:
+  panel:
+    environment:
+      EXIT_POLICY_KEY: /exit-policy/signing.key
+    volumes:
+      - ./data/node-policy/signing.key:/exit-policy/signing.key:ro

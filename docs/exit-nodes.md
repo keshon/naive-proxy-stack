@@ -29,8 +29,23 @@ Keep the pinned hex Ed25519 public key in
 mode `0600`. Keep the signing private key on the master. The node
 container needs outbound HTTPS. It has no Docker socket or published port.
 
-This is the policy link for the first managed exit. The current master
-CLI publishes one snapshot at a time. Automatic registration and
-publication from the panel, multi-exit profiles, and live creation of
-sing-box credentials are separate pieces of the rollout. Keep the four
-protocols on the lab until those pieces and revoke tests are in place.
+## Panel registration and automatic publication
+
+Start the panel with `deploy/exit/master-policy.compose.yaml` as an overlay,
+or with `-exit-policy-key` pointing to its master signing key. The overlay
+reads `data/node-policy/signing.key` from the master checkout.
+Through the authenticated panel API, register an ID with
+`POST /setup/exits/{id}` and a JSON body such as `{"users":["alice"]}`.
+The panel returns a dedicated bearer token once and the pinned public key.
+The selected account's stable login survives a rename.
+
+Proxy only `GET /exit-policy/{id}` to the panel on the public HTTPS
+listener. Keep `/setup/exits/` behind the existing admin boundary.
+The node polls the policy URL. The panel reads the latest registry on each
+authorized poll and advances the signed version only when relevant access
+data changed. `GET /setup/exits/{id}` reports the latest version the node
+acknowledged. The panel API currently has no node editor or re-enrollment UI.
+
+Multi-exit profile generation and live creation of sing-box credentials
+are separate pieces. Keep all four protocols on the lab until those pieces
+and credential-change tests are in place.

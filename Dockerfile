@@ -33,6 +33,7 @@ WORKDIR /src
 COPY apps/go.mod ./
 COPY apps/cmd/panel ./cmd/panel
 COPY apps/internal/enrollment ./internal/enrollment
+COPY apps/internal/nodepolicy ./internal/nodepolicy
 RUN CGO_ENABLED=0 go build -trimpath -o /naive-panel ./cmd/panel
 
 FROM alpine:3.24 AS panel
