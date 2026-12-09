@@ -50,6 +50,7 @@ const api = {
   exits: () => request('setup/exits'),
   registerExit: (id, users) => request('setup/exits/' + encodeURIComponent(id), { users }),
   saveRoute: draft => request('setup/routes', draft),
+  reconnect: (action, draft) => request('setup/reconnect/' + action, draft),
   renameNode: (id, label) => request('setup/node-label', { id, label }),
   inviteRelay: (route, exitId) => request('setup/relay-invitations/' + encodeURIComponent(route), { exitId }),
   setUserRoutes: (name, policy) => change(userPath(name) + '/routes', policy),
@@ -125,7 +126,7 @@ function showSession(active) {
     }
     $('#toast').classList.remove('show');
     $('#toast').textContent = '';
-    for (const id of ['#dlg', '#link-dialog', '#profiles-dialog', '#route-dialog', '#user-routes-dialog', '#add-node-dialog', '#exit-route-dialog', '#exit-dialog']) {
+    for (const id of ['#dlg', '#link-dialog', '#profiles-dialog', '#route-dialog', '#reconnect-dialog', '#user-routes-dialog', '#add-node-dialog', '#exit-route-dialog', '#exit-dialog']) {
       const dialog = $(id);
       if (dialog.open) {
         if (id === '#dlg') $('#dlgCancel').click();
@@ -342,6 +343,112 @@ function renderTopology(config) {
   $('[data-route-action=extend]').disabled = !routes.some(route => route.hops.length);
   topology.set(config, registeredExits, routes);
 }
+
+const reconnectDialog = $('#reconnect-dialog');
+let reconnectHop;
+let reconnectPlan;
+
+function resetReconnect() {
+  reconnectPlan = null;
+  $('#reconnect-review').replaceChildren();
+  $('#reconnect-review').hidden = true;
+  $('#reconnect-submit').textContent = 'Review';
+  $('#reconnect-error').textContent = '';
+}
+
+function openReconnect(hop) {
+  const routes = configuredRoutes(setupConfig);
+  const current = new Set(routes.filter(route => route.hops.includes(hop)).map(route => route.exitId));
+  const exits = relayExitChoices(routes).filter(route => route.host && !current.has(route.exitId));
+  reconnectHop = hop;
+  $('#reconnect-description').textContent = nodeLabel(setupConfig, 'relay:' + hop, hop);
+  $('#reconnect-exit').replaceChildren(...exits.map(exit =>
+    new Option(nodeLabel(setupConfig, 'exit:' + exit.exitId, exit.exitId), exit.exitId)));
+  $('#reconnect-port-field').hidden = !routes.some(route => route.hops.indexOf(hop) > 0);
+  $('#reconnect-port').disabled = $('#reconnect-port-field').hidden;
+  resetReconnect();
+  $('#reconnect-submit').disabled = !exits.length;
+  if (!exits.length) $('#reconnect-error').textContent = 'No other managed exit is ready for relay traffic.';
+  reconnectDialog.showModal();
+}
+
+function renderReconnect(plan, draft) {
+  const review = $('#reconnect-review');
+  const transitPort = $('#reconnect-port').value;
+  const mapped = plan.routes.map(route => route.hops.map((hop, index) =>
+    index === 0 ? hop : hop.split(':')[0] + ':' + transitPort));
+  const entries = new Set(plan.routes.map(route => route.hops[0]));
+  const nextHop = new Map();
+  for (const path of mapped) {
+    for (const [index, hop] of path.entries()) {
+      if (index === 0) continue;
+      const downstream = path[index + 1] ?? plan.gateway;
+      if (entries.has(hop) || nextHop.has(hop) && nextHop.get(hop) !== downstream) {
+        throw new Error('Choose a transit port that keeps the relay paths separate.');
+      }
+      nextHop.set(hop, downstream);
+    }
+  }
+  const list = path => ['Device', ...path].map(hop => `<li>${esc(hop)}</li>`).join('');
+  const cards = plan.routes.map(route => `
+    <section>
+      <h3>${esc(route.label || routeLabel(route.id))}</h3>
+      <small class="mono">${esc(route.id)}</small>
+      <p>Current path</p><ol class="route-order">${list(route.before)}</ol>
+      <p>After Apply</p><ol class="route-order">${list(route.after)}</ol>
+    </section>`).join('');
+  review.innerHTML = `
+    <h3>Affected routes (${plan.routes.length})</h3>
+    ${cards}
+    <p>Route IDs, allowed users and subscription URLs stay the same. Refresh subscriptions after Apply to pick up the new TLS hostname.</p>
+    <section class="relay-commands"><h3>Prepare the relay</h3>
+    <p>Run the commands on the listed hosts before Apply. The entry uses the existing Traefik listener and adds a rule for the new TLS hostname. Keep the current relay running until the switch.</p></section>`;
+  const commands = review.querySelector('.relay-commands');
+  const transport = new Set();
+  plan.routes.forEach((route, index) => {
+    const enrollment = {
+      ...setupConfig.enrollment, route: route.id, instanceSuffix: '-to-' + draft.exitId,
+      url: 'https://' + plan.host + '/relay-enroll', gateway: plan.gateway, gatewayName: plan.host,
+      invite: id => api.reconnect('invite', { ...draft, revision: plan.revision, route: id }),
+    };
+    renderRelayCommands(commands, mapped[index], plan.host, 'btn', enrollment, transport);
+  });
+  review.hidden = false;
+}
+
+$('#reconnect-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = $('#reconnect-submit');
+  const exit = $('#reconnect-exit');
+  const error = $('#reconnect-error');
+  const draft = { hop: reconnectHop, exitId: exit.value };
+  error.textContent = '';
+  button.disabled = true;
+  exit.disabled = true;
+  try {
+    if (!reconnectPlan) {
+      const plan = await api.reconnect('preview', draft);
+      if (!reconnectDialog.open) return;
+      renderReconnect(plan, draft);
+      reconnectPlan = plan;
+      button.textContent = 'Apply';
+      return;
+    }
+    await api.reconnect('apply', { ...draft, revision: reconnectPlan.revision });
+    reconnectDialog.close();
+    await showView('setup');
+    toast('Relay reconnected. The exit will pick up its policy on the next poll.');
+  } catch (failure) {
+    if (reconnectDialog.open) error.textContent = failure.message;
+  } finally {
+    button.disabled = false;
+    exit.disabled = false;
+  }
+});
+$('#reconnect-exit').addEventListener('change', resetReconnect);
+$('#reconnect-port').addEventListener('input', resetReconnect);
+$('#reconnect-cancel').addEventListener('click', () => reconnectDialog.close());
+reconnectDialog.addEventListener('close', resetReconnect);
 
 const routeDialog = $('#route-dialog');
 let routeEditor;
@@ -572,6 +679,11 @@ for (const button of document.querySelectorAll('[data-route-action]')) {
 }
 $('#topology').addEventListener('click', event => {
   if (!setupConfig) return;
+  const reconnect = event.target.closest('[data-reconnect-hop]');
+  if (reconnect) {
+    openReconnect(reconnect.dataset.reconnectHop);
+    return;
+  }
   const attach = event.target.closest('[data-attach-exit]');
   if (attach) {
     openExitRoute(attach.dataset.attachExit);

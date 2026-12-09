@@ -16,8 +16,9 @@ function relayNetworkOptions({ name, hostname, mode, network, entrypoint, port }
 }
 
 function enrolledRelayCommand({ route, hop, upstream, hostname, mode, network, entrypoint, enrollment, token }) {
-  const name = 'naive-entry-' + route;
-  const volume = 'naive-entry-key-' + route;
+  const instance = route + (enrollment.instanceSuffix ?? '');
+  const name = 'naive-entry-' + instance;
+  const volume = 'naive-entry-key-' + instance;
   const port = hop.slice(hop.lastIndexOf(':') + 1);
   const image = shellQuote(enrollment.image);
   const mount = '--mount ' + shellQuote('type=volume,source=' + volume + ',target=/keys');
@@ -80,7 +81,7 @@ function relayCommand({ hop, upstream, hostname, mode, network, entrypoint }) {
   return args.join(' \\\n  ') + '\n';
 }
 
-function renderRelayCommands(container, hops, hostname, buttonClass, enrollment) {
+function renderRelayCommands(container, hops, hostname, buttonClass, enrollment, reconnect) {
   const toast = container.closest('dialog').querySelector('[data-relay-toast]');
   let toastTimer;
   const showCopied = () => {
@@ -89,9 +90,13 @@ function renderRelayCommands(container, hops, hostname, buttonClass, enrollment)
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toast.hidePopover(), 1800);
   };
-  for (const [index, hop] of hops.entries()) {
+  const steps = [...hops.entries()];
+  if (reconnect) steps.reverse();
+  for (const [index, hop] of steps) {
     const authenticated = enrollment && index === 0;
     const upstream = hops[index + 1] ?? enrollment?.gateway ?? hostname + ':443';
+    if (reconnect && !authenticated && reconnect.has(hop)) continue;
+    if (reconnect && !authenticated) reconnect.add(hop);
     const tlsName = enrollment && index > 0 ? enrollment.gatewayName : hostname;
     const row = document.createElement('details');
     row.className = 'relay-command';
@@ -117,7 +122,9 @@ function renderRelayCommands(container, hops, hostname, buttonClass, enrollment)
           <button type="button" class="${buttonClass}">Copy relay command</button>
         </div>
       </div>`;
-    row.querySelector('summary').textContent = 'Relay ' + (index + 1) + ' at ' + hop;
+    row.querySelector('summary').textContent = reconnect && authenticated
+      ? 'Entry for ' + enrollment.route + ' at ' + hop
+      : 'Relay ' + (index + 1) + ' at ' + hop;
     row.querySelector('.relay-target').textContent = 'Forwards to ' + upstream;
     const mode = row.querySelector('select');
     const traefik = row.querySelector('.relay-traefik');
@@ -128,6 +135,10 @@ function renderRelayCommands(container, hops, hostname, buttonClass, enrollment)
     const copy = row.querySelector('button:not([data-invite])');
     const status = row.querySelector('[role=status]');
     const port = hop.slice(hop.lastIndexOf(':') + 1);
+    if (reconnect) {
+      mode.value = authenticated ? 'traefik' : 'standalone';
+      mode.disabled = true;
+    }
     let token = '';
     invite.hidden = !authenticated;
 

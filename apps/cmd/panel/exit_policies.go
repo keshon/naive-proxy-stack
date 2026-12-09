@@ -211,7 +211,10 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		record.RelayControl = hex.EncodeToString(secret[:])
 	}
 	route := routes[id]
-	registry := filterExitRegistry(string(rows), record.Logins)
+	registry := string(rows)
+	if route.ID == "" {
+		registry = filterExitRegistry(registry, record.Logins)
+	}
 	snapshot := nodepolicy.Snapshot{Node: id, Registry: route.project(registry, port != 0)}
 	if port != 0 {
 		snapshot.RelayControl = record.RelayControl

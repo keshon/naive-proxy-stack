@@ -112,6 +112,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("GET /details", p.details)
 	mux.HandleFunc("GET /setup", p.setup)
 	mux.HandleFunc("POST /setup/routes", p.saveRoute)
+	mux.HandleFunc("POST /setup/reconnect/{action}", p.reconnectRelay)
 	mux.HandleFunc("POST /setup/node-label", p.renameNode)
 	mux.HandleFunc("POST /setup/relay-invitations/{id}", p.inviteRelay)
 	mux.HandleFunc("GET /operations/{id}", p.operation)
@@ -236,88 +237,12 @@ func (p *panel) setup(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), commandTimeout)
 	defer cancel()
 
-	cmd := p.ctlCommand(ctx, "topology")
-	output, err := cmd.Output()
+	topology, err := p.readTopology(ctx)
 	if err != nil {
 		http.Error(w, "Unable to read stack configuration.", http.StatusServiceUnavailable)
 		return
 	}
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	fields := strings.Split(lines[0], "\t")
-	if len(fields) != 3 {
-		http.Error(w, "Unexpected stack configuration.", http.StatusInternalServerError)
-		return
-	}
-
-	type route struct {
-		ID     string   `json:"id"`
-		Hops   []string `json:"hops"`
-		ExitID string   `json:"exitId"`
-		Host   string   `json:"host,omitempty"`
-	}
-	routes := make([]route, 0, len(lines)-1)
-	labels := make(map[string]string)
-	nodeLabels := make(map[string]string)
-	relayExits := make(map[string][2]string)
-	for _, line := range lines[1:] {
-		if strings.HasPrefix(line, "@relay-exit\t") {
-			record := strings.Split(line, "\t")
-			if len(record) != 4 {
-				http.Error(w, "Unexpected relay exit.", http.StatusInternalServerError)
-				return
-			}
-			relayExits[record[1]] = [2]string{record[2], record[3]}
-			continue
-		}
-		if strings.HasPrefix(line, "@exit-route\t") {
-			record := strings.Split(line, "\t")
-			if len(record) != 4 {
-				http.Error(w, "Unexpected exit route.", http.StatusInternalServerError)
-				return
-			}
-			routes = append(routes, route{ID: record[1], Hops: []string{}, ExitID: record[2], Host: record[3]})
-			continue
-		}
-		if strings.HasPrefix(line, "@node-label\t") {
-			record := strings.SplitN(line, "\t", 3)
-			if len(record) != 3 {
-				http.Error(w, "Unexpected node label.", http.StatusInternalServerError)
-				return
-			}
-			nodeLabels[record[1]] = record[2]
-			continue
-		}
-		if strings.HasPrefix(line, "@label\t") {
-			record := strings.SplitN(line, "\t", 3)
-			if len(record) != 3 {
-				http.Error(w, "Unexpected route label.", http.StatusInternalServerError)
-				return
-			}
-			labels[record[1]] = record[2]
-			continue
-		}
-		parts := strings.Fields(line)
-		if len(parts) < 2 {
-			http.Error(w, "Unexpected route configuration.", http.StatusInternalServerError)
-			return
-		}
-		routes = append(routes, route{ID: parts[0], Hops: parts[1:], ExitID: "local"})
-	}
-	for i := range routes {
-		if target, ok := relayExits[routes[i].ID]; ok {
-			routes[i].ExitID, routes[i].Host = target[0], target[1]
-		}
-	}
-
-	writeJSON(w, http.StatusOK, struct {
-		Exit       string            `json:"exit"`
-		Relay      string            `json:"relay"`
-		Ingress    string            `json:"ingress"`
-		Routes     []route           `json:"routes"`
-		Labels     map[string]string `json:"labels,omitempty"`
-		NodeLabels map[string]string `json:"nodeLabels,omitempty"`
-		Enrollment *relayEnrollment  `json:"enrollment,omitempty"`
-	}{Exit: fields[0], Relay: fields[1], Ingress: fields[2], Routes: routes, Labels: labels, NodeLabels: nodeLabels, Enrollment: p.enrollment})
+	writeJSON(w, http.StatusOK, topology)
 }
 
 func (p *panel) users(w http.ResponseWriter, _ *http.Request) {

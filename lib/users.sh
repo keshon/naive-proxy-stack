@@ -109,7 +109,7 @@ share_link() {
     fi
     case "$1" in
         direct) printf 'naive+https://%s:%s@%s:443#NaiveProxy-%s\n' "$login" "$secret" "$NAIVE_DOMAIN" "$name" ;;
-        relay) printf 'naive+https://%s:%s@%s?sni=%s#NaiveProxy-%s-2hop\n' "$login" "$secret" "$2" "$NAIVE_DOMAIN" "$name" ;;
+        relay) printf 'naive+https://%s:%s@%s?sni=%s#NaiveProxy-%s-2hop\n' "$login" "$secret" "$2" "${3:-$NAIVE_DOMAIN}" "$name" ;;
         *) printf 'naive+https://%s:%s@%s?sni=%s#NaiveProxy-%s-via-%s\n' "$login" "$secret" "$2" "${3:-$NAIVE_DOMAIN}" "$name" "$1" ;;
     esac
 }
@@ -174,8 +174,12 @@ write_client() {
     fi
     if [ -n "$relay_endpoint" ] && route_allowed relay; then
         link_tmp=$(mktemp "$target/.link.XXXXXX") || return 1
-        share_link relay "$relay_endpoint" > "$link_tmp" || return 1
-        mv "$link_tmp" "$target/share-link-2hop.txt" || return 1
+        if relay_route_link relay "$relay_endpoint" > "$link_tmp"; then
+            mv "$link_tmp" "$target/share-link-2hop.txt" || return 1
+        else
+            [ "$?" -eq 2 ] || return 1
+            rm -f "$link_tmp" "$target/share-link-2hop.txt" || return 1
+        fi
     else
         rm -f "$target/share-link-2hop.txt" || return 1
     fi

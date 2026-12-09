@@ -239,6 +239,29 @@
     </div>
   </form>
 </dialog>
+<dialog id="reconnect-dialog" aria-labelledby="reconnect-title">
+  <form id="reconnect-form" method="dialog">
+    <h2 id="reconnect-title">Reconnect relay</h2>
+    <p id="reconnect-description"></p>
+    <div class="route-form-fields">
+      <label>Exit node
+        <select id="reconnect-exit" required></select>
+      </label>
+      <label id="reconnect-port-field" hidden>Transit TCP port
+        <input id="reconnect-port" type="number" min="1" max="65535" value="24443" inputmode="numeric">
+        <small>Use a free port on the intermediate relay hosts.</small>
+      </label>
+    </div>
+    <div id="reconnect-review" class="route-review" hidden></div>
+    <div class="toast" data-relay-toast popover="manual" role="status"></div>
+    <p id="reconnect-error" class="form-error" role="alert"></p>
+    <div class="dlg-foot">
+      <button id="reconnect-cancel" class="btn" type="button">Cancel</button>
+      <button id="reconnect-submit" class="btn primary" type="submit">Review</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="route-dialog" aria-labelledby="route-title">
   <form id="route-form" novalidate>
     <h2 id="route-title"></h2>

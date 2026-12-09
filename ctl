@@ -15,6 +15,7 @@ usage() {
         '  topology  Print configured exit, relay and ingress mode.' \
         '  route create|edit ID LABEL HOP...  Save a named relay path.' \
         '  route create-to ID LABEL NODE HOP...  Save a relay path to a managed exit.' \
+        '  route reconnect HOP NODE REVISION  Reconnect paths through a relay to a managed exit.' \
         '  route rename ID LABEL             Change only a profile name.' \
         '  route exit ID LABEL NODE HOST LOGINS  Attach a registered exit as a direct route.' \
         '  route node-label ID LABEL         Rename a topology node.' \
@@ -84,6 +85,7 @@ case "$action" in
         case "${2:-}" in
             create|edit) [ "$#" -ge 5 ] || die 'Usage: sh ctl route create|edit ID LABEL HOP...' ;;
             create-to) [ "$#" -ge 6 ] || die 'Usage: sh ctl route create-to ID LABEL NODE HOP...' ;;
+            reconnect) [ "$#" -eq 5 ] || die 'Usage: sh ctl route reconnect HOP NODE REVISION' ;;
             rename|node-label) [ "$#" -eq 4 ] || die 'Usage: sh ctl route rename|node-label ID LABEL' ;;
             exit) [ "$#" -eq 7 ] || die 'Usage: sh ctl route exit ID LABEL NODE HOST LOGINS' ;;
             *) die 'Route commands: create, edit, rename' ;;
@@ -211,14 +213,7 @@ case "$action" in
 esac
 
 if [ "$action" = topology ]; then
-    printf '%s\t%s\t%s\n' "$NAIVE_DOMAIN" "${relay_endpoint%:*}" "$TRAEFIK_MODE"
-    if [ -n "$routes" ]; then printf '%s\n' "$routes"; fi
-    if [ -n "$route_labels" ]; then
-        printf '%s\n' "$route_labels" | awk '{print "@label\t" $0}'
-    fi
-    if [ -n "$exit_routes" ]; then printf '%s\n' "$exit_routes" | awk '{printf "@exit-route\t%s\t%s\t%s\n",$1,$2,$3}'; fi
-    if [ -n "$relay_exits" ]; then printf '%s\n' "$relay_exits" | awk '{printf "@relay-exit\t%s\t%s\t%s\n",$1,$2,$3}'; fi
-    if [ -n "$node_labels" ]; then printf '%s\n' "$node_labels" | awk '{print "@node-label\t" $0}'; fi
+    routes_topology
     exit 0
 fi
 
@@ -239,6 +234,11 @@ case "$action" in
         users_prepare
         if [ "$action" = route ]; then
             shift
+            if [ "$1" = reconnect ]; then
+                shift
+                routes_reconnect "$@"
+                exit 0
+            fi
             route_command "$@"
             exit 0
         fi

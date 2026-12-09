@@ -282,11 +282,11 @@ button:disabled { cursor: not-allowed; }
 .relay-command p { margin: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .relay-command label { display: grid; gap: 9px; min-width: 0; font-size: 12.5px; font-weight: 600; }
 .relay-traefik:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; }
-.relay-command input, #route-dialog .relay-command select, .relay-command textarea {
+.relay-command input, .relay-command select, .relay-command textarea {
   box-sizing: border-box; width: 100%; min-width: 0; height: 36px; padding: 0 12px;
   background-color: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: 8px;
 }
-#route-dialog .relay-command select {
+:is(#route-dialog, #reconnect-dialog) .relay-command select {
   appearance: none; padding-right: 32px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238b92a3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 10px center;

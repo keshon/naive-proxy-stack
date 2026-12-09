@@ -229,4 +229,17 @@ grep -Fq '@192.0.2.42:443?sni=exit.example.com' "$work/remote-link" || fail 'Edi
 sh ctl topology | grep -Eq '^@relay-exit[[:space:]]+remote-relay[[:space:]]+remote[[:space:]]+exit.example.com$' ||
     fail 'Topology omitted remote relay assignment'
 
+sh ctl route create tail Tail 192.0.2.50
+sh ctl route create chain Chain 192.0.2.51 192.0.2.50
+sh ctl user subscription renamed > "$work/subscription-before"
+revision=$(sh ctl topology | sha256sum | cut -d' ' -f1)
+reject route reconnect 192.0.2.50:443 remote stale
+sh ctl route reconnect 192.0.2.50:443 remote "$revision"
+sh ctl user subscription renamed > "$work/subscription-after"
+cmp "$work/subscription-before" "$work/subscription-after" || fail 'Reconnect changed the subscription URL'
+sh ctl user link renamed tail | grep -Fq '@192.0.2.50:443?sni=exit.example.com' || fail 'Reconnect lost an existing user'
+sh ctl user link renamed chain | grep -Fq '@192.0.2.51:443?sni=exit.example.com' || fail 'Shared relay lost an upstream route'
+reject user link renamed remote-direct
+reject route reconnect 192.0.2.50:443 remote "$revision"
+
 printf 'PASS: generation, migration, users, rollback, lifecycle and external mode\n'

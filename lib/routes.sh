@@ -55,8 +55,17 @@ routes_load() {
                 id=$1; start=2
                 if ($1=="#") {
                     id=$3; start=5
-                    if (id=="relay") exit 1
                     relay_exits[id]=$4
+                    if ($5 ~ /^@/) {
+                        scope=substr($5, 2)
+                        if (scope!="*") {
+                            n=split(scope, login, ",")
+                            if (!n) exit 1
+                            for (i=1; i<=n; i++)
+                                if (login[i] !~ /^u[0-9a-f]+$/ || length(login[i])!=17 || seen_login[NR,login[i]]++) exit 1
+                        }
+                        start++
+                    }
                 }
                 if (NF<start || NF>=start+8 || id !~ /^[a-z][a-z0-9-]*$/ || length(id)>32 ||
                     id=="direct" || id=="routes" || names[id]++) exit 1
@@ -109,14 +118,72 @@ routes_load() {
     relay_exits=$(awk '
         { sub(/\r$/, ""); sub(/^[[:space:]]+/, "") }
         /^# exit-route / {host[$4]=$5; logins[$4]=$6}
-        /^# relay-exit / {node[$3]=$4; order[++count]=$3}
-        END {for (i=1; i<=count; i++) { id=order[i]; print id, node[id], host[node[id]], logins[node[id]] }}
+        /^# relay-exit / {
+            node[$3]=$4; order[++count]=$3
+            if ($5 ~ /^@/) members[$3]=substr($5,2)
+        }
+        END {for (i=1; i<=count; i++) {
+            id=order[i]; print id, node[id], host[node[id]], (id in members ? members[id] : logins[node[id]])
+        }}
     ' "$route_file")
     node_labels=$(awk '
         /^# node-label / {
             key=$3; sub(/^# node-label [^ ]+ +/, ""); printf "%s\t%s\n",key,$0
         }' "$route_file")
 
+}
+
+routes_topology() {
+    printf '%s\t%s\t%s\n' "$NAIVE_DOMAIN" "${relay_endpoint%:*}" "$TRAEFIK_MODE"
+    if [ -n "$routes" ]; then printf '%s\n' "$routes"; fi
+    if [ -n "$route_labels" ]; then
+        printf '%s\n' "$route_labels" | awk '{print "@label\t" $0}'
+    fi
+    if [ -n "$exit_routes" ]; then printf '%s\n' "$exit_routes" | awk '{printf "@exit-route\t%s\t%s\t%s\n",$1,$2,$3}'; fi
+    if [ -n "$relay_exits" ]; then printf '%s\n' "$relay_exits" | awk '{printf "@relay-exit\t%s\t%s\t%s\n",$1,$2,$3}'; fi
+    if [ -n "$node_labels" ]; then printf '%s\n' "$node_labels" | awk '{print "@node-label\t" $0}'; fi
+}
+
+routes_reconnect() {
+    reconnect_hop=$1 reconnect_exit=$2 expected_revision=$3
+    case "$reconnect_hop:$reconnect_exit" in *[!0-9.a-z:-]*) die 'Invalid relay or exit ID' ;; esac
+    revision=$(routes_topology | sha256sum)
+    [ "${revision%% *}" = "$expected_revision" ] || die 'Setup changed. Review the affected routes again.'
+    moved=$(printf '%s\n' "$relay_exits" '@routes' "$routes" | awk -v hop="$reconnect_hop" -v target="$reconnect_exit" '
+        $0=="@routes" {route=1; next}
+        !route && NF {exit_id[$1]=$2; members[$1]=$4; next}
+        route && NF {
+            path=""
+            for (i=2; i<=NF; i++) {
+                path=path " " $i
+                if ($i!=hop) continue
+                if (exit_id[$1]==target) exit 1
+                print "# relay-exit " $1 " " target " @" ($1 in members ? members[$1] : "*") path
+                break
+            }
+        }
+    ') || die 'A path through this relay already uses the selected exit'
+    [ -n "$moved" ] || die 'No routes use this relay'
+    route_candidate=$(mktemp "$ROOT/.state/routes.XXXXXX")
+    awk -v moved="$moved" '
+        BEGIN {
+            n=split(moved, rows, "\n")
+            for (i=1; i<=n; i++) {
+                split(rows[i], fields, " ")
+                affected[fields[3]]=1
+            }
+        }
+        $1=="#" && $2=="relay-exit" && ($3 in affected) {next}
+        $1!="#" && ($1 in affected) {next}
+        {print}
+        END {print moved}
+    ' "$route_file" > "$route_candidate"
+    routes_load "$route_candidate"
+    route_exports_dirty=true
+    users_generate .state/users
+    mv "$route_candidate" .state/routes.conf
+    route_candidate=
+    route_exports_dirty=false
 }
 
 route_links() {
@@ -159,6 +226,7 @@ relay_route_link() {
 }
 
 exit_route_granted() {
+    [ "$1" != '*' ] || return 0
     case ",$1," in *",$login,"*) return 0 ;; esac
     return 1
 }
@@ -261,7 +329,7 @@ route_command() {
         $1=="#" && $2=="label" && $3==id {next}
         op=="edit" && $1=="#" && $2=="relay-exit" && $3==id {
             sub("^[^ ]+ ", "", row)
-            print "# relay-exit " id " " $4 " " row
+            print "# relay-exit " id " " $4 " " ($5 ~ /^@/ ? $5 " " : "") row
             replaced=1
             next
         }

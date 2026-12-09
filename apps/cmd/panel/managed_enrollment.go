@@ -6,10 +6,13 @@ import (
 	"errors"
 	"net/http"
 	"time"
+
+	"naive-proxy-stack/internal/enrollment"
 )
 
 type relayExit struct {
 	host         string
+	port         uint16
 	controlToken string
 }
 
@@ -30,7 +33,16 @@ func (p *panel) relayExit(id string) (relayExit, error) {
 		record.Applied < record.RelayVersion || record.RelayControl == "" {
 		return relayExit{}, errors.New("the exit has not acknowledged its relay gateway configuration")
 	}
-	return relayExit{host: route.Host, controlToken: record.RelayControl}, nil
+	return relayExit{host: route.Host, port: record.RelayPort, controlToken: record.RelayControl}, nil
+}
+
+func (p *panel) verifyManagedEntry(ctx context.Context, target relayExit, route, hop string) error {
+	var peer enrollment.Peer
+	err := target.control(ctx, http.MethodGet, "peer", route, &peer)
+	if err != nil || peer.Route != route || !archiveDigest.MatchString(peer.Key) {
+		return errors.New("enroll the entry on the selected exit first")
+	}
+	return p.enrollment.verifyEntry(ctx, "https://"+target.host, route, hop, peer.Key)
 }
 
 func (x relayExit) control(ctx context.Context, method, operation, route string, dst any) error {

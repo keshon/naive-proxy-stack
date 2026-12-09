@@ -140,7 +140,7 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *panel) saveManagedRelay(w http.ResponseWriter, ctx context.Context, action, id, label, exitID string, hops []string) {
-	if p.enrollment == nil || (action != "create" && action != "edit") || len(hops) == 0 || id == "relay" {
+	if p.enrollment == nil || (action != "create" && action != "edit") || len(hops) == 0 || action == "create" && id == "relay" {
 		http.Error(w, "Choose an enrolled relay route and a managed exit.", http.StatusBadRequest)
 		return
 	}
@@ -149,13 +149,7 @@ func (p *panel) saveManagedRelay(w http.ResponseWriter, ctx context.Context, act
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	var peer enrollment.Peer
-	err = target.control(ctx, http.MethodGet, "peer", id, &peer)
-	if err != nil || peer.Route != id || !archiveDigest.MatchString(peer.Key) {
-		http.Error(w, "Enroll the entry on the selected exit before saving.", http.StatusConflict)
-		return
-	}
-	err = p.enrollment.verifyEntry(ctx, "https://"+target.host, id, hops[0], peer.Key)
+	err = p.verifyManagedEntry(ctx, target, id, hops[0])
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
@@ -217,10 +211,11 @@ func validExitHostname(host string) bool {
 }
 
 type exitRoute struct {
-	ID     string
-	Host   string
-	Logins string
-	Relays []string
+	ID           string
+	Host         string
+	Logins       string
+	Relays       []string
+	RelayMembers map[string]string
 }
 
 func readExitRoutes(path string) (map[string]exitRoute, error) {
@@ -237,6 +232,7 @@ func readExitRoutes(path string) (map[string]exitRoute, error) {
 
 	routes := make(map[string]exitRoute)
 	relays := make(map[string][]string)
+	members := make(map[string]string)
 	for _, line := range strings.Split(string(file), "\n") {
 		entry := strings.Fields(line)
 		if len(entry) < 2 || entry[0] != "#" {
@@ -249,8 +245,18 @@ func readExitRoutes(path string) (map[string]exitRoute, error) {
 			}
 			routes[entry[3]] = exitRoute{ID: entry[2], Host: entry[4], Logins: entry[5]}
 		case "relay-exit":
-			if len(entry) < 5 || len(entry) > 12 {
+			if len(entry) < 5 {
 				return nil, errors.New("invalid relay exit record")
+			}
+			scope, explicit := strings.CutPrefix(entry[4], "@")
+			start := 4
+			if explicit {
+				members[entry[2]] = scope
+				start++
+			}
+			hops := len(entry) - start
+			if hops < 1 || hops > 8 || explicit && scope == "" {
+				return nil, errors.New("invalid relay exit scope or hop count")
 			}
 			relays[entry[3]] = append(relays[entry[3]], entry[2])
 		}
@@ -261,6 +267,7 @@ func readExitRoutes(path string) (map[string]exitRoute, error) {
 			return nil, errors.New("relay route references an unknown exit")
 		}
 		route.Relays = ids
+		route.RelayMembers = members
 		routes[node] = route
 	}
 	return routes, nil
@@ -274,21 +281,27 @@ func (route exitRoute) project(registry string, relayCapable bool) string {
 	var selected strings.Builder
 	for row := range strings.SplitSeq(registry, "\n") {
 		fields := strings.Split(row, ":")
-		if len(fields) < 3 || !strings.Contains(logins, ","+fields[1]+",") {
+		if len(fields) < 3 {
 			continue
 		}
+		login := "," + fields[1] + ","
+		directMember := strings.Contains(logins, login)
 		all := len(fields) < 7 || fields[6] == ""
 		policy := ",,"
 		if len(fields) == 7 {
 			policy = "," + fields[6] + ","
 		}
 		var grants []string
-		if all || strings.Contains(policy, ","+route.ID+",") {
+		if directMember && (all || strings.Contains(policy, ","+route.ID+",")) {
 			grants = append(grants, "direct")
 		}
 		if relayCapable {
 			for _, id := range route.Relays {
-				if all || strings.Contains(policy, ","+id+",") {
+				member := directMember
+				if scope, explicit := route.RelayMembers[id]; explicit {
+					member = scope == "*" || strings.Contains(","+scope+",", login)
+				}
+				if member && (all || strings.Contains(policy, ","+id+",")) {
 					grants = append(grants, id)
 				}
 			}

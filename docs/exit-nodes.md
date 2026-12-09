@@ -110,5 +110,18 @@ node → Relay for a new route** and select it. Copy and run the commands on the
 relays, then save the route. The panel verifies the entry against the
 selected exit. The exit picks up policy changes on its next poll. Access
 requires both the user's route grant and inclusion in that exit's
-registration. Changing an existing route's destination requires enrolling
-a new route at that exit.
+registration.
+
+To move existing paths, select their shared relay in the Setup graph and
+choose **Reconnect**. Review the current and proposed paths. The selected
+relay becomes the final hop before the new exit, so the preview includes
+every path through it. Prepare the replacement entry using the commands
+in the review. An entry behind Traefik can serve the new TLS hostname on
+the same port alongside the old hostname. Intermediate relays use a
+separate TCP transit port for the new path.
+
+**Apply** checks each entry against the target gateway before saving the
+paths. It preserves route IDs and eligible users, including eligible
+users outside the new exit's direct route. The subscription URL stays
+the same. Refresh the subscription to pick up the new TLS hostname once
+the exit has applied its policy.

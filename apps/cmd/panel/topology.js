@@ -186,6 +186,7 @@ function createPanelTopology(root, { escape, icon }) {
     actions.hidden = selected === 'device';
     actions.innerHTML = actions.hidden ? '' : `
       <button class="btn sm" type="button" data-node-rename="${escape(selected)}" data-node-name="${escape(node.name)}">Rename node</button>
+      ${node.type === 'Relay' && graph.reconnect ? `<button class="btn sm primary" type="button" data-reconnect-hop="${escape(node.address)}">Reconnect</button>` : ''}
       ${node.unattached ? `<button class="btn sm primary" type="button" data-attach-exit="${escape(node.status.id)}">Add direct route</button>` : ''}`;
   }
 
@@ -228,6 +229,8 @@ function createPanelTopology(root, { escape, icon }) {
     set(config, exits, routes) {
       const opening = root.hidden;
       graph = topologyModel(config, exits, routes);
+      graph.reconnect = Boolean(config.enrollment && exits.some(exit =>
+        exit.relayPort && routes.some(route => route.exitId === exit.id && !route.hops.length)));
       if (!graph.nodes.has(selected)) selected = null;
       root.hidden = false;
       buildNodes();
