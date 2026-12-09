@@ -160,7 +160,7 @@ async function showView(view) {
   $('#exit-nodes').hidden = true;
   $('#exit-list').replaceChildren();
   $('#exit-status').textContent = '';
-  status.textContent = 'Reading configurationвЂ¦';
+  status.textContent = 'Reading configuration\u2026';
   try {
     const config = await api.setup();
     if (request !== setupRequest || !signedIn) return;
@@ -644,7 +644,7 @@ function render() {
       <td><span class="state">
         <button class="sw" role="switch" aria-checked="${u.enabled}" aria-label="${u.enabled ? 'Disable' : 'Enable'} ${esc(u.name)}" data-act="toggle" ${busy || (u.enabled && active === 1) ? 'disabled' : ''}></button>
         <span class="badge">${u.enabled ? 'Active' : 'Disabled'}</span></span></td>
-      <td class="col-created mono">${esc(u.created || 'вЂ”')}</td>
+      <td class="col-created mono">${esc(u.created || '\u2014')}</td>
       <td class="r"><span class="acts">
         <button class="btn sm subscription-btn" data-act="subscription" aria-label="View subscription for ${esc(u.name)}" ${u.enabled && !busy ? '' : 'disabled'}>${icon('copy')}<span>Subscription</span></button>
         <button class="btn sm" data-act="profiles" aria-haspopup="dialog" aria-label="Copy a profile for ${esc(u.name)}" ${u.enabled && !busy ? '' : 'disabled'}>${icon('copy')}<span>Copy profile</span></button>
@@ -655,7 +655,7 @@ function render() {
   const empty = $('#empty');
   empty.hidden = list.length > 0;
   if (!list.length) empty.textContent = users.length ? 'No users match your search or filter.' : 'No users yet. Add the first one to get started.';
-  $('#foot').innerHTML = icon('lock') + '<span>Copy profile selects one route. Subscription includes the userвЂ™s allowed profiles. Share these links privately.</span>';
+  $('#foot').innerHTML = icon('lock') + '<span>Use Subscription to review the profiles in this user’s feed. Share these links privately.</span>';
 }
 
 /* ---------- Dialog (one reusable instance) ---------- */
