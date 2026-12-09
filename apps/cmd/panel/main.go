@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,6 +37,7 @@ type panel struct {
 	sessions   sessions
 	changes    changes
 	enrollment *relayEnrollment
+	exits      *exitPolicies
 }
 
 func main() {
@@ -50,6 +52,7 @@ func main() {
 	relayImage := flag.String("relay-image", "", "registry image for enrolled relays")
 	relayArchive := flag.String("relay-image-archive", "", "optional HTTPS Docker image archive")
 	relayArchiveHash := flag.String("relay-image-sha256", "", "optional SHA-256 of the Docker image archive")
+	exitSigner := flag.String("exit-policy-key", os.Getenv("EXIT_POLICY_KEY"), "optional hex Ed25519 signing key for exit policies")
 	probeCA := flag.String("relay-probe-ca", "", "optional CA for checking public relay TLS")
 	flag.Parse()
 
@@ -79,7 +82,11 @@ func main() {
 	if enrollment != nil {
 		enrollment.probeCA = *probeCA
 	}
-	app := &panel{root: rootPath, shell: shellPath, enrollment: enrollment}
+	exits, err := configureExitPolicies(rootPath, *exitSigner, *publicHost)
+	if err != nil {
+		log.Fatal(err)
+	}
+	app := &panel{root: rootPath, shell: shellPath, enrollment: enrollment, exits: exits}
 	server := &http.Server{
 		Handler:           app.handler(net.JoinHostPort("127.0.0.1", fmt.Sprint(listener.Addr().(*net.TCPAddr).Port)), *publicHost),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -104,6 +111,12 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("POST /setup/routes", p.saveRoute)
 	mux.HandleFunc("POST /setup/relay-invitations/{id}", p.inviteRelay)
 	mux.HandleFunc("GET /operations/{id}", p.operation)
+	if p.exits != nil {
+		mux.HandleFunc("GET /setup/exits", p.exits.list)
+		mux.HandleFunc("POST /setup/exits/{id}", p.exits.register)
+		mux.HandleFunc("GET /setup/exits/{id}", p.exits.status)
+		mux.HandleFunc("GET /exit-policy/{id}", p.exits.serve)
+	}
 	mux.HandleFunc("GET /users", p.users)
 	mux.HandleFunc("POST /users", p.add)
 	mux.HandleFunc("POST /users/{name}/revoke", p.revoke)
@@ -114,6 +127,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("POST /users/{name}/access/{action}", p.access)
 	mux.HandleFunc("POST /users/{name}/routes", p.setUserRoutes)
 	mux.HandleFunc("POST /users/{name}/link/{route}", p.link)
+	mux.HandleFunc("POST /users/{name}/transport-profiles", p.transportProfiles)
 	mux.HandleFunc("POST /users/{name}/subscription/{action}", p.subscription)
 	feedSlots := make(chan struct{}, 4)
 	mux.HandleFunc("GET /subscriptions/{token}", func(w http.ResponseWriter, r *http.Request) {
@@ -341,6 +355,39 @@ func (p *panel) change(w http.ResponseWriter, r *http.Request, action, name stri
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (p *panel) transportProfiles(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !username.MatchString(name) {
+		http.Error(w, "Invalid user.", http.StatusBadRequest)
+		return
+	}
+
+	output, err := p.command("link", name)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	type profile struct {
+		Protocol string `json:"protocol"`
+		Endpoint string `json:"endpoint"`
+		Link     string `json:"link"`
+	}
+	profiles := []profile{}
+	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
+		link, err := url.Parse(strings.TrimSpace(line))
+		if err != nil || link.User == nil || link.Hostname() == "" {
+			continue
+		}
+		switch link.Scheme {
+		case "trojan", "anytls", "hysteria2":
+			profiles = append(profiles, profile{link.Scheme, link.Host, strings.TrimSpace(line)})
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, profiles)
 }
 
 func (p *panel) link(w http.ResponseWriter, r *http.Request) {

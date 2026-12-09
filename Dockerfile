@@ -33,6 +33,7 @@ WORKDIR /src
 COPY apps/go.mod ./
 COPY apps/cmd/panel ./cmd/panel
 COPY apps/internal/enrollment ./internal/enrollment
+COPY apps/internal/nodepolicy ./internal/nodepolicy
 RUN CGO_ENABLED=0 go build -trimpath -o /naive-panel ./cmd/panel
 
 FROM alpine:3.24 AS panel
@@ -42,6 +43,28 @@ COPY --from=panel-builder /naive-panel /usr/local/bin/naive-panel
 COPY ctl ./ctl
 COPY lib ./lib
 ENTRYPOINT ["/usr/local/bin/naive-panel"]
+
+FROM golang:1.26-alpine AS exit-lab-builder
+WORKDIR /src
+COPY apps/go.mod ./
+COPY apps/cmd/exit-lab ./cmd/exit-lab
+RUN CGO_ENABLED=0 go build -trimpath -o /exit-lab ./cmd/exit-lab
+
+FROM alpine:3.24 AS exit-lab
+COPY --from=exit-lab-builder /exit-lab /usr/local/bin/exit-lab
+ENTRYPOINT ["/usr/local/bin/exit-lab"]
+
+FROM golang:1.26-alpine AS exit-node-builder
+WORKDIR /src
+COPY apps/go.mod ./
+COPY apps/cmd/exit-node ./cmd/exit-node
+COPY apps/internal/nodepolicy ./internal/nodepolicy
+RUN CGO_ENABLED=0 go build -trimpath -o /exit-node ./cmd/exit-node
+
+FROM alpine:3.24 AS exit-node
+RUN apk add --no-cache ca-certificates
+COPY --from=exit-node-builder /exit-node /usr/local/bin/exit-node
+ENTRYPOINT ["/usr/local/bin/exit-node"]
 
 FROM caddy:${CADDY_VERSION}-alpine
 COPY --from=builder /usr/bin/caddy /usr/bin/caddy

@@ -1,0 +1,22 @@
+{
+	admin off
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+}
+
+import connect.caddy
+
+https://:18446, https://lab.example.com:18446 {
+	tls /lab/cert.pem /lab/key.pem
+	import naive_connect direct
+	redir /panel /panel/ 308
+	handle_path /panel/* {
+		reverse_proxy panel:8090
+	}
+	handle /subscriptions/* {
+		reverse_proxy panel:8090
+	}
+	reverse_proxy site:8080
+}

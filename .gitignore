@@ -9,3 +9,4 @@ compose.override.yaml
 /routes.conf
 
 .env.alerts
+.env.node

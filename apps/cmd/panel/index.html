@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NaïveProxy UI</title>
+<title>Proxy Stack</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232459e6'/%3E%3Cpath d='M9 23V13l14 10V13' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='13' cy='7.5' r='1.8' fill='%23fff'/%3E%3Ccircle cx='19' cy='7.5' r='1.8' fill='%23fff'/%3E%3C/svg%3E">
 
 
@@ -24,7 +24,7 @@
       <circle class="dot" cx="9" cy="23" r="2"/><circle class="dot" cx="23" cy="13" r="2"/>
       <circle class="dot" cx="13" cy="7" r="1.7"/><circle class="dot" cx="19" cy="7" r="1.7"/>
     </svg>
-    <span>NaïveProxy UI</span>
+    <span>Proxy Stack</span>
   </div>
   <div class="top-actions">
     <button class="icon-btn header-btn" id="theme" data-header-theme type="button" aria-label="Toggle theme" title="Toggle theme"></button>
@@ -46,7 +46,7 @@
     <div class="state-message">
       <span class="state-code state-warning">503</span>
       <h1 id="unavailable-title" tabindex="-1">Panel unavailable</h1>
-      <p>The panel couldn’t load the stack data.</p>
+      <p>The panel couldnвЂ™t load the stack data.</p>
       <button class="btn primary" id="retry-panel" type="button">Try again</button>
     </div>
   </section>
@@ -89,18 +89,24 @@
 
   <section id="setup-view" aria-labelledby="setup-title" hidden>
     <h1 id="setup-title">Setup</h1>
-    <p class="lead">Routes configured in your stack.</p>
-    <div class="route-toolbar">
-      <button class="btn primary" type="button" data-route-action="add">Add entry</button>
-      <button class="btn" type="button" data-route-action="extend">Extend route</button>
-    </div>
-    <p id="setup-status" class="setup-status" role="status"></p>
-    <div id="topology"></div>
+    <section class="panel topology-panel" aria-label="Topology">
+      <div class="topology-toolbar">
+        <button class="btn primary" type="button" id="add-node" aria-haspopup="dialog" disabled>Add node</button>
+      </div>
+      <p id="setup-status" class="setup-status" role="status"></p>
+      <div id="topology"></div>
+      <details id="exit-nodes" class="registered-nodes" hidden>
+        <summary id="exit-nodes-title">Nodes outside routes</summary>
+        <ul id="exit-list" class="exit-list"></ul>
+        <p id="exit-status" class="setup-status" role="status"></p>
+        <button class="btn sm" type="button" id="refresh-exits">Refresh status</button>
+      </details>
+    </section>
   </section>
 </main>
 
 <footer class="sitefoot"><div class="in">
-  <span>NaïveProxy UI</span>
+  <span>Proxy Stack</span>
   <nav>
     <a href="https://github.com/keshon/naive-proxy-stack" target="_blank" rel="noopener noreferrer">GitHub</a>
     <a href="https://github.com/keshon/naive-proxy-stack/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a>
@@ -117,6 +123,57 @@
     <button class="btn primary" type="submit" id="dlgOk"></button>
   </div>
 </form></dialog>
+<dialog id="add-node-dialog" aria-labelledby="add-node-title">
+  <form method="dialog">
+    <h2 id="add-node-title">Add node</h2>
+    <div class="node-choices">
+      <button class="btn profile-option" type="button" data-route-action="add">
+        <span><strong>Relay for a new route</strong><small>Forward traffic to the stack exit.</small></span>
+      </button>
+      <button class="btn profile-option" type="button" data-route-action="extend">
+        <span><strong>Relay for an existing route</strong><small>Put a relay in front of an existing chain.</small></span>
+      </button>
+      <button class="btn profile-option" type="button" id="add-exit" hidden>
+        <span><strong>Exit</strong><small>Register a server to receive access policies.</small></span>
+      </button>
+    </div>
+    <div class="dlg-foot"><button class="btn">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="exit-dialog" aria-labelledby="exit-title">
+  <form id="exit-form">
+    <h2 id="exit-title">Add exit</h2>
+    <p id="exit-description">Choose which users can connect through this exit.</p>
+    <div id="exit-fields" class="route-form-fields">
+      <label for="exit-id">Exit ID
+        <input id="exit-id" required autocomplete="off" maxlength="63" pattern="[a-z][a-z0-9-]*">
+      </label>
+      <fieldset id="exit-users"><legend>Allowed users</legend></fieldset>
+    </div>
+    <div id="exit-credentials" class="route-review" hidden>
+      <section>
+        <div class="exit-file-heading">
+          <h3>.env.node</h3>
+          <button class="btn" type="button" data-copy-exit="exit-settings">Copy settings</button>
+        </div>
+        <pre id="exit-settings" tabindex="0"></pre>
+      </section>
+      <section>
+        <div class="exit-file-heading">
+          <h3>data/node-policy/public.key</h3>
+          <button class="btn" type="button" data-copy-exit="exit-public-key">Copy public key</button>
+        </div>
+        <pre id="exit-public-key" tabindex="0"></pre>
+      </section>
+      <p id="exit-copy-status" role="status" class="setup-status"></p>
+    </div>
+    <p id="exit-error" class="err" role="alert"></p>
+    <div class="dlg-foot">
+      <button class="btn" type="button" id="exit-close">Close</button>
+      <button class="btn primary" type="submit" id="exit-register">Register exit</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="route-dialog" aria-labelledby="route-title">
   <form id="route-form" novalidate>
     <h2 id="route-title"></h2>
@@ -149,8 +206,13 @@
 
 <dialog id="profiles-dialog" aria-labelledby="profiles-title">
   <h2 id="profiles-title">Copy profile</h2>
+  <p id="profiles-context"></p>
   <div id="profile-options" class="profile-options" aria-live="polite"></div>
-  <form method="dialog" class="dlg-foot"><button class="btn">Close</button></form>
+  <form method="dialog" class="dlg-foot">
+    <button class="btn" type="button" id="profiles-edit-routes" hidden>Allowed routes</button>
+    <button class="btn">Close</button>
+    <button class="btn primary" type="button" id="profiles-copy-subscription" hidden>Copy subscription URL</button>
+  </form>
 </dialog>
 <dialog id="link-dialog" aria-labelledby="link-title"><form method="dialog">
   <h2 id="link-title">Copy this link</h2>

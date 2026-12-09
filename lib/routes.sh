@@ -75,7 +75,16 @@ routes_load() {
 }
 
 route_links() {
-    if route_allowed direct; then share_link direct; fi
+    if route_allowed direct; then
+        share_link direct
+        if [ "${EXIT_LAB:-off}" = on ]; then
+            profile_host=127.0.0.1
+            if [ "${EXIT_LAB_PUBLIC:-off}" = on ]; then profile_host=$NAIVE_DOMAIN; fi
+            printf 'trojan://%s@%s:18443?sni=%s#Trojan-lab\n' "$secret" "$profile_host" "$NAIVE_DOMAIN"
+            printf 'anytls://%s@%s:18444?sni=%s#AnyTLS-lab\n' "$secret" "$profile_host" "$NAIVE_DOMAIN"
+            printf 'hysteria2://%s@%s:18445?sni=%s#Hysteria2-lab\n' "$secret" "$profile_host" "$NAIVE_DOMAIN"
+        fi
+    fi
     [ -n "$routes" ] || return 0
     while read -r route_id entry following; do
         route_allowed "$route_id" || continue

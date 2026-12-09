@@ -1,0 +1,19 @@
+services:
+  naive:
+    environment:
+      EXIT_PUBLIC_DOMAIN: "${EXIT_PUBLIC_DOMAIN:?}"
+    ports: !override ["${EXIT_PUBLIC_BIND:?}:443:18446/tcp"]
+    volumes:
+      - ./public.Caddyfile:/etc/caddy/Caddyfile:ro
+      - "${EXIT_PUBLIC_CERT:?}:/public-tls/cert.pem:ro"
+      - "${EXIT_PUBLIC_KEY:?}:/public-tls/key.pem:ro"
+  exit:
+    ports: !override
+      - "${EXIT_PUBLIC_BIND:?}:18443:18443/tcp"
+      - "${EXIT_PUBLIC_BIND:?}:18444:18444/tcp"
+      - "${EXIT_PUBLIC_BIND:?}:18445:18445/udp"
+    volumes:
+      - "${EXIT_PUBLIC_CERT:?}:/lab/cert.pem:ro"
+      - "${EXIT_PUBLIC_KEY:?}:/lab/key.pem:ro"
+  panel:
+    command: [-bind=0.0.0.0, -port=8090, "-public-host=${EXIT_PUBLIC_DOMAIN:?}"]

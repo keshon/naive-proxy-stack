@@ -1,0 +1,30 @@
+services:
+  auth:
+    depends_on:
+      exit-node:
+        condition: service_healthy
+
+  exit-node:
+    image: naive-exit-node:local
+    build:
+      context: .
+      target: exit-node
+    restart: unless-stopped
+    command: [-mode, sync, -node, "${EXIT_NODE_ID:?}", -source, "${EXIT_NODE_POLICY_URL:?}", -state, /state, -key, /policy/public.key]
+    env_file:
+      - ./.env.node
+    volumes:
+      - ./.state:/state
+      - ./data/node-policy/public.key:/policy/public.key:ro
+    networks: [node-policy]
+    healthcheck:
+      test: [CMD-SHELL, "test -s /state/node-policy.json && test -s /state/users"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+
+networks:
+  node-policy: {}

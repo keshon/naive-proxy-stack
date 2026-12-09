@@ -229,10 +229,14 @@ button:disabled { cursor: not-allowed; }
 .section-nav button { min-width: 76px; }
 .setup-status:empty { display: none; }
 .setup-status { color: var(--muted); }
-.map-panel { margin-bottom: 16px; padding: 18px; }
-.map-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-.map-heading h2 { margin: 0; font-size: 15px; }
-.map-state { margin-left: auto; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 12px; }
+#setup-title { margin-bottom: 20px; }
+.topology-panel { display: grid; gap: 20px; padding: clamp(14px, 2.5vw, 22px); }
+.topology-toolbar { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.topology-toolbar .route-toolbar { margin: 0; }
+.registered-nodes > summary { cursor: pointer; color: var(--muted); }
+.registered-nodes[open] summary { margin-bottom: 12px; }
+.registered-nodes .btn { margin-top: 12px; }
+.hop-role { color: var(--text); }
 .map-tree { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(0, 3fr) minmax(140px, 1.4fr); align-items: center; gap: 18px; }
 .map-node, .map-branch { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 10px; }
 .map-node { position: relative; display: grid; gap: 6px; }
@@ -253,8 +257,11 @@ button:disabled { cursor: not-allowed; }
 .map-branch ol li::before { content: counter(relay); margin-right: 6px; color: var(--accent); }
 .profile-options { display: grid; gap: 8px; }
 .profile-option { width: 100%; min-height: 48px; height: auto; padding: 8px 12px; text-align: left; }
-.profile-option span { display: grid; }
-#profiles-dialog { padding: 18px; }
+.profile-option > span, .profile-preview > span { display: grid; gap: 4px; min-width: 0; }
+.profile-option small, .profile-preview small { color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; }
+.profile-preview { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }
+#profiles-dialog { padding: 24px; }
+#profiles-context { margin: 8px 0 16px; }
 #profiles-dialog form { padding: 0; margin-top: 12px; }
 @keyframes branch-flow { to { background-position: 9px 0; } }
 @media (max-width: 720px) {
@@ -270,6 +277,23 @@ button:disabled { cursor: not-allowed; }
 .route-form-fields { display: grid; gap: 12px; }
 .route-form-fields > label:not([hidden]) { display: grid; gap: 9px; }
 #route-dialog { width: min(520px, calc(100vw - 32px)); }
+#exit-dialog { width: min(520px, calc(100vw - 32px)); }
+#exit-users { min-width: 0; max-height: 34dvh; overflow-y: auto; margin: 0; border: 1px solid var(--border); border-radius: 8px; }
+#exit-users label { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 5px 0; overflow-wrap: anywhere; }
+#exit-users input { flex: none; width: auto; height: auto; padding: 0; accent-color: var(--accent); }
+.node-choices { display: grid; gap: 8px; margin-top: 16px; }
+.node-choices small { color: var(--muted); }
+.exit-file-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+#exit-credentials .exit-file-heading h3 { margin: 0; overflow-wrap: anywhere; }
+#exit-credentials > #exit-copy-status { margin: 0; }
+#exit-credentials pre { font: 12px/1.5 var(--mono); color: var(--muted); }
+#exit-copy-status:empty { display: none; }
+.exit-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.exit-list li { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px 12px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.node-label { display: grid; gap: 2px; min-width: 0; }
+.node-label small { color: var(--muted); }
+.exit-list strong { min-width: 0; overflow-wrap: anywhere; }
+.exit-list .badge.waiting { background: var(--off-bg); color: var(--off); }
 .route-review { display: grid; gap: 12px; }
 .route-review section { padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--subtle); }
 .route-review h3 { margin: 0 0 6px; font-size: 13px; }
@@ -295,7 +319,7 @@ button:disabled { cursor: not-allowed; }
 .relay-command-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .relay-copy-status { color: var(--muted); font-size: 12.5px; }
 .route-order { display: flex; flex-wrap: wrap; gap: 4px 8px; list-style: none; margin: 0; padding: 0; }
-.route-order li + li::before { content: "→"; margin-right: 8px; color: var(--accent); }
+.route-order li + li::before { content: "в†’"; margin-right: 8px; color: var(--accent); }
 #route-error { color: var(--danger); margin: 8px 0 0; }
 #route-error:empty { display: none; }
 
@@ -304,10 +328,10 @@ button:disabled { cursor: not-allowed; }
 .mobile-routes { display: none; }
 .mobile-route-list { display: grid; gap: 8px; }
 .mobile-route { padding: 12px; }
-:is(.mobile-route, .relay-command) > summary { position: relative; padding-inline-start: 22px; list-style: none; cursor: pointer; }
-:is(.mobile-route, .relay-command) > summary::-webkit-details-marker { display: none; }
-:is(.mobile-route, .relay-command) > summary::before { content: ""; position: absolute; inset: calc(.5lh - 6px) auto auto 0; width: 12px; height: 12px; background: var(--muted); clip-path: polygon(18% 10%, 28% 0, 82% 50%, 28% 100%, 18% 90%, 62% 50%); transition: transform 160ms ease; }
-:is(.mobile-route, .relay-command)[open] > summary::before { transform: rotate(90deg); }
+:is(.mobile-route, .relay-command, .registered-nodes) > summary { position: relative; padding-inline-start: 22px; list-style: none; cursor: pointer; }
+:is(.mobile-route, .relay-command, .registered-nodes) > summary::-webkit-details-marker { display: none; }
+:is(.mobile-route, .relay-command, .registered-nodes) > summary::before { content: ""; position: absolute; inset: calc(.5lh - 6px) auto auto 0; width: 12px; height: 12px; background: var(--muted); clip-path: polygon(18% 10%, 28% 0, 82% 50%, 28% 100%, 18% 90%, 62% 50%); transition: transform 160ms ease; }
+:is(.mobile-route, .relay-command, .registered-nodes)[open] > summary::before { transform: rotate(90deg); }
 .mobile-route summary strong { margin-inline-end: 5px; }
 .mobile-route summary small { color: var(--muted); white-space: nowrap; }
 .mobile-route summary .route-entry { display: block; overflow-wrap: anywhere; }
@@ -323,8 +347,6 @@ button:disabled { cursor: not-allowed; }
 .mobile-path .path-relay { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 6px; padding-block: 4px; }
 .path-relay strong { color: var(--muted); font: inherit; font-size: 12px; }
 .path-relay .mono { font-size: 12px; }
-@media (prefers-reduced-motion: reduce) { .mobile-path li::after { animation: none; } :is(.mobile-route, .relay-command) > summary::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .mobile-path li::after { animation: none; } :is(.mobile-route, .relay-command, .registered-nodes) > summary::before { transition: none; } }
 .mobile-route-body button { justify-self: end; }
-.mobile-exit { margin-bottom: 12px; padding: 12px; }
-.mobile-exit > span { display: block; margin-top: 4px; overflow-wrap: anywhere; }
 @keyframes mobile-route-flow { to { background-position: 0 11px; } }

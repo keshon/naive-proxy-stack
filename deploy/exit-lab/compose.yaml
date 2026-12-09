@@ -1,0 +1,69 @@
+name: naive-exit-lab
+services:
+  naive:
+    build: ../..
+    ports: ["127.0.0.1:18446:18446/tcp"]
+    networks: [site, egress]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../exit/caddy/connect.caddy:/etc/caddy/connect.caddy:ro
+      - ./state:/lab:ro
+  auth:
+    build:
+      context: ../..
+      target: auth
+    networks: [site]
+    command: [-listen, ":8081", -registry, /state/users]
+    volumes:
+      - ./state/.state:/state:ro
+  panel:
+    build:
+      context: ../..
+      target: panel
+    networks: [site]
+    command: [-bind=0.0.0.0, -port=8090, -public-host=lab.example.com:18446]
+    volumes:
+      - ./state/.env:/stack/.env:ro
+      - ./state/.state:/stack/.state
+      - ./state/clients:/stack/clients
+  policy:
+    build:
+      context: ../..
+      target: exit-lab
+    network_mode: none
+    command: [watch, /lab]
+    volumes:
+      - ./state/policy-accounts.json:/lab/policy-accounts.json:ro
+      - ./state/.state:/lab/.state:ro
+      - ./state/policy:/lab/policy
+  uot:
+    image: ghcr.io/sagernet/sing-box:v1.14.5
+    networks: [site, egress]
+    entrypoint: ["/bin/sh", "/etc/uot/start.sh"]
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, SETUID, SETGID]
+    volumes:
+      - ../exit/uot:/etc/uot:ro
+  site:
+    image: caddy:2.11.9-alpine
+    command: [caddy, file-server, --listen, ":8080", --root, /srv]
+    networks: [site]
+    volumes:
+      - ../exit/site:/srv:ro
+  exit:
+    image: ghcr.io/sagernet/sing-box:v1.14.5
+    command: [run, -c, /lab/config.json]
+    depends_on: [site]
+    networks: [site, egress]
+    ports:
+      - "127.0.0.1:18443:18443/tcp"
+      - "127.0.0.1:18444:18444/tcp"
+      - "127.0.0.1:18445:18445/udp"
+    volumes:
+      - ./state:/lab:ro
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+networks:
+  site:
+    internal: true
+  egress: {}
