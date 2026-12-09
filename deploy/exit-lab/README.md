@@ -29,7 +29,13 @@ Existing sing-box credentials are fixed at lab initialization. Account
 creation and password replacement for sing-box need a separate lifecycle
 design before production.
 
-To exercise live revocation, open all four profiles for both accounts,
+After building the images, run the TCP revocation check on a Linux Docker host:
+
+```sh
+python3 tests/unified_exit_lab.py "$PWD"
+```
+
+To exercise live revocation manually, open all four profiles for both accounts,
 disable only `lab` using the panel or `sh ctl user disable lab` in the
 panel container, and check new flows for both accounts. NaïveProxy listens
 on TCP 18446, Trojan on TCP 18443, AnyTLS on TCP 18444 and Hysteria 2 on UDP
