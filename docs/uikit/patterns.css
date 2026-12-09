@@ -27,6 +27,12 @@
 .bm-pw { position: relative; }
 .bm-pw .bm-input { padding-right: 40px; }
 .bm-pw .bm-icon-btn { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); }
+.bm-dot-grid {
+  background-color: var(--bm-bg);
+  background-image: radial-gradient(circle, var(--bm-border-strong) var(--bm-grid-dot, 1px), transparent var(--bm-grid-dot, 1px));
+  background-position: var(--bm-grid-x, 0) var(--bm-grid-y, 0);
+  background-size: var(--bm-grid-step, 22px) var(--bm-grid-step, 22px);
+}
 .bm-errpage { display: grid; gap: 10px; justify-items: center; text-align: center; max-width: 400px; }
 .bm-errpage .bm-code { font: 650 64px/1 var(--bm-mono); letter-spacing: -.04em; color: var(--bm-accent); }
 .bm-errpage .bm-code.bm-warn { color: var(--bm-warn); }

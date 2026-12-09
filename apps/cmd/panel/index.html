@@ -8,7 +8,10 @@
 
 
 <link rel="stylesheet" href="./panel.css">
+<link rel="stylesheet" href="./topology.css">
 <script src="./relay-command.js" defer></script>
+<script src="./topology-camera.js" defer></script>
+<script src="./topology.js" defer></script>
 <script src="./panel.js" defer></script>
 </head>
 <body>
@@ -93,15 +96,65 @@
       <div class="topology-toolbar">
         <button class="btn primary" type="button" id="add-node" aria-haspopup="dialog" disabled>Add node</button>
         <button class="btn" type="button" id="add-exit-route" aria-haspopup="dialog" hidden>Add direct route</button>
+        <button class="btn" type="button" id="refresh-exits" hidden>Refresh node status</button>
       </div>
       <p id="setup-status" class="setup-status" role="status"></p>
-      <div id="topology"></div>
-      <details id="exit-nodes" class="registered-nodes" hidden>
-        <summary id="exit-nodes-title">Nodes outside routes</summary>
-        <ul id="exit-list" class="exit-list"></ul>
-        <p id="exit-status" class="setup-status" role="status"></p>
-        <button class="btn sm" type="button" id="refresh-exits">Refresh status</button>
-      </details>
+      <div class="graph-panel" id="topology" data-panel-graph hidden>
+        <div class="graph-header">
+          <div>
+            <h2 class="panel-title">Connection paths</h2>
+            <p class="graph-intro">Select a node to see its routes.</p>
+          </div>
+          <div class="graph-actions">
+            <button class="btn sm" type="button" id="graph-all-routes" aria-controls="graph-drawer">Routes</button>
+            <button class="btn sm flow-toggle" type="button" id="flow-toggle">Pause flow</button>
+          </div>
+        </div>
+        <div class="graph-frame">
+          <div class="graph-window">
+            <div class="graph-surface" id="graph-surface" tabindex="0" aria-label="Topology canvas" aria-describedby="canvas-help">
+              <div class="graph-stage" id="graph-stage">
+                <svg class="wires" id="wires" aria-hidden="true"></svg>
+                <div class="canvas" id="graph-nodes" role="group" aria-label="Nodes"></div>
+              </div>
+            </div>
+            <aside class="graph-drawer" id="graph-drawer" aria-labelledby="graph-node-title" hidden>
+              <section class="drawer-pane">
+                <header class="drawer-header">
+                  <div class="drawer-heading">
+                    <span class="drawer-mark" id="graph-node-icon" aria-hidden="true"></span>
+                    <div class="graph-node-heading">
+                      <h3 class="panel-title" id="graph-node-title" tabindex="-1"></h3>
+                      <p class="inspector-type" id="graph-node-type"></p>
+                    </div>
+                  </div>
+                  <button class="icon-btn bm-round" type="button" id="close-graph-node" aria-label="Close node details"></button>
+                </header>
+                <div class="drawer-body bm-scroll" tabindex="0" aria-label="Node connections and routes">
+                  <dl class="change" id="graph-node-connections"></dl>
+                  <section class="impact">
+                    <h4>Configured routes <span id="graph-route-count"></span></h4>
+                    <p class="heading-note" id="graph-routes-empty" hidden>No configured routes use this node.</p>
+                    <ul class="affected" id="graph-routes"></ul>
+                  </section>
+                </div>
+                <div class="drawer-actions" id="graph-node-actions" hidden></div>
+              </section>
+            </aside>
+          </div>
+          <div class="graph-footer">
+            <div class="legend"><span>Configured path</span></div>
+            <div class="bm-zoom" id="camera-tools" role="group" aria-label="Canvas zoom">
+              <button class="icon-btn bm-icon-btn" type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out"></button>
+              <output id="zoom-level" aria-label="Zoom">100%</output>
+              <button class="icon-btn bm-icon-btn" type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in"></button>
+              <button class="icon-btn bm-icon-btn" type="button" id="fit-graph" aria-label="Fit graph" title="Fit graph"></button>
+            </div>
+          </div>
+        </div>
+        <p class="canvas-help" id="canvas-help">Drag the background to pan. Scroll or use the zoom buttons to zoom. Use the arrow keys when the canvas has focus.</p>
+      </div>
+      <p id="exit-status" class="setup-status" role="status"></p>
     </section>
   </section>
 </main>

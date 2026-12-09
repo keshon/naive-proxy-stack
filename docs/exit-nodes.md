@@ -52,8 +52,9 @@ acknowledged. Exit ID and user selection are set at registration. Re-enrollment 
 Attach the registered exit in **Setup → Add direct route**. Select the
 node and enter its public hostname. The four profiles appear in **Copy
 profile** and in the subscription for users who can use that route and
-were selected during registration. Click a node name in Setup to rename
-the node. Existing profile URLs and subscriptions keep their IDs.
+were selected during registration. Select a node in Setup and use
+**Rename node** in its drawer to change its display name. Existing profile
+URLs and subscriptions keep their IDs.
 
 Managed exits currently support direct routes with the default protocol
 ports.

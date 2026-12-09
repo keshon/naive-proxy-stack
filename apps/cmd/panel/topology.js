@@ -1,0 +1,264 @@
+'use strict';
+
+function topologyModel(config, exits, routes) {
+  const registered = new Map(exits.map(exit => [exit.id, exit]));
+  const labels = config.nodeLabels ?? {};
+  const nodes = new Map([['device', { id: 'device', name: 'Device', type: 'Client', column: 0 }]]);
+  const links = new Map();
+  const paths = routes.map(route => {
+    const id = 'exit:' + route.exitId;
+    const host = route.host ?? config.exit;
+    const local = route.exitId === 'local';
+    const exit = {
+      id,
+      name: labels[id] ?? (local ? 'Stack exit' : route.exitId),
+      address: host + ':443',
+      type: 'Exit',
+      status: registered.get(route.exitId),
+    };
+    nodes.set(id, exit);
+
+    const relays = route.hops.map((hop, index) => {
+      const key = 'relay:' + hop;
+      const column = Math.max(nodes.get(key)?.column ?? 0, index + 1);
+      nodes.set(key, { id: key, name: labels[key] ?? 'Relay', address: hop, type: 'Relay', column });
+      return key;
+    });
+    const ordered = ['device', ...relays, id];
+    for (let index = 1; index < ordered.length; index++) {
+      const link = [ordered[index - 1], ordered[index]];
+      links.set(JSON.stringify(link), link);
+    }
+    return { ...route, ordered, protocols: route.host ? 'NaïveProxy, Trojan, AnyTLS, Hysteria 2' : 'NaïveProxy' };
+  });
+
+  const lastColumn = Math.max(0, ...paths.map(route => route.hops.length)) + 1;
+  for (const exit of exits) {
+    const id = 'exit:' + exit.id;
+    if (!nodes.has(id)) nodes.set(id, { id, name: labels[id] ?? exit.id, type: 'Exit', status: exit, unattached: true });
+  }
+  for (const node of nodes.values()) {
+    if (node.type === 'Exit') node.column = lastColumn;
+  }
+  return { nodes, links: [...links.values()], paths };
+}
+
+function createPanelTopology(root, { escape, icon }) {
+  const $ = selector => root.querySelector(selector);
+  const surface = $('#graph-surface');
+  const drawer = $('#graph-drawer');
+  const canvas = $('#graph-nodes');
+  const wires = $('#wires');
+  const camera = createTopologyCamera(root);
+  const glyphs = { Client: 'device', Relay: 'relay', Exit: 'server' };
+  const elements = new Map();
+  const lanes = new Map();
+  let graph;
+  let selected = null;
+
+  for (const [id, glyph] of [['zoom-in', 'plus'], ['zoom-out', 'minus'], ['fit-graph', 'fit'], ['close-graph-node', 'close']]) {
+    $(`#${id}`).innerHTML = icon(glyph);
+  }
+
+  function drawWires() {
+    if (root.hidden || !graph || !surface.offsetWidth) return;
+    const connections = graph.links.map(link => {
+      const [from, to] = link;
+      const lane = lanes.get(link);
+      return {
+        from: elements.get(from).querySelector('.out'),
+        to: elements.get(to).querySelector('.in'),
+        lane: lane === undefined ? undefined : lane > 0 ? lane : canvas.offsetHeight + lane,
+      };
+    });
+    drawTopologyWires(wires, connections, camera.scale);
+  }
+
+  function describe(id) {
+    const node = graph.nodes.get(id);
+    return node.type === 'Relay' && node.name === 'Relay' ? node.address : node.name;
+  }
+
+  function policyStatus(status) {
+    if (!status) return '';
+    if (!status.published) return 'Waiting for first policy request';
+    if (status.applied === status.published) return `Applied policy ${status.applied}`;
+    return `Applied ${status.applied || 'none'}, published ${status.published}`;
+  }
+
+  function nodeCard(node, row) {
+    const incoming = graph.links.some(([, to]) => to === node.id);
+    const outgoing = graph.links.some(([from]) => from === node.id);
+    const element = document.createElement('div');
+    element.className = 'graph-node';
+    element.style.gridArea = `${row} / ${node.column + 1} / span 2`;
+    element.innerHTML = `
+      <button class="node-open" type="button" aria-controls="graph-drawer" aria-expanded="false">
+        <span class="node-head">
+          <span class="node-icon">${icon(glyphs[node.type])}</span>
+          <span class="graph-node-heading"><strong>${escape(node.name)}</strong>
+            ${node.address ? `<small>${escape(node.address)}</small>` : ''}
+          </span>
+        </span>
+        <span class="node-ports" aria-hidden="true">
+          ${node.type !== 'Client' ? '<span>In</span>' : ''}
+          ${outgoing ? '<span class="out-label">Out</span>' : ''}
+          ${node.unattached ? '<span class="out-label">No route</span>' : ''}
+        </span>
+      </button>
+      ${node.type !== 'Client' ? `<span class="port in" data-connected="${incoming}" aria-hidden="true"></span>` : ''}
+      ${outgoing ? '<span class="port out" data-connected="true" aria-hidden="true"></span>' : ''}`;
+    element.querySelector('button').dataset.graphNode = node.id;
+    return element;
+  }
+
+  function buildNodes() {
+    const columns = new Map();
+    for (const node of graph.nodes.values()) {
+      if (!columns.has(node.column)) columns.set(node.column, []);
+      columns.get(node.column).push(node);
+    }
+    const columnsCount = Math.max(...columns.keys()) + 1;
+    const rows = Math.max(...Array.from(columns.values(), nodes => nodes.length));
+    canvas.style.setProperty('--graph-columns', columnsCount);
+    canvas.style.setProperty('--graph-rows', rows * 2);
+
+    elements.clear();
+    for (const nodes of columns.values()) {
+      nodes.forEach((node, index) => {
+        const row = rows - nodes.length + index * 2 + 1;
+        elements.set(node.id, nodeCard(node, row));
+      });
+    }
+    // Long edges use the top and bottom gutters so they never pass behind a relay.
+    lanes.clear();
+    const bypasses = graph.links.filter(([from, to]) => graph.nodes.get(to).column - graph.nodes.get(from).column > 1);
+    const topCount = Math.ceil(bypasses.length / 2);
+    const bottomCount = bypasses.length - topCount;
+    for (const [index, link] of bypasses.entries()) {
+      const offset = 12 * (index < topCount ? index + 1 : -(index - topCount + 1));
+      lanes.set(link, offset);
+    }
+    canvas.style.setProperty('--graph-top', 18 + topCount * 12 + 'px');
+    canvas.style.setProperty('--graph-bottom', 18 + bottomCount * 12 + 'px');
+    canvas.replaceChildren(...elements.values());
+  }
+
+  function routeItem(route) {
+    const action = route.id === 'direct' || route.host ? 'Rename' : 'Edit';
+    const hops = route.ordered.map(id => `<li${id === selected ? ' data-highlight' : ''}>${escape(describe(id))}</li>`);
+    return `<li>
+      <div class="route-heading">
+        <strong>${escape(route.label)}</strong>
+        <button class="btn sm" type="button" data-route-edit="${escape(route.id)}" aria-label="${action} ${escape(route.label)}">${action}</button>
+      </div>
+      <small class="graph-protocols">${escape(route.protocols)}</small>
+      <ol class="route-path" aria-label="Full hop order">${hops.join('')}</ol>
+    </li>`;
+  }
+
+  function renderDrawer() {
+    for (const [id, card] of elements) {
+      card.querySelector('button').setAttribute('aria-expanded', String(id === selected));
+    }
+    drawer.hidden = !selected;
+    if (!selected) return;
+
+    const node = graph.nodes.get(selected);
+    $('#graph-node-title').textContent = node.name;
+    $('#graph-node-type').textContent = node.type;
+    $('#graph-node-icon').innerHTML = icon(glyphs[node.type]);
+    const incoming = graph.links.filter(([, to]) => to === selected).map(([from]) => describe(from));
+    const outgoing = graph.links.filter(([from]) => from === selected).map(([, to]) => describe(to));
+    const status = policyStatus(node.status);
+    const facts = [
+      ['Endpoint', node.address],
+      ['Receives from', node.type !== 'Client' && (incoming.join(', ') || 'Unconnected')],
+      ['Forwards to', node.type !== 'Exit' && outgoing.join(', ')],
+      ['Policy', status],
+    ].filter(([, value]) => value);
+    $('#graph-node-connections').innerHTML = facts.map(([key, value]) => `<div><dt>${key}</dt><dd>${escape(value)}</dd></div>`).join('');
+    const paths = graph.paths.filter(route => route.ordered.includes(selected));
+    $('#graph-route-count').textContent = `(${paths.length})`;
+    $('#graph-routes-empty').hidden = paths.length !== 0;
+    $('#graph-routes').innerHTML = paths.map(routeItem).join('');
+    const actions = $('#graph-node-actions');
+    actions.hidden = selected === 'device';
+    actions.innerHTML = actions.hidden ? '' : `
+      <button class="btn sm" type="button" data-node-rename="${escape(selected)}" data-node-name="${escape(node.name)}">Rename node</button>
+      ${node.unattached ? `<button class="btn sm primary" type="button" data-attach-exit="${escape(node.status.id)}">Add direct route</button>` : ''}`;
+  }
+
+  function select(id, focus = true) {
+    if (!graph?.nodes.has(id)) return;
+    selected = id;
+    renderDrawer();
+    if (focus) {
+      drawer.querySelector('.drawer-body').scrollTop = 0;
+      $('#graph-node-title').focus({ preventScroll: true });
+      camera.reveal(elements.get(id).querySelector('button'));
+    }
+  }
+
+  function close() {
+    const button = elements.get(selected)?.querySelector('button');
+    camera.stop();
+    selected = null;
+    renderDrawer();
+    button?.focus({ preventScroll: true });
+  }
+
+  $('#close-graph-node').onclick = close;
+  $('#graph-all-routes').onclick = () => select('device');
+  drawer.addEventListener('keydown', event => {
+    if (event.key === 'Escape') close();
+  });
+  canvas.addEventListener('click', event => {
+    const button = event.target.closest('[data-graph-node]');
+    if (!button) return;
+    if (selected === button.dataset.graphNode) close();
+    else select(button.dataset.graphNode);
+  });
+  $('#flow-toggle').onclick = event => {
+    const paused = root.dataset.paused !== 'true';
+    root.dataset.paused = String(paused);
+    event.currentTarget.textContent = paused ? 'Resume flow' : 'Pause flow';
+  };
+  new ResizeObserver(() => {
+    if (root.hidden || !surface.offsetWidth) return;
+    camera.resize();
+    drawWires();
+  }).observe(surface);
+
+  return {
+    set(config, exits, routes) {
+      const opening = root.hidden;
+      graph = topologyModel(config, exits, routes);
+      if (!graph.nodes.has(selected)) selected = null;
+      root.hidden = false;
+      buildNodes();
+      renderDrawer();
+      camera.resize({ fit: opening });
+      drawWires();
+    },
+    clear() {
+      root.hidden = true;
+      selected = null;
+      graph = null;
+      elements.clear();
+      canvas.replaceChildren();
+      wires.replaceChildren();
+      drawer.hidden = true;
+      $('#graph-node-connections').replaceChildren();
+      $('#graph-routes').replaceChildren();
+      $('#graph-node-actions').replaceChildren();
+      camera.reset();
+    },
+    showRoute(id) {
+      const route = graph?.paths.find(path => path.id === id);
+      if (!route) return;
+      select(route.ordered[0]);
+      $('#graph-routes').querySelector(`[data-route-edit="${CSS.escape(id)}"]`)?.focus();
+    },
+  };
+}

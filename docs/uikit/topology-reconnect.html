@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reconnect a relay · Proxy Stack UI kit</title>
+<script src="./theme-init.js"></script>
+<script>if (new URLSearchParams(location.search).has('embed')) document.documentElement.dataset.embed = '';</script>
+<link rel="stylesheet" href="./tokens.css">
+<link rel="stylesheet" href="./base.css">
+<link rel="stylesheet" href="./components.css">
+<link rel="stylesheet" href="./patterns.css">
+<link rel="stylesheet" href="../../apps/cmd/panel/topology.css">
+<style>
+.preview-header { margin-bottom: 20px; }
+.preview-header .bm-h1 { margin-top: 6px; }
+.back { color: var(--bm-muted); font-size: 13px; }
+.preview-brand { color: var(--bm-text); text-decoration: none; }
+[data-embed] { scrollbar-gutter: auto; }
+[data-embed] body { display: block; min-height: 0; }
+[data-embed] .bm-page { max-width: none; padding: 0; }
+[data-embed] .bm-topbar, [data-embed] .preview-header { display: none; }
+</style>
+</head>
+<body class="bm-app">
+<header class="bm-topbar"><div class="bm-in">
+  <a class="bm-brand preview-brand" href="./index.html#route-editor">Big M UI</a>
+  <button class="bm-icon-btn bm-header-btn" type="button" data-bm-theme-toggle></button>
+</div></header>
+<main class="bm-page">
+  <header class="preview-header">
+    <a class="back" href="./topology-two-exits.html">← Setup examples</a>
+    <h1 class="bm-h1">Reconnect a relay</h1>
+  </header>
+  <section class="bm-card graph-panel" id="topology" data-compact-switch aria-labelledby="graph-title">
+    <div class="graph-header">
+      <div>
+        <h2 class="panel-title" id="graph-title">Topology</h2>
+        <p class="graph-intro" id="instruction" role="status"></p>
+      </div>
+      <div class="graph-actions">
+        <button class="bm-btn bm-sm flow-toggle" type="button" id="flow-toggle">Pause flow</button>
+        <button class="bm-btn bm-sm" type="button" id="large-example" aria-pressed="false">Large example</button>
+      </div>
+    </div>
+    <div class="graph-frame">
+      <div class="graph-window">
+        <div class="graph-surface bm-dot-grid" id="graph-surface" tabindex="0" aria-label="Topology canvas" aria-describedby="canvas-help">
+          <div class="graph-stage" id="graph-stage">
+            <svg class="wires" id="wires" aria-hidden="true"></svg>
+            <div class="canvas" id="canvas" aria-label="Device, relays and exits">
+              <div class="graph-node" id="node-device">
+                <button class="node-open" type="button" data-node="device" aria-label="Device details" aria-controls="node-details" aria-expanded="false">
+                  <span class="node-head"><span class="node-icon"><i data-icon="laptop" aria-hidden="true"></i></span><strong>Device</strong></span>
+                  <span class="node-ports" aria-hidden="true"><span class="out-label">Out</span></span>
+                </button>
+                <span class="port out" data-connected="true" aria-hidden="true"></span>
+              </div>
+              <div class="graph-node" id="node-east">
+                <button class="node-open" type="button" data-node="east" aria-label="East details" aria-controls="node-details" aria-expanded="false">
+                  <span class="node-head"><span class="node-icon"><i data-icon="branch" aria-hidden="true"></i></span><strong>East</strong></span>
+                  <span class="node-ports" aria-hidden="true"><span>In</span><span class="out-label">Out</span></span>
+                </button>
+                <span class="port in" data-connected="true" aria-hidden="true"></span><span class="port out" data-connected="true" aria-hidden="true"></span>
+              </div>
+              <div class="graph-node" id="node-west">
+                <button class="node-open" type="button" data-node="west" aria-label="West details" aria-controls="node-details" aria-expanded="false">
+                  <span class="node-head"><span class="node-icon"><i data-icon="branch" aria-hidden="true"></i></span><strong>West</strong></span>
+                  <span class="node-ports" aria-hidden="true"><span>In</span><span class="out-label">Out</span></span>
+                </button>
+                <span class="port in" data-connected="true" aria-hidden="true"></span>
+                <button class="port out" type="button" data-source aria-label="Connect output of relay West" aria-pressed="false"></button>
+              </div>
+              <div class="graph-node" id="node-stack">
+                <button class="node-open" type="button" data-node="stack" aria-label="Stack exit details" aria-controls="node-details" aria-expanded="false">
+                  <span class="node-head"><span class="node-icon"><i data-icon="server" aria-hidden="true"></i></span><strong>Stack exit</strong></span>
+                  <span class="node-ports" aria-hidden="true">In</span>
+                </button>
+                <button class="port in" type="button" data-target="stack" aria-label="Connect to Stack exit" disabled></button>
+              </div>
+              <div class="graph-node" id="node-test">
+                <button class="node-open" type="button" data-node="test" aria-label="test-keshon details" aria-controls="node-details" aria-expanded="false">
+                  <span class="node-head"><span class="node-icon"><i data-icon="server" aria-hidden="true"></i></span><strong>test-keshon</strong></span>
+                  <span class="node-ports" aria-hidden="true">In</span>
+                </button>
+                <button class="port in" type="button" data-target="test" aria-label="Connect to test-keshon" disabled></button>
+              </div>
+            </div>
+            <div class="mobile-graph">
+              <div class="mobile-node">
+                <button class="node-open" type="button" data-node="west" aria-label="West details" aria-controls="node-details" aria-expanded="false">
+                  <span class="node-icon"><i data-icon="branch" aria-hidden="true"></i></span>
+                  <span class="mobile-description"><strong>West</strong><small>Relay</small></span>
+                </button>
+                <button class="port out" type="button" data-source aria-label="Connect output of relay West" aria-pressed="false"></button>
+              </div>
+              <div class="mobile-targets">
+                <div class="mobile-node">
+                  <button class="node-open" type="button" data-node="stack" aria-controls="node-details" aria-expanded="false">
+                    <span class="node-icon"><i data-icon="server" aria-hidden="true"></i></span>
+                    <span class="mobile-description"><strong>Stack exit</strong><small data-mobile-state="stack">Current exit</small></span>
+                  </button>
+                  <button class="port in" type="button" data-target="stack" aria-label="Connect to Stack exit" disabled></button>
+                </div>
+                <div class="mobile-node">
+                  <button class="node-open" type="button" data-node="test" aria-controls="node-details" aria-expanded="false">
+                    <span class="node-icon"><i data-icon="server" aria-hidden="true"></i></span>
+                    <span class="mobile-description"><strong>test-keshon</strong><small data-mobile-state="test">Exit</small></span>
+                  </button>
+                  <button class="port in" type="button" data-target="test" aria-label="Connect to test-keshon" disabled></button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <aside class="bm-card graph-drawer" id="graph-drawer" aria-label="Topology details" hidden>
+          <section class="drawer-pane" id="review" aria-labelledby="review-title" hidden>
+            <div class="drawer-header">
+              <div class="drawer-heading">
+                <span class="drawer-mark" aria-hidden="true"><i data-icon="swap"></i></span>
+                <h2 class="panel-title" id="review-title" tabindex="-1">Reconnect West</h2>
+              </div>
+            </div>
+            <div class="drawer-body bm-scroll" tabindex="0" aria-label="Affected routes">
+              <dl class="change">
+                <div><dt>Current exit</dt><dd id="current-exit"></dd></div>
+                <div><dt>New exit</dt><dd class="next" id="next-exit"></dd></div>
+              </dl>
+              <div class="impact">
+                <h3>Affected routes <span id="impact-count"></span></h3>
+                <ul class="affected" id="affected"></ul>
+              </div>
+            </div>
+            <div class="drawer-actions">
+              <button class="bm-btn" type="button" id="cancel">Discard</button>
+              <button class="bm-btn bm-primary" type="button" id="apply">Apply</button>
+            </div>
+          </section>
+          <section class="drawer-pane" id="node-details" aria-labelledby="node-title" hidden>
+            <div class="drawer-header">
+              <div class="drawer-heading">
+                <span class="drawer-mark" id="node-icon" aria-hidden="true"></span>
+                <div>
+                  <h2 class="panel-title" id="node-title" tabindex="-1"></h2>
+                  <p class="inspector-type" id="node-type"></p>
+                </div>
+              </div>
+              <button class="bm-icon-btn bm-round" type="button" id="close-details" aria-label="Close node details"><i data-icon="x" aria-hidden="true"></i></button>
+            </div>
+            <div class="drawer-body bm-scroll" tabindex="0" aria-label="Node connections and routes">
+              <dl class="change">
+                <div id="node-in-row"><dt>Receives from</dt><dd id="node-in"></dd></div>
+                <div id="node-out-row"><dt>Forwards to</dt><dd id="node-out"></dd></div>
+              </dl>
+              <div class="impact">
+                <h3>Current routes <span id="node-routes-count"></span></h3>
+                <p class="heading-note" id="node-routes-empty">No current routes use this node.</p>
+                <ul class="affected" id="node-routes"></ul>
+              </div>
+            </div>
+            <div class="drawer-actions" id="node-actions" hidden>
+              <button class="bm-btn" type="button" id="change-exit">Change exit</button>
+              <button class="bm-btn" type="button" id="show-review">Review changes</button>
+            </div>
+          </section>
+        </aside>
+      </div>
+      <div class="graph-footer">
+        <div class="legend"><span>Current path</span><span class="draft-key" id="draft-key" hidden>Proposed path</span></div>
+        <div class="bm-zoom" id="camera-tools" role="group" aria-label="Canvas zoom">
+          <button class="bm-icon-btn" type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out"><i data-icon="minus"></i></button>
+          <output id="zoom-level" aria-label="Zoom">100%</output>
+          <button class="bm-icon-btn" type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in"><i data-icon="plus"></i></button>
+          <button class="bm-icon-btn" type="button" id="fit-graph" aria-label="Fit graph" title="Fit graph"><i data-icon="fit"></i></button>
+        </div>
+      </div>
+    </div>
+    <p class="canvas-help" id="canvas-help">Drag the background to pan. Scroll to zoom.</p>
+  </section>
+</main>
+<script src="./kit.js"></script>
+<script src="../../apps/cmd/panel/topology-camera.js"></script>
+<script>
+const nodes = {
+  device: { name: 'Device', type: 'Client' },
+  east: { name: 'East', type: 'Relay' },
+  west: { name: 'West', type: 'Relay' },
+  stack: { name: 'Stack exit', type: 'Exit' },
+  test: { name: 'test-keshon', type: 'Exit' },
+};
+const nodeIcons = { Client: 'laptop', Relay: 'branch', Exit: 'server' };
+const routes = [
+  { name: 'Via West', hops: ['device', 'west'] },
+  { name: 'East via West', hops: ['device', 'east', 'west'] },
+];
+const $ = selector => document.querySelector(selector);
+const surface = $('#graph-surface');
+const stage = $('#graph-stage');
+const canvas = $('#canvas');
+const compactView = matchMedia('(max-width: 680px)');
+const branches = [
+  { name: 'North', count: 4, row: 1, via: ['east', 'west'] },
+  { name: 'South', count: 5, row: 5, via: ['west'] },
+];
+const extraRoutes = branches.map(branch => {
+  const relays = Array.from({ length: branch.count }, (_, index) => {
+    const id = branch.name.toLowerCase() + (index + 1);
+    const name = `${branch.name} ${index + 1}`;
+    nodes[id] = { name, type: 'Relay' };
+    const node = $('#node-east').cloneNode(true);
+    node.id = 'node-' + id;
+    node.style.gridArea = `${branch.row} / ${index + 2}`;
+    node.hidden = true;
+    node.dataset.extra = '';
+    const button = node.querySelector('[data-node]');
+    button.dataset.node = id;
+    button.setAttribute('aria-label', name + ' details');
+    button.querySelector('strong').textContent = name;
+    canvas.append(node);
+    return id;
+  });
+  return { name: `Via ${branch.name}`, hops: ['device', ...relays, ...branch.via] };
+});
+let active = 'stack';
+let proposed = null;
+let selecting = false;
+let applied = false;
+let selectedNode = null;
+let reviewing = false;
+let largeExample = false;
+const camera = createTopologyCamera($('#topology'), {
+  raised: () => compactView.matches && !largeExample && (selecting || !$('#graph-drawer').hidden),
+});
+
+function visibleRoutes() {
+  return largeExample ? [...routes, ...extraRoutes] : routes;
+}
+
+function relayLinks() {
+  const links = new Map();
+  for (const route of visibleRoutes()) {
+    for (let index = 1; index < route.hops.length; index++) {
+      const from = route.hops[index - 1];
+      const to = route.hops[index];
+      links.set(from + ':' + to, [from, to]);
+    }
+  }
+  return [...links.values()];
+}
+
+function drawWires() {
+  const mobile = canvas.offsetWidth === 0;
+  const connections = [];
+  const connect = (from, to, kind) => {
+    connections.push({
+      from: $(mobile ? '.mobile-graph .out' : '#node-' + from + ' .out'),
+      to: $(mobile ? '.mobile-graph [data-target="' + to + '"]' : '#node-' + to + ' .in'),
+      kind,
+    });
+  };
+  if (!mobile) {
+    for (const [from, to] of relayLinks()) connect(from, to);
+  }
+  connect('west', active);
+  if (proposed) connect('west', proposed, 'draft');
+  drawTopologyWires($('#wires'), connections, camera.scale, mobile);
+}
+
+function showRoutes(list, entries, exit, highlight, label) {
+  list.innerHTML = entries.map(route => {
+    const path = [...route.hops, exit].map(id =>
+      `<li${id === highlight ? ' data-highlight' : ''}>${nodes[id].name}</li>`
+    ).join('');
+    return `<li>
+      <div class="route-heading"><strong>${route.name}</strong><small>NaïveProxy</small></div>
+      <ol class="route-path" aria-label="${label}">${path}</ol>
+    </li>`;
+  }).join('');
+}
+
+function renderDetails() {
+  const showDetails = Boolean(selectedNode) && !reviewing && !selecting;
+  const showReview = Boolean(proposed) && reviewing && !selecting;
+  const drawer = $('#graph-drawer');
+  const hidden = !showDetails && !showReview;
+  const moved = hidden !== drawer.hidden;
+  $('#node-details').hidden = !showDetails;
+  $('#review').hidden = !showReview;
+  drawer.hidden = hidden;
+  if (moved && compactView.matches && !largeExample) {
+    camera.raise();
+  }
+  const canReconnect = selectedNode === 'west' && !proposed;
+  $('#node-actions').hidden = !canReconnect && !proposed;
+  $('#change-exit').hidden = !canReconnect;
+  $('#show-review').hidden = !proposed;
+  for (const button of document.querySelectorAll('[data-node]')) {
+    button.setAttribute('aria-expanded', String(showDetails && button.dataset.node === selectedNode));
+  }
+  if (!selectedNode) return;
+
+  const node = nodes[selectedNode];
+  const links = [...relayLinks(), ['west', active]];
+  const incoming = links.filter(([, to]) => to === selectedNode).map(([from]) => nodes[from].name);
+  const outgoing = links.filter(([from]) => from === selectedNode).map(([, to]) => nodes[to].name);
+  const currentRoutes = visibleRoutes().filter(route => [...route.hops, active].includes(selectedNode));
+  $('#node-title').textContent = node.name;
+  $('#node-type').textContent = node.type;
+  $('#node-icon').innerHTML = BM.icon(nodeIcons[node.type]);
+  $('#node-in-row').hidden = node.type === 'Client';
+  $('#node-in').textContent = incoming.join(', ') || 'Unconnected';
+  $('#node-out-row').hidden = node.type === 'Exit';
+  $('#node-out').textContent = outgoing.join(', ') || 'Unconnected';
+  $('#node-routes-count').textContent = '(' + currentRoutes.length + ')';
+  $('#node-routes-empty').hidden = currentRoutes.length > 0;
+  showRoutes($('#node-routes'), currentRoutes, active, selectedNode, 'Current path');
+}
+
+function render() {
+  const visible = Boolean(proposed);
+  $('#instruction').textContent = selecting ? 'Choose the exit that West will forward to.'
+    : visible ? 'Review the affected routes before applying.'
+    : applied ? 'Applied in preview. West now forwards to ' + nodes[active].name + '.'
+    : 'Open a node for details, or select the output on West to reconnect.';
+  $('#draft-key').hidden = !visible;
+  const sourceState = selecting || visible ? 'source' : '';
+  $('#node-west').dataset.state = sourceState;
+  for (const button of document.querySelectorAll('[data-source]')) {
+    button.setAttribute('aria-pressed', String(selecting));
+    button.dataset.state = sourceState;
+    button.dataset.connected = 'true';
+    const mobileNode = button.closest('.mobile-node');
+    if (mobileNode) mobileNode.dataset.state = sourceState;
+  }
+  for (const target of ['stack', 'test']) {
+    const draft = proposed === target;
+    const state = draft ? 'draft' : '';
+    document.getElementById('node-' + target).dataset.state = state;
+    for (const button of document.querySelectorAll(`[data-target="${target}"]`)) {
+      button.disabled = !selecting || active === target;
+      button.dataset.draft = String(draft);
+      button.dataset.state = state;
+      button.dataset.connected = String(active === target);
+      const mobileNode = button.closest('.mobile-node');
+      if (mobileNode) mobileNode.dataset.state = state;
+    }
+    $(`[data-mobile-state="${target}"]`).textContent = draft ? 'Proposed exit' : active === target ? 'Current exit' : 'Exit';
+  }
+  if (visible) {
+    $('#current-exit').textContent = nodes[active].name;
+    $('#next-exit').textContent = nodes[proposed].name;
+    const affectedRoutes = visibleRoutes();
+    $('#impact-count').textContent = '(' + affectedRoutes.length + ')';
+    showRoutes($('#affected'), affectedRoutes, proposed, proposed, 'Proposed path');
+  }
+  renderDetails();
+  drawWires();
+}
+
+function closeDetails() {
+  const buttons = document.querySelectorAll(`[data-node="${selectedNode}"]`);
+  if (surface.hasAttribute('data-camera')) camera.stop();
+  selectedNode = null;
+  if (proposed) {
+    showReview();
+    return;
+  }
+  renderDetails();
+  Array.from(buttons).find(button => button.offsetWidth)?.focus();
+}
+
+function showReview() {
+  reviewing = true;
+  renderDetails();
+  focusReview();
+}
+
+function focusReview() {
+  $('#review .drawer-body').scrollTop = 0;
+  $('#review-title').focus({ preventScroll: true });
+}
+
+surface.addEventListener('click', event => {
+  const button = event.target.closest('[data-node]');
+  if (!button) return;
+  if (!$('#node-details').hidden && selectedNode === button.dataset.node) {
+    closeDetails();
+    return;
+  }
+  selectedNode = button.dataset.node;
+  reviewing = false;
+  selecting = false;
+  render();
+  $('#node-details .drawer-body').scrollTop = 0;
+  $('#node-title').focus({ preventScroll: true });
+  camera.reveal(button);
+});
+$('#close-details').onclick = closeDetails;
+$('#show-review').onclick = showReview;
+$('#change-exit').onclick = () => {
+  selecting = true;
+  render();
+  Array.from(document.querySelectorAll('[data-target]:not(:disabled)')).find(button => button.offsetWidth)?.focus();
+};
+$('#node-details').addEventListener('keydown', event => {
+  if (event.key === 'Escape') closeDetails();
+});
+for (const button of document.querySelectorAll('[data-source]')) {
+  button.onclick = () => { selecting = !selecting; render(); };
+}
+for (const button of document.querySelectorAll('[data-target]')) {
+  button.onclick = () => {
+    proposed = button.dataset.target;
+    selecting = false;
+    reviewing = true;
+    render();
+    focusReview();
+  };
+}
+function finishReview() {
+  proposed = null;
+  selecting = false;
+  reviewing = false;
+  render();
+  if (!$('#node-details').hidden) {
+    $('#node-title').focus({ preventScroll: true });
+    const node = Array.from(surface.querySelectorAll(`[data-node="${selectedNode}"]`)).find(button => button.offsetWidth);
+    if (node) camera.reveal(node);
+    return;
+  }
+  const source = Array.from(document.querySelectorAll('[data-source]')).find(button => button.offsetWidth);
+  source.focus();
+}
+$('#cancel').onclick = finishReview;
+$('#apply').onclick = () => {
+  active = proposed;
+  applied = true;
+  finishReview();
+};
+$('#flow-toggle').onclick = () => {
+  const panel = $('#topology');
+  const paused = panel.dataset.paused !== 'true';
+  panel.dataset.paused = String(paused);
+  $('#flow-toggle').textContent = paused ? 'Resume flow' : 'Pause flow';
+};
+
+function refreshCamera() {
+  const enabled = largeExample || !compactView.matches;
+  camera.resize({ enabled });
+  $('#canvas-help').hidden = !enabled;
+  $('#canvas-help').textContent = compactView.matches
+    ? 'Drag the background to pan. Use + or − to zoom.'
+    : 'Drag the background to pan. Scroll to zoom.';
+  drawWires();
+}
+
+$('#large-example').onclick = event => {
+  largeExample = !largeExample;
+  surface.toggleAttribute('data-large', largeExample);
+  event.currentTarget.setAttribute('aria-pressed', String(largeExample));
+  for (const node of canvas.querySelectorAll('[data-extra]')) node.hidden = !largeExample;
+  if (!largeExample && canvas.querySelector(`[data-extra] [data-node="${selectedNode}"]`)) selectedNode = null;
+  camera.reset(!largeExample);
+  refreshCamera();
+  render();
+};
+new ResizeObserver(refreshCamera).observe(surface);
+compactView.addEventListener('change', refreshCamera);
+refreshCamera();
+render();
+
+if (document.documentElement.hasAttribute('data-embed') && window.parent !== window) {
+  const parentOrigin = location.protocol === 'file:' ? '*' : location.origin;
+  window.addEventListener('message', event => {
+    if (event.source !== window.parent || (parentOrigin !== '*' && event.origin !== parentOrigin)) return;
+    const { type, theme } = event.data ?? {};
+    if (type === 'bm-route-theme' && (theme === 'light' || theme === 'dark')) {
+      document.documentElement.dataset.theme = theme;
+    }
+  });
+  const main = $('.bm-page');
+  new ResizeObserver(() => {
+    const height = Math.ceil(main.getBoundingClientRect().height);
+    window.parent.postMessage({ type: 'bm-route-height', height }, parentOrigin);
+  }).observe(main);
+}
+</script>
+</body>
+</html>

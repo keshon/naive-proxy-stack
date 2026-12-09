@@ -28,6 +28,7 @@
   .bm-icon-btn:hover { background: var(--bm-subtle); color: var(--bm-text); }
 }
 .bm-icon-btn.bm-bordered { border-color: var(--bm-border); }
+.bm-icon-btn.bm-round { border-radius: 50%; }
 .bm-field { display: grid; gap: 6px; min-width: 0; }
 .bm-field > label { font-size: 12.5px; font-weight: 600; }
 .bm-hint { font-size: 12.5px; color: var(--bm-muted); }

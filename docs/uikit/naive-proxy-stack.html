@@ -95,7 +95,6 @@ body:has(> .state-page:not([hidden])) > :is(.bm-topbar, .bm-sitefoot) { display:
 .state-page {
   display: grid; place-items: center; width: 100%; max-width: none; min-height: 100vh; min-height: 100dvh;
   margin: 0; padding: 32px 16px;
-  background: radial-gradient(circle, var(--bm-border-strong) 1px, transparent 1px) var(--bm-bg) 0 0 / 22px 22px;
 }
 .state-frame { display: grid; justify-items: center; width: 100%; }
 .state-frame button, .state-frame a { justify-content: center; }
@@ -225,6 +224,7 @@ body:has(> .state-page:not([hidden])) > :is(.bm-topbar, .bm-sitefoot) { display:
       <div class="topology-toolbar">
         <button class="bm-btn bm-primary" type="button" id="sample-add-node" aria-haspopup="dialog">Add node</button>
         <a class="bm-btn" href="./topology-two-exits.html">Two-exit example</a>
+        <a class="bm-btn" href="./topology-reconnect.html">Route editor</a>
       </div>
       <div id="topology"></div>
       <details class="registered-nodes" id="sample-registered-nodes">
@@ -236,7 +236,7 @@ body:has(> .state-page:not([hidden])) > :is(.bm-topbar, .bm-sitefoot) { display:
     </section>
   </section>
 </main>
-<main class="state-page" id="state-preview" hidden>
+<main class="state-page bm-dot-grid" id="state-preview" hidden>
   <section class="state-frame" aria-labelledby="preview-state-title">
     <div class="bm-card bm-auth-card" id="preview-sign-in" hidden>
       <h1 id="preview-sign-in-title">Sign in</h1>

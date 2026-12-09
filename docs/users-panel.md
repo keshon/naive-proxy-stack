@@ -31,9 +31,12 @@ private listener and renewal endpoints.
 
 ## Setup view
 
-Open **Setup** to see the configured routes branch from the device and converge
-at the same exit. On mobile, expand a route to see its ordered Device, Relay,
-and Exit cards. **Copy profile**
+Open **Setup** to see the configured paths from the device to each exit.
+Drag the canvas to pan. Use the wheel or zoom controls to change the scale,
+and **Fit** to show the whole graph. Select a node to open its details and
+routes, or select **Routes** to see all configured paths. The node drawer also
+shows registered exits with no route and their policy status.
+**Copy profile**
 selects an individual route. Use **Add entry** for a relay that forwards to the
 exit, **Extend route** to prepend an entry to an existing path, and **Edit** to
 change a relay route, including the original Two-hop profile. **Rename** on
@@ -46,7 +49,8 @@ route separately. With [one-command enrollment](../relay/README.md#one-command-e
 configured, generate a first-hop invitation before copying the command. Saving
 checks the enrolled entry before publishing it. Without enrollment, the
 copied command sets up a transparent relay.
-Setup shows the configured topology.
+The graph shows saved configuration. Managed exits accept direct routes.
+Relay paths terminate at the stack exit.
 
 ## Allowed routes
 
@@ -106,3 +110,5 @@ user or replace their proxy credentials. See [subscription imports](clients.md#s
 Open the [UI kit preview](uikit/naive-proxy-stack.html) in a browser to try the
 Users page with sample accounts. Add `?relay=off` for direct-only or `?routes=parallel` for parallel entries.
 The default example includes a chain. Add `?routes=long` to preview eight relays. Changes in the preview are reset when you refresh the page.
+The [route editor example](uikit/topology-reconnect.html) demonstrates the graph
+and a draft relay reconnection with sample nodes.

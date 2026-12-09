@@ -30,6 +30,10 @@ h2 { margin: 0 0 12px; font-size: 15px; font-weight: 650; }
 .spec .demo.col { flex-direction: column; align-items: stretch; }
 .spec .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; width: 100%; align-items: start; }
 .spec .bm-cap { border-radius: 0 0 9px 9px; padding: 9px 20px; border-top: 1px solid var(--bm-border); background: var(--bm-subtle); color: var(--bm-muted); font-family: var(--bm-mono); font-size: 12px; }
+.section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.section-heading h2 { margin: 0; }
+.section-heading .bm-btn { color: var(--bm-text); }
+.route-preview { display: block; width: 100%; height: 550px; border: 0; }
 .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; width: 100%; }
 .sw-chip i { display: block; height: 44px; border-radius: 8px; border: 1px solid var(--bm-border-strong); margin-bottom: 4px; }
 .sw-chip code { color: var(--bm-muted); font-size: 11.5px; }
@@ -60,7 +64,7 @@ body { --bm-max: 1120px; }
 <div class="layout">
   <nav class="side" aria-label="Sections">
     <a href="#foundations">Foundations</a><a href="#buttons">Buttons</a><a href="#forms">Form controls</a>
-    <a href="#feedback">Feedback</a><a href="#navigation">Navigation</a><a href="#data">Data display</a><a href="#overlays">Overlays</a><a href="#pages">Pages</a>
+    <a href="#feedback">Feedback</a><a href="#navigation">Navigation</a><a href="#data">Data display</a><a href="#overlays">Overlays</a><a href="#route-editor">Route editor</a><a href="#pages">Pages</a>
   </nav>
 
   <main>
@@ -238,6 +242,14 @@ body { --bm-max: 1120px; }
         <button class="bm-btn" id="shareOpen"><i data-icon="qr"></i>Share dialog with QR</button>
         <div class="evlog bm-mono" id="evlog" aria-live="off">Open or close a dialog to see <b>bm:modal-open</b> / <b>bm:modal-close</b> events here.</div>
       </div><div class="bm-cap">dialog + events: bm:modal-open / bm:modal-close bubble from the dialog, detail { id, returnValue }, QR is always black on white so it scans in either theme</div></div>
+    </section>
+
+    <section id="route-editor">
+      <div class="section-heading">
+        <h2>Route editor</h2>
+        <a class="bm-btn bm-sm" href="./topology-reconnect.html">Open full preview</a>
+      </div>
+      <iframe class="route-preview" id="route-preview" src="./topology-reconnect.html?embed" title="Interactive route editor" loading="lazy"></iframe>
     </section>
 
     <section id="pages">
@@ -564,7 +576,7 @@ document.querySelectorAll('.bm-uptime[data-k]').forEach(el => {
   const m = UP[el.dataset.k], healthy = Array.from({ length: 30 }, (_, i) => !m[i]).filter(Boolean).length;
   el.innerHTML = Array.from({ length: 30 }, (_, i) => `<i class="${m[i] ? 'bm-' + m[i] : ''}"></i>`).join('');
   el.setAttribute('role', 'img'); el.setAttribute('aria-label', `${healthy} of 30 days healthy`);
-  document.querySelector(`[data-up="${el.dataset.bm-k}"]`).textContent = `${healthy}/30 d`;
+  document.querySelector(`[data-up="${el.dataset.k}"]`).textContent = `${healthy}/30 d`;
 });
 $('#nodesRefresh').addEventListener('click', () => {
   const b = $('#nodesRefresh'); if (b.classList.contains('bm-loading')) return;
@@ -653,6 +665,20 @@ $('#revokeAll').addEventListener('click', () => openDlg({
   title: 'Revoke all links?', desc: 'Every existing direct and relay link stops working immediately. This cannot be undone.',
   field: false, ok: 'Revoke all', danger: true, onOk: () => toast('All links revoked (demo)'),
 }));
+
+const routePreview = $('#route-preview');
+const previewOrigin = location.protocol === 'file:' ? '*' : location.origin;
+function syncRouteTheme() {
+  routePreview.contentWindow?.postMessage({ type: 'bm-route-theme', theme: BM.theme.get() }, previewOrigin);
+}
+routePreview.addEventListener('load', syncRouteTheme);
+document.addEventListener('bm:theme', syncRouteTheme);
+window.addEventListener('message', event => {
+  if (event.source !== routePreview.contentWindow || (previewOrigin !== '*' && event.origin !== previewOrigin)) return;
+  const { type, height } = event.data ?? {};
+  if (type !== 'bm-route-height' || !Number.isInteger(height) || height < 300 || height > 1200) return;
+  routePreview.style.height = height + 'px';
+});
 </script>
 </body>
 </html>

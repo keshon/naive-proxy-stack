@@ -71,6 +71,9 @@ const P = {
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  fit: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/><rect x="8" y="9" width="8" height="6" rx="1"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
@@ -91,6 +94,8 @@ const P = {
 };
 const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
 
+const topology = createPanelTopology($('#topology'), { escape: esc, icon });
+
 let users = [], query = '', filter = 'all', busy = false;
 let signedIn = false;
 let routeAccess = false;
@@ -108,7 +113,7 @@ function showSession(active) {
     closeMenu();
     showView('users');
     setupConfig = null;
-    $('#topology').replaceChildren();
+    topology.clear();
     $('#profile-options').replaceChildren();
     $('#setup-status').textContent = '';
     users = [];
@@ -129,7 +134,7 @@ function showSession(active) {
     }
     $('#link-value').value = '';
     clearExitCredentials();
-    $('#exit-nodes').hidden = true;
+    $('#refresh-exits').hidden = true;
     render();
   }
 }
@@ -156,9 +161,10 @@ async function showView(view) {
   $('#add-exit').hidden = true;
   $('#add-exit-route').hidden = true;
   const status = $('#setup-status');
-  $('#topology').replaceChildren();
-  $('#exit-nodes').hidden = true;
-  $('#exit-list').replaceChildren();
+  topology.clear();
+  $('#refresh-exits').hidden = true;
+  registeredExits = [];
+  availableExits = [];
   $('#exit-status').textContent = '';
   status.textContent = 'Reading configuration\u2026';
   try {
@@ -174,22 +180,7 @@ async function showView(view) {
   }
 }
 
-function nodeRow(name, role, status, ready = false) {
-  const row = document.createElement('li');
-  const label = document.createElement('span');
-  label.className = 'node-label';
-  const id = document.createElement('strong');
-  id.textContent = name;
-  const type = document.createElement('small');
-  type.textContent = role;
-  label.append(id, type);
-  const badge = document.createElement('span');
-  badge.className = ready ? 'badge' : 'badge waiting';
-  badge.textContent = status;
-  row.append(label, badge);
-  return row;
-}
-
+let registeredExits = [];
 let availableExits = [];
 const nodeLabel = (config, key, fallback) => config.nodeLabels?.[key] ?? fallback;
 
@@ -197,39 +188,20 @@ async function loadExits(request = setupRequest) {
   const status = $('#exit-status');
   try {
     const exits = await api.exits();
-    if (request !== setupRequest || !signedIn) return;
+    if (request !== setupRequest || !signedIn || !setupConfig) return;
+    registeredExits = exits;
     $('#add-exit').hidden = false;
+    $('#refresh-exits').hidden = false;
     const attached = new Set(setupConfig.routes.map(route => route.exitId));
-    availableExits = exits.filter(exit => !attached.has(exit.id));
+    availableExits = registeredExits.filter(exit => !attached.has(exit.id));
     $('#add-exit-route').hidden = availableExits.length === 0;
-    $('#exit-nodes').hidden = availableExits.length === 0;
-    $('#exit-nodes-title').textContent = `Nodes outside routes (${exits.length})`;
     status.textContent = '';
-    $('#exit-list').replaceChildren(...availableExits.map(exit => {
-      let state = 'Waiting for first policy request';
-      if (exit.published > 0) {
-        state = exit.applied === exit.published
-          ? `Applied policy ${exit.applied}`
-          : `Applied ${exit.applied || 'none'}, published ${exit.published}`;
-      }
-      const key = 'exit:' + exit.id;
-      const name = nodeLabel(setupConfig, key, exit.id);
-      const row = nodeRow(name, 'Exit', state, exit.published > 0 && exit.applied === exit.published);
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'btn sm';
-      button.textContent = 'Rename';
-      button.addEventListener('click', () => void renameNode(key, name));
-      row.append(button);
-      return row;
-    }));
+    renderTopology(setupConfig);
   } catch (error) {
     if (request !== setupRequest) return;
     $('#add-exit').hidden = error.status === 404;
-    if (error.status !== 404) {
-      $('#exit-nodes').hidden = false;
-      status.textContent = 'Could not refresh node status.';
-    }
+    $('#refresh-exits').hidden = error.status === 404;
+    status.textContent = error.status === 404 ? '' : 'Could not refresh node status.';
   }
 }
 
@@ -333,14 +305,17 @@ async function renameNode(key, name) {
 }
 
 const exitRouteDialog = $('#exit-route-dialog');
-$('#add-exit-route').addEventListener('click', () => {
+function openExitRoute(id) {
+  if (!setupConfig || !availableExits.length) return;
   $('#exit-route-node').replaceChildren(...availableExits.map(exit =>
     new Option(nodeLabel(setupConfig, 'exit:' + exit.id, exit.id), exit.id)));
+  if (availableExits.some(exit => exit.id === id)) $('#exit-route-node').value = id;
   $('#exit-route-host').value = '';
   $('#exit-route-name').value = '';
   $('#exit-route-error').textContent = '';
   exitRouteDialog.showModal();
-});
+}
+$('#add-exit-route').addEventListener('click', () => openExitRoute());
 $('#exit-route-cancel').addEventListener('click', () => exitRouteDialog.close());
 $('#exit-route-form').addEventListener('submit', async event => {
   event.preventDefault();
@@ -363,62 +338,9 @@ $('#exit-route-form').addEventListener('submit', async event => {
 });
 
 function renderTopology(config) {
-  const { exit, ingress } = config;
-  const end = (glyph, title, detail) => `<div class="map-node" data-node="${glyph}">
-    <span class="map-icon">${icon(glyph)}</span><div class="map-node-content">
-    <strong>${title}</strong>${detail}</div></div>`;
-  const paths = configuredRoutes(config);
-  const editButton = route => {
-    const action = editableRoute(route) ? 'Edit' : 'Rename';
-    return `<button class="btn sm" type="button" data-route-edit="${esc(route.id)}" aria-label="${action} ${esc(route.label)}">${action}</button>`;
-  };
-  const namedNode = (key, fallback, endpoint) => {
-    const name = nodeLabel(config, key, fallback);
-    return `<button class="node-name" type="button" data-node-rename="${esc(key)}" data-node-name="${esc(name)}"
-      aria-label="Rename node ${esc(name)}">${esc(name)}</button>${endpoint ? `<span class="map-address">${esc(endpoint)}</span>` : ''}`;
-  };
-
-  const exits = new Map(paths.map(route => [route.exitId, {
-    host: route.host ?? exit, name: route.host ? route.exitId : 'Stack exit',
-  }]));
-  const branches = routes => routes.map(route => `
-    <li class="map-branch">
-      <div class="route-row"><strong>${esc(route.label)}</strong>${editButton(route)}</div>
-      ${route.hops.length ? `<ol aria-label="Relays in connection order">${route.hops.map(hop =>
-        `<li>${namedNode('relay:' + hop, 'Relay', hop)}</li>`).join('')}</ol>` :
-        `<span class="map-detail">${route.host ? 'NaïveProxy, Trojan, AnyTLS, Hysteria 2' : 'NaïveProxy'}</span>`}
-    </li>`).join('');
-  const groups = Array.from(exits, ([id, node]) => `<div class="map-group">
-    <ul class="map-branches" aria-label="Routes to ${esc(nodeLabel(config, 'exit:' + id, node.name))}">
-      ${branches(paths.filter(route => route.exitId === id))}
-    </ul>
-    ${end('server', namedNode('exit:' + id, node.name, ''), `<span class="map-address">${esc(node.host)}:443</span>
-      ${id === 'local' ? `<span class="map-detail">${ingress === 'bundled' ? 'Bundled Traefik' : 'External Traefik'}</span>` : ''}`)}
-  </div>`).join('');
-  const mobile = paths.map(route => {
-    const count = route.hops.length + 1;
-    const node = exits.get(route.exitId);
-    const exitName = nodeLabel(config, 'exit:' + route.exitId, node.name);
-    const target = node.host + ':443';
-    return `<details class="panel mobile-route" name="setup-route" data-mobile-route="${esc(route.id)}">
-      <summary><strong>${esc(route.label)}</strong><small>${count} ${count === 1 ? 'hop' : 'hops'}</small>
-        <span class="route-entry">To ${esc(exitName)}</span>
-      </summary>
-      <div class="mobile-route-body">
-        <ol class="mobile-path" aria-label="Full hop order">
-          <li class="path-anchor"><strong>Device</strong></li>
-          ${route.hops.map((hop, index) => `<li class="path-relay">${namedNode('relay:' + hop, 'Relay ' + (index + 1), hop)}</li>`).join('')}
-          <li class="path-anchor">${namedNode('exit:' + route.exitId, node.name, target)}</li>
-        </ol>
-        ${editButton(route)}
-      </div>
-    </details>`;
-  }).join('');
-  $('[data-route-action=extend]').disabled = !paths.some(route => route.hops.length);
-  $('#topology').innerHTML = `<div class="map-panel">
-    <div class="map-tree">${end('device', 'Device', '')}<div class="map-groups">${groups}</div></div>
-  </div>
-  <section class="mobile-routes" aria-label="Routes"><div class="mobile-route-list">${mobile}</div></section>`;
+  const routes = configuredRoutes(config);
+  $('[data-route-action=extend]').disabled = !routes.some(route => route.hops.length);
+  topology.set(config, registeredExits, routes);
 }
 
 const routeDialog = $('#route-dialog');
@@ -597,12 +519,7 @@ $('#route-form').addEventListener('submit', async event => {
   }
   routeDialog.close();
   await showView('setup');
-  const id = CSS.escape(draft.id);
-  if (matchMedia('(max-width: 720px)').matches) {
-    document.querySelector(`[data-mobile-route="${id}"] summary`)?.focus();
-  } else {
-    document.querySelector(`.map-branches [data-route-edit="${id}"]`)?.focus();
-  }
+  topology.showRoute(draft.id);
   toast('Route saved');
 });
 $('#route-cancel').addEventListener('click', () => {
@@ -627,6 +544,12 @@ for (const button of document.querySelectorAll('[data-route-action]')) {
   });
 }
 $('#topology').addEventListener('click', event => {
+  if (!setupConfig) return;
+  const attach = event.target.closest('[data-attach-exit]');
+  if (attach) {
+    openExitRoute(attach.dataset.attachExit);
+    return;
+  }
   const node = event.target.closest('[data-node-rename]');
   if (node) {
     void renameNode(node.dataset.nodeRename, node.dataset.nodeName);
@@ -635,7 +558,7 @@ $('#topology').addEventListener('click', event => {
   const button = event.target.closest('[data-route-edit]');
   if (!button) return;
   const route = configuredRoutes(setupConfig).find(item => item.id === button.dataset.routeEdit);
-  openRouteEditor(editableRoute(route) ? 'edit' : 'rename', route);
+  if (route) openRouteEditor(editableRoute(route) ? 'edit' : 'rename', route);
 });
 
 function setTheme(t) {
