@@ -109,7 +109,11 @@ func labConfig(accounts []labAccount) map[string]any {
 	users := make([]map[string]string, 0, len(accounts))
 	var rules []map[string]any
 	var sets []map[string]any
-	rules = append(rules, map[string]any{"ip_is_private": true, "action": "reject"})
+	rules = append(rules,
+		map[string]any{"action": "resolve", "server": "public"},
+		map[string]any{"ip_is_private": true, "action": "reject"},
+		map[string]any{"ip_cidr": []string{"0.0.0.0/8", "100.64.0.0/10", "169.254.0.0/16", "224.0.0.0/3", "::/96", "ff00::/8"}, "action": "reject"},
+	)
 	for _, account := range accounts {
 		users = append(users, map[string]string{"name": account.Login, "password": account.Password})
 		tag := account.Login
@@ -136,7 +140,10 @@ func labConfig(accounts []labAccount) map[string]any {
 		inbounds = append(inbounds, inbound)
 	}
 	return map[string]any{
-		"inbounds":  inbounds,
+		"inbounds": inbounds,
+		"dns": map[string]any{
+			"servers": []map[string]string{{"type": "udp", "tag": "public", "server": "1.1.1.1"}},
+		},
 		"outbounds": []map[string]string{{"type": "direct", "tag": "internet"}},
 		"route":     map[string]any{"final": "internet", "rules": rules, "rule_set": sets},
 	}

@@ -93,7 +93,9 @@ route_allowed() {
 
 share_link() {
     if [ "${EXIT_LAB:-off}:$1" = on:direct ]; then
-        printf 'naive+https://%s:%s@127.0.0.1:18446?sni=%s#NaiveProxy-lab\n' "$login" "$secret" "$NAIVE_DOMAIN"
+        host=127.0.0.1 port=18446
+        if [ "${EXIT_LAB_PUBLIC:-off}" = on ]; then host=$NAIVE_DOMAIN port=443; fi
+        printf 'naive+https://%s:%s@%s:%s?sni=%s#NaiveProxy-lab\n' "$login" "$secret" "$host" "$port" "$NAIVE_DOMAIN"
         return
     fi
     fragment=$(route_label_fragment "$1")
@@ -125,7 +127,7 @@ EOF
 }
 
 subscription_host() {
-    if [ "${EXIT_LAB:-off}" = on ]; then printf '%s:18446' "$NAIVE_DOMAIN"; return; fi
+    if [ "${EXIT_LAB:-off}:${EXIT_LAB_PUBLIC:-off}" = on:off ]; then printf '%s:18446' "$NAIVE_DOMAIN"; return; fi
     printf '%s' "$NAIVE_DOMAIN"
 }
 

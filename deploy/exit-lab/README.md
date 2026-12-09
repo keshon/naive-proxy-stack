@@ -42,3 +42,22 @@ on TCP 18446, Trojan on TCP 18443, AnyTLS on TCP 18444 and Hysteria 2 on UDP
 18445. The lab does not participate in the production relay chain.
 
 Stop it with `docker compose -f deploy/exit-lab/compose.yaml down`.
+
+## Public test endpoint
+
+Use the public overlay only for disposable test accounts. Set
+`NAIVE_DOMAIN` to the test hostname and `EXIT_LAB_PUBLIC=on` in the lab
+`state/.env`. In a separate Compose env file supply `EXIT_PUBLIC_DOMAIN`,
+`EXIT_PUBLIC_BIND`, `EXIT_PUBLIC_CERT` and `EXIT_PUBLIC_KEY`. Use a valid
+certificate for the hostname. The certificate and key are mounted read-only.
+
+```sh
+docker compose --env-file /path/to/exit-public.env \
+  -f deploy/exit-lab/compose.yaml -f deploy/exit-lab/public.compose.yaml up -d --build
+```
+
+The public overlay serves the sample site and token-based subscriptions on
+TCP 443. It publishes the three sing-box ports listed above and leaves the
+admin panel on the Docker network. Use `docker compose exec -T panel sh ctl`
+for administration on the host. This overlay does not enroll the exit in a
+master or synchronize policy between nodes.
