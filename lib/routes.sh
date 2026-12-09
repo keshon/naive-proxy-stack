@@ -22,6 +22,26 @@ routes_load() {
                 return parts[1] ":" port
             }
             { sub(/\r$/, ""); sub(/^[[:space:]]+/, "") }
+            /^# exit-route / {
+                id=$3; node=$4; host=$5; logins=$6
+                if (NF!=6 || id !~ /^[a-z][a-z0-9-]*$/ || length(id)>32 ||
+                    id=="direct" || id=="relay" || id=="routes" || names[id]++ ||
+                    node !~ /^[a-z][a-z0-9-]*$/ || length(node)>63 || exits[node]++ ||
+                    host !~ /^[a-z0-9][a-z0-9.-]*[a-z0-9]$/ || length(host)>253 || host !~ /[.]/ || host ~ /[.][.]/ || hosts[host]++) exit 1
+                n=split(logins, login, ",")
+                if (!n) exit 1
+                for (i=1; i<=n; i++)
+                    if (login[i] !~ /^u[0-9a-f]+$/ || length(login[i])!=17 || seen_login[NR,login[i]]++) exit 1
+                next
+            }
+            /^# node-label / {
+                key=$3
+                if (NF<4 || key !~ /^(exit:[a-z][a-z0-9-]*|relay:[0-9.]+:[0-9]+)$/ || node_labels[key]++) exit 1
+                value=$0
+                sub(/^# node-label [^ ]+ +/, "", value)
+                if (length(value)>192 || value ~ /[[:cntrl:]]/) exit 1
+                next
+            }
             /^# label / {
                 id=$3
                 if (NF<4 || id !~ /^[a-z][a-z0-9-]*$/ || length(id)>32 || labels[id]++) exit 1
@@ -72,6 +92,12 @@ routes_load() {
         /^# label / {
             id=$3; sub(/^# label [a-z0-9-]+ +/, ""); printf "%s\t%s\n",id,$0
         }' "$route_file")
+    exit_routes=$(awk '/^# exit-route / {print $3, $4, $5, $6}' "$route_file")
+    node_labels=$(awk '
+        /^# node-label / {
+            key=$3; sub(/^# node-label [^ ]+ +/, ""); printf "%s\t%s\n",key,$0
+        }' "$route_file")
+
 }
 
 route_links() {
@@ -85,6 +111,15 @@ route_links() {
             printf 'hysteria2://%s@%s:18445?sni=%s#Hysteria2-lab\n' "$secret" "$profile_host" "$NAIVE_DOMAIN"
         fi
     fi
+    if [ -n "$exit_routes" ]; then
+        while read -r route_id node profile_host route_logins; do
+            route_allowed "$route_id" || continue
+            exit_route_granted "$route_logins" || continue
+            exit_route_links "$route_id" "$profile_host"
+        done <<EOF
+$exit_routes
+EOF
+    fi
     [ -n "$routes" ] || return 0
     while read -r route_id entry following; do
         route_allowed "$route_id" || continue
@@ -93,6 +128,25 @@ route_links() {
 $routes
 EOF
 }
+
+exit_route_granted() {
+    case ",$1," in *",$login,"*) return 0 ;; esac
+    return 1
+}
+
+exit_route_links() {
+    exit_fragment=$(route_label_fragment "$1")
+    exit_fragment=${exit_fragment:-$1}
+    printf 'naive+https://%s:%s@%s:443#%s%%20NaiveProxy\n' "$login" "$secret" "$2" "$exit_fragment"
+    printf 'trojan://%s@%s:18443?sni=%s#%s%%20Trojan\n' "$secret" "$2" "$2" "$exit_fragment"
+    printf 'anytls://%s@%s:18444?sni=%s#%s%%20AnyTLS\n' "$secret" "$2" "$2" "$exit_fragment"
+    printf 'hysteria2://%s@%s:18445?sni=%s#%s%%20Hysteria%%202\n' "$secret" "$2" "$2" "$exit_fragment"
+}
+
+route_exists() {
+    printf '%s\n' "$routes" "$exit_routes" | awk -v id="$1" '$1==id {found=1} END {exit !found}'
+}
+
 
 route_display_label() {
     printf '%s\n' "$route_labels" | awk -F '\t' -v id="$1" '$1==id {print $2; exit}'
@@ -110,22 +164,50 @@ route_command() {
     id=$2
     new_label=$3
     shift 3
-    case "$id" in ''|[!a-z]*|*[!a-z0-9-]*|routes) die 'Invalid route ID' ;; esac
-    [ "${#id}" -le 32 ] || die 'Invalid route ID'
     # Keep records one line each, and keep TSV delimiters out of display names.
     case "$new_label" in ''|*[[:cntrl:]]*) die 'Invalid route display name' ;; esac
     [ "${#new_label}" -le 192 ] || die 'Invalid route display name'
-    if [ "$id" = direct ]; then
-        exists=true
-    else
-        exists=false
-        if printf '%s\n' "$routes" | awk -v id="$id" '$1==id {found=1} END {exit !found}'; then exists=true; fi
+    if [ "$op" = node-label ]; then
+        printf '%s\n' "$id" | grep -Eq '^(exit:[a-z][a-z0-9-]{0,62}|relay:[0-9.]+:[0-9]{1,5})$' ||
+            die 'Invalid node ID'
+        case "$id" in *[!a-z0-9.:-]*) die 'Invalid node ID' ;; esac
+        route_candidate=$(mktemp "$ROOT/.state/routes.XXXXXX")
+        awk -v key="$id" '!($1=="#" && $2=="node-label" && $3==key)' "$route_file" > "$route_candidate"
+        printf '# node-label %s %s\n' "$id" "$new_label" >> "$route_candidate"
+        routes_load "$route_candidate"
+        mv "$route_candidate" .state/routes.conf
+        route_candidate=
+        return
     fi
+
+    case "$id" in ''|[!a-z]*|*[!a-z0-9-]*|routes) die 'Invalid route ID' ;; esac
+    [ "${#id}" -le 32 ] || die 'Invalid route ID'
+    exists=false
+    if [ "$id" = direct ] || route_exists "$id"; then exists=true; fi
     case "$op" in
+        exit)
+            [ "$exists" = false ] || die 'Route ID already exists'
+            [ "$id" != relay ] && [ "$#" -eq 3 ] || die 'Enter exit ID, hostname and access list'
+            case "$1:$2:$3" in *[!a-z0-9.,:-]*) die 'Invalid exit route data' ;; esac
+            [ "$2" != "$NAIVE_DOMAIN" ] || die 'Use the built-in exit for the stack hostname'
+            route_candidate=$(mktemp "$ROOT/.state/routes.XXXXXX")
+            cat "$route_file" > "$route_candidate"
+            printf '\n# exit-route %s %s %s %s\n# label %s %s\n' "$id" "$1" "$2" "$3" "$id" "$new_label" >> "$route_candidate"
+            routes_load "$route_candidate"
+            route_exports_dirty=true
+            users_generate .state/users
+            mv "$route_candidate" .state/routes.conf
+            route_candidate=
+            route_exports_dirty=false
+            return
+            ;;
         create) [ "$exists" = false ] || die 'Route ID already exists'
                 [ "$id" != relay ] && [ "$#" -gt 0 ] || die 'A new route needs an entry endpoint' ;;
         edit) [ "$exists" = true ] || die 'Unknown route'
-              [ "$id" != direct ] && [ "$#" -gt 0 ] || die 'Direct always connects to the exit' ;;
+              [ "$id" != direct ] && [ "$#" -gt 0 ] || die 'Direct always connects to the exit'
+              if printf '%s\n' "$exit_routes" | awk -v id="$id" '$1==id {found=1} END {exit !found}'; then
+                  die 'An external exit currently supports direct routes only'
+              fi ;;
         rename) [ "$exists" = true ] && [ "$#" -eq 0 ] || die 'Unknown route or unexpected endpoints' ;;
     esac
     for hop do

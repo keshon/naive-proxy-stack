@@ -36,7 +36,7 @@ container needs outbound HTTPS. It has no Docker socket or published port.
 Start the panel with `deploy/exit/master-policy.compose.yaml` as an overlay,
 or with `-exit-policy-key` pointing to its master signing key. The overlay
 reads `data/node-policy/signing.key` from the master checkout.
-In the panel, open **Setup → Exit nodes → Add exit** and select the users
+In the panel, open **Setup → Add node → Exit** and select the users
 whose credentials this exit should receive. The same action is available through
 `POST /setup/exits/{id}` and a JSON body such as `{"users":["alice"]}`.
 The panel returns a dedicated bearer token once and the pinned public key.
@@ -49,6 +49,38 @@ authorized poll and advances the signed version only when relevant access
 data changed. `GET /setup/exits/{id}` reports the latest version the node
 acknowledged. Exit ID and user selection are set at registration. Re-enrollment is not yet available.
 
-Multi-exit profile generation and live creation of sing-box credentials
-are separate pieces. Keep all four protocols on the lab until those pieces
-and credential-change tests are in place.
+Attach the registered exit in **Setup → Add direct route**. Select the
+node and enter its public hostname. The four profiles appear in **Copy
+profile** and in the subscription for users who can use that route and
+were selected during registration. Click a node name in Setup to rename
+the node. Existing profile URLs and subscriptions keep their IDs.
+
+Managed exits currently support direct routes with the default protocol
+ports.
+
+## Headless exit with four client protocols
+
+Use [the managed exit Compose file](../deploy/exit/managed/compose.yaml) on a
+dedicated exit host. Register it from **Setup → Add node → Exit** on the
+master. Save the settings and public key on the exit, using
+[the environment example](../deploy/exit/managed/env.example) for the file
+paths and listener settings. Keep the token file private.
+
+Place the exit hostname's TLS certificate chain and key in the configured
+TLS directory as `cert.pem` and `key.pem`. By default the client listeners
+bind to loopback. Set `EXIT_BIND` to the exit's serving IP for a public
+deployment. The defaults are NaïveProxy on TCP 443, Trojan on TCP 18443,
+AnyTLS on TCP 18444 and Hysteria 2 on UDP 18445.
+
+From the checkout:
+
+```sh
+docker compose --env-file /srv/proxy-exit/.env.node \
+  -f deploy/exit/managed/compose.yaml up -d --build
+```
+
+The `state` volume holds the last signed policy. Keep it across upgrades.
+The exit agent manages Xray's Trojan users, serves Hysteria's HTTP auth,
+and hosts the AnyTLS listener. The Caddy authorizer reads the same local
+registry. A private sing-box listener handles egress for the additional
+transports. View the applied policy version on the master.

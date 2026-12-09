@@ -236,8 +236,7 @@ button:disabled { cursor: not-allowed; }
 .registered-nodes > summary { cursor: pointer; color: var(--muted); }
 .registered-nodes[open] summary { margin-bottom: 12px; }
 .registered-nodes .btn { margin-top: 12px; }
-.hop-role { color: var(--text); }
-.map-tree { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(0, 3fr) minmax(140px, 1.4fr); align-items: center; gap: 18px; }
+.map-tree { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(0, 4.4fr); align-items: center; gap: 18px; }
 .map-node, .map-branch { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 10px; }
 .map-node { position: relative; display: grid; gap: 6px; }
 .map-node::after { content: ""; position: absolute; top: 50%; left: 100%; width: 19px; border-top: 1px solid var(--border-strong); }
@@ -319,7 +318,7 @@ button:disabled { cursor: not-allowed; }
 .relay-command-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .relay-copy-status { color: var(--muted); font-size: 12.5px; }
 .route-order { display: flex; flex-wrap: wrap; gap: 4px 8px; list-style: none; margin: 0; padding: 0; }
-.route-order li + li::before { content: "в†’"; margin-right: 8px; color: var(--accent); }
+.route-order li + li::before { content: "\2192"; margin-right: 8px; color: var(--accent); }
 #route-error { color: var(--danger); margin: 8px 0 0; }
 #route-error:empty { display: none; }
 
@@ -350,3 +349,11 @@ button:disabled { cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) { .mobile-path li::after { animation: none; } :is(.mobile-route, .relay-command, .registered-nodes) > summary::before { transition: none; } }
 .mobile-route-body button { justify-self: end; }
 @keyframes mobile-route-flow { to { background-position: 0 11px; } }
+
+.map-groups { display: grid; min-width: 0; gap: 16px; border-left: 1px solid var(--border-strong); }
+.map-groups .map-branches { border-left: 0; }
+.map-group { display: grid; grid-template-columns: minmax(0, 3fr) minmax(140px, 1.4fr); align-items: center; gap: 18px; }
+.node-name { padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-weight: 600; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.node-name:hover { text-decoration: underline; }
+.map-branch ol li .map-address { margin-left: 5px; }
+#exit-route-node { width: 100%; min-height: 36px; border: 1px solid var(--border-strong); border-radius: 8px; padding: 0 8px; background: var(--surface); color: var(--text); }

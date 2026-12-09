@@ -50,6 +50,7 @@ const api = {
   exits: () => request('setup/exits'),
   registerExit: (id, users) => request('setup/exits/' + encodeURIComponent(id), { users }),
   saveRoute: draft => request('setup/routes', draft),
+  renameNode: (id, label) => request('setup/node-label', { id, label }),
   inviteRelay: route => request('setup/relay-invitations/' + encodeURIComponent(route), {}),
   setUserRoutes: (name, policy) => change(userPath(name) + '/routes', policy),
   create: name => change('users', { name }),
@@ -119,7 +120,7 @@ function showSession(active) {
     }
     $('#toast').classList.remove('show');
     $('#toast').textContent = '';
-    for (const id of ['#dlg', '#link-dialog', '#profiles-dialog', '#route-dialog', '#user-routes-dialog', '#add-node-dialog', '#exit-dialog']) {
+    for (const id of ['#dlg', '#link-dialog', '#profiles-dialog', '#route-dialog', '#user-routes-dialog', '#add-node-dialog', '#exit-route-dialog', '#exit-dialog']) {
       const dialog = $(id);
       if (dialog.open) {
         if (id === '#dlg') $('#dlgCancel').click();
@@ -153,6 +154,7 @@ async function showView(view) {
   setupConfig = null;
   $('#add-node').disabled = true;
   $('#add-exit').hidden = true;
+  $('#add-exit-route').hidden = true;
   const status = $('#setup-status');
   $('#topology').replaceChildren();
   $('#exit-nodes').hidden = true;
@@ -188,23 +190,38 @@ function nodeRow(name, role, status, ready = false) {
   return row;
 }
 
+let availableExits = [];
+const nodeLabel = (config, key, fallback) => config.nodeLabels?.[key] ?? fallback;
+
 async function loadExits(request = setupRequest) {
   const status = $('#exit-status');
   try {
     const exits = await api.exits();
     if (request !== setupRequest || !signedIn) return;
     $('#add-exit').hidden = false;
-    $('#exit-nodes').hidden = exits.length === 0;
+    const attached = new Set(setupConfig.routes.map(route => route.exitId));
+    availableExits = exits.filter(exit => !attached.has(exit.id));
+    $('#add-exit-route').hidden = availableExits.length === 0;
+    $('#exit-nodes').hidden = availableExits.length === 0;
     $('#exit-nodes-title').textContent = `Nodes outside routes (${exits.length})`;
     status.textContent = '';
-    $('#exit-list').replaceChildren(...exits.map(exit => {
+    $('#exit-list').replaceChildren(...availableExits.map(exit => {
       let state = 'Waiting for first policy request';
       if (exit.published > 0) {
         state = exit.applied === exit.published
           ? `Applied policy ${exit.applied}`
           : `Applied ${exit.applied || 'none'}, published ${exit.published}`;
       }
-      return nodeRow(exit.id, 'Exit', state, exit.published > 0 && exit.applied === exit.published);
+      const key = 'exit:' + exit.id;
+      const name = nodeLabel(setupConfig, key, exit.id);
+      const row = nodeRow(name, 'Exit', state, exit.published > 0 && exit.applied === exit.published);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn sm';
+      button.textContent = 'Rename';
+      button.addEventListener('click', () => void renameNode(key, name));
+      row.append(button);
+      return row;
     }));
   } catch (error) {
     if (request !== setupRequest) return;
@@ -298,7 +315,52 @@ $('#exit-form').addEventListener('submit', async event => {
 });
 
 const routeLabel = (id, labels = {}) => Object.hasOwn(labels, id) ? labels[id] : id === 'relay' ? 'Two-hop' : id === 'direct' ? 'Direct' : id;
-const configuredRoutes = ({ routes, labels }) => [{ id: 'direct', hops: [] }, ...routes].map(route => ({ ...route, label: routeLabel(route.id, labels) }));
+const configuredRoutes = ({ routes, labels }) => [{ id: 'direct', hops: [], exitId: 'local' }, ...routes].map(route => ({ ...route, label: routeLabel(route.id, labels) }));
+
+async function renameNode(key, name) {
+  const label = await ask({
+    title: 'Rename node', field: 'Node name', value: name, ok: 'Save',
+    validate: value => value ? '' : 'Enter a node name.',
+  });
+  if (!label || label === name) return;
+  try {
+    await api.renameNode(key, label);
+    await showView('setup');
+    toast('Node renamed');
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+const exitRouteDialog = $('#exit-route-dialog');
+$('#add-exit-route').addEventListener('click', () => {
+  $('#exit-route-node').replaceChildren(...availableExits.map(exit =>
+    new Option(nodeLabel(setupConfig, 'exit:' + exit.id, exit.id), exit.id)));
+  $('#exit-route-host').value = '';
+  $('#exit-route-name').value = '';
+  $('#exit-route-error').textContent = '';
+  exitRouteDialog.showModal();
+});
+$('#exit-route-cancel').addEventListener('click', () => exitRouteDialog.close());
+$('#exit-route-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = event.submitter;
+  const label = $('#exit-route-name').value.trim();
+  const id = routeID(label);
+  const error = $('#exit-route-error');
+  button.disabled = true;
+  error.textContent = '';
+  try {
+    await api.saveRoute({ action: 'exit', id, label, exitId: $('#exit-route-node').value, host: $('#exit-route-host').value.trim() });
+    exitRouteDialog.close();
+    await showView('setup');
+    toast('Route added');
+  } catch (failure) {
+    error.textContent = failure.message;
+  } finally {
+    button.disabled = false;
+  }
+});
 
 function renderTopology(config) {
   const { exit, ingress } = config;
@@ -310,48 +372,60 @@ function renderTopology(config) {
     const action = editableRoute(route) ? 'Edit' : 'Rename';
     return `<button class="btn sm" type="button" data-route-edit="${esc(route.id)}" aria-label="${action} ${esc(route.label)}">${action}</button>`;
   };
-  const branches = paths.map(route => `
+  const namedNode = (key, fallback, endpoint) => {
+    const name = nodeLabel(config, key, fallback);
+    return `<button class="node-name" type="button" data-node-rename="${esc(key)}" data-node-name="${esc(name)}"
+      aria-label="Rename node ${esc(name)}">${esc(name)}</button>${endpoint ? `<span class="map-address">${esc(endpoint)}</span>` : ''}`;
+  };
+
+  const exits = new Map(paths.map(route => [route.exitId, {
+    host: route.host ?? exit, name: route.host ? route.exitId : 'Stack exit',
+  }]));
+  const branches = routes => routes.map(route => `
     <li class="map-branch">
       <div class="route-row"><strong>${esc(route.label)}</strong>${editButton(route)}</div>
-      ${route.hops.length ? `<ol aria-label="Relays in connection order">${route.hops.map(hop => `<li class="map-address"><span class="hop-role">Relay</span> ${esc(hop)}</li>`).join('')}</ol>` : '<span class="map-detail">TCP 443</span>'}
+      ${route.hops.length ? `<ol aria-label="Relays in connection order">${route.hops.map(hop =>
+        `<li>${namedNode('relay:' + hop, 'Relay', hop)}</li>`).join('')}</ol>` :
+        `<span class="map-detail">${route.host ? 'NaïveProxy, Trojan, AnyTLS, Hysteria 2' : 'NaïveProxy'}</span>`}
     </li>`).join('');
-  const exitEndpoint = exit + ':443';
-  const ingressName = ingress === 'bundled' ? 'Bundled Traefik' : 'External Traefik';
+  const groups = Array.from(exits, ([id, node]) => `<div class="map-group">
+    <ul class="map-branches" aria-label="Routes to ${esc(nodeLabel(config, 'exit:' + id, node.name))}">
+      ${branches(paths.filter(route => route.exitId === id))}
+    </ul>
+    ${end('server', namedNode('exit:' + id, node.name, ''), `<span class="map-address">${esc(node.host)}:443</span>
+      ${id === 'local' ? `<span class="map-detail">${ingress === 'bundled' ? 'Bundled Traefik' : 'External Traefik'}</span>` : ''}`)}
+  </div>`).join('');
   const mobile = paths.map(route => {
     const count = route.hops.length + 1;
+    const node = exits.get(route.exitId);
+    const exitName = nodeLabel(config, 'exit:' + route.exitId, node.name);
+    const target = node.host + ':443';
     return `<details class="panel mobile-route" name="setup-route" data-mobile-route="${esc(route.id)}">
       <summary><strong>${esc(route.label)}</strong><small>${count} ${count === 1 ? 'hop' : 'hops'}</small>
-        <span class="route-entry mono">${esc(route.hops[0] ?? exitEndpoint)}</span>
+        <span class="route-entry">To ${esc(exitName)}</span>
       </summary>
       <div class="mobile-route-body">
         <ol class="mobile-path" aria-label="Full hop order">
           <li class="path-anchor"><strong>Device</strong></li>
-          ${route.hops.map((hop, index) => `<li class="path-relay"><strong>Relay ${index + 1}</strong><span class="mono">${esc(hop)}</span></li>`).join('')}
-          <li class="path-anchor"><strong>Exit</strong><span class="mono">${esc(exitEndpoint)}</span><small class="map-detail">${ingressName}</small></li>
+          ${route.hops.map((hop, index) => `<li class="path-relay">${namedNode('relay:' + hop, 'Relay ' + (index + 1), hop)}</li>`).join('')}
+          <li class="path-anchor">${namedNode('exit:' + route.exitId, node.name, target)}</li>
         </ol>
         ${editButton(route)}
       </div>
     </details>`;
   }).join('');
-  $('[data-route-action=extend]').disabled = !config.routes.length;
+  $('[data-route-action=extend]').disabled = !paths.some(route => route.hops.length);
   $('#topology').innerHTML = `<div class="map-panel">
-    <div class="map-tree">
-      ${end('device', 'Device', '')}
-      <ul class="map-branches" aria-label="Available profiles">${branches}</ul>
-      ${end('server', 'Exit', `<span class="map-address">${esc(exit)}:443</span>
-        <span class="map-detail">${ingressName}</span><span class="map-detail">TLS SNI <span class="map-address">${esc(exit)}</span></span>`)}
-    </div>
+    <div class="map-tree">${end('device', 'Device', '')}<div class="map-groups">${groups}</div></div>
   </div>
-  <section class="mobile-routes" aria-label="Routes">
-    <div class="mobile-route-list">${mobile}</div>
-  </section>`;
+  <section class="mobile-routes" aria-label="Routes"><div class="mobile-route-list">${mobile}</div></section>`;
 }
 
 const routeDialog = $('#route-dialog');
 let routeEditor;
 let routeDraft;
 
-const editableRoute = route => route.id !== 'direct';
+const editableRoute = route => route.id !== 'direct' && !route.host;
 
 function openRouteEditor(mode, route) {
   if (!setupConfig) return;
@@ -368,7 +442,7 @@ function openRouteEditor(mode, route) {
   $('#route-title').textContent = title[mode];
   $('#route-description').textContent = description[mode];
   const base = $('#route-base');
-  const onward = routes.filter(item => item.id !== route?.id && (item.hops.length || mode === 'edit'));
+  const onward = routes.filter(item => !item.host && item.id !== route?.id && (item.hops.length || mode === 'edit'));
   base.replaceChildren(...onward.map(item => new Option(item.label, item.id)));
   const suffix = route?.hops.slice(1).join(' ');
   const currentBase = onward.find(item => item.hops.join(' ') === suffix);
@@ -530,6 +604,11 @@ for (const button of document.querySelectorAll('[data-route-action]')) {
   });
 }
 $('#topology').addEventListener('click', event => {
+  const node = event.target.closest('[data-node-rename]');
+  if (node) {
+    void renameNode(node.dataset.nodeRename, node.dataset.nodeName);
+    return;
+  }
   const button = event.target.closest('[data-route-edit]');
   if (!button) return;
   const route = configuredRoutes(setupConfig).find(item => item.id === button.dataset.routeEdit);
@@ -743,16 +822,19 @@ async function pickProfile(user, subscription = false) {
     ]);
     if (request !== profileRequest || !dialog.open || !signedIn) return;
 
-    const protocolNames = { trojan: 'Trojan', anytls: 'AnyTLS', hysteria2: 'Hysteria 2' };
+    const protocolNames = { 'naive+https': 'NaïveProxy', trojan: 'Trojan', anytls: 'AnyTLS', hysteria2: 'Hysteria 2' };
     const profiles = configuredRoutes(config)
-      .filter(({ id }) => !user.routes || user.routes.includes(id))
+      .filter(({ id, host }) => !host && (!user.routes || user.routes.includes(id)))
       .map(({ id, label, hops }) => ({
         protocol: 'NaïveProxy', label, endpoint: hops[0] ?? config.exit + ':443',
         getLink: () => api.link(user.name, id),
       }));
+    const remoteRoutes = new Map(configuredRoutes(config).filter(route => route.host).map(route => [route.host, route]));
     for (const { protocol, endpoint, link } of transports) {
+      const remote = remoteRoutes.get(new URL(link).hostname);
+      if (!remote && protocol === 'naive+https') continue;
       profiles.push({
-        protocol: protocolNames[protocol], label: routeLabel('direct', config.labels),
+        protocol: protocolNames[protocol], label: remote?.label ?? routeLabel('direct', config.labels),
         endpoint, getLink: () => Promise.resolve({ link }),
       });
     }

@@ -187,6 +187,11 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	registry := filterExitRegistry(string(rows), record.Logins)
+	registry, err = exitRouteRegistry(p.registry, id, registry)
+	if err != nil {
+		http.Error(w, "Exit routing unavailable.", http.StatusServiceUnavailable)
+		return
+	}
 	signed, version, err := nodepolicy.Update(filepath.Join(p.dir, id+".policy"), id, []byte(registry), p.key)
 	if err != nil {
 		http.Error(w, "Could not publish exit policy.", http.StatusServiceUnavailable)

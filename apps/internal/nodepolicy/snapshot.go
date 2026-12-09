@@ -119,23 +119,23 @@ func signedBytes(payload []byte) []byte {
 }
 
 // Restore finishes a previously interrupted apply before contacting the master.
-func Restore(dir, node string, key ed25519.PublicKey) (uint64, error) {
+func Restore(dir, node string, key ed25519.PublicKey) (Snapshot, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "node-policy.json"))
 	if errors.Is(err, os.ErrNotExist) {
-		return 0, nil
+		return Snapshot{}, nil
 	}
 	if err != nil {
-		return 0, err
+		return Snapshot{}, err
 	}
 	return Apply(dir, node, key, data)
 }
 
 // Apply uses the signed snapshot as the high-water mark. After a partial write,
 // retrying the same version finishes installing the registry.
-func Apply(dir, node string, key ed25519.PublicKey, data []byte) (uint64, error) {
+func Apply(dir, node string, key ed25519.PublicKey, data []byte) (Snapshot, error) {
 	next, err := verify(data, node, key)
 	if err != nil {
-		return 0, err
+		return Snapshot{}, err
 	}
 	savedPath := filepath.Join(dir, "node-policy.json")
 	saved, err := os.ReadFile(savedPath)
@@ -143,33 +143,33 @@ func Apply(dir, node string, key ed25519.PublicKey, data []byte) (uint64, error)
 	case err == nil:
 		current, err := verify(saved, node, key)
 		if err != nil {
-			return 0, fmt.Errorf("verify saved policy: %w", err)
+			return Snapshot{}, fmt.Errorf("verify saved policy: %w", err)
 		}
 		if next.Version < current.Version {
-			return 0, errors.New("policy version moved backwards")
+			return Snapshot{}, errors.New("policy version moved backwards")
 		}
 		if next.Version == current.Version && next.Registry != current.Registry {
-			return 0, errors.New("conflicting payload for policy version")
+			return Snapshot{}, errors.New("conflicting payload for policy version")
 		}
 	case !errors.Is(err, os.ErrNotExist):
-		return 0, err
+		return Snapshot{}, err
 	}
 	if !bytes.Equal(saved, data) {
 		err = WritePrivate(savedPath, data)
 		if err != nil {
-			return 0, err
+			return Snapshot{}, err
 		}
 	}
 	path := filepath.Join(dir, "users")
 	current, err := os.ReadFile(path)
 	if err == nil && bytes.Equal(current, []byte(next.Registry)) {
-		return next.Version, nil
+		return next, nil
 	}
 	err = WritePrivate(path, []byte(next.Registry))
 	if err != nil {
-		return 0, err
+		return Snapshot{}, err
 	}
-	return next.Version, nil
+	return next, nil
 }
 
 func WritePrivate(path string, data []byte) error {

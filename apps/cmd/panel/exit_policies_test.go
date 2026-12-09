@@ -90,9 +90,9 @@ func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 		if w.Code != http.StatusOK {
 			t.Fatalf("policy HTTP %d", w.Code)
 		}
-		version, err := nodepolicy.Apply(exit, id, public, w.Body.Bytes())
-		if err != nil || version != want {
-			t.Fatalf("apply: version %d, error %v", version, err)
+		snapshot, err := nodepolicy.Apply(exit, id, public, w.Body.Bytes())
+		if err != nil || snapshot.Version != want {
+			t.Fatalf("apply: version %d, error %v", snapshot.Version, err)
 		}
 		return w.Body.Bytes()
 	}

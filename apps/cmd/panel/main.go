@@ -109,6 +109,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("GET /details", p.details)
 	mux.HandleFunc("GET /setup", p.setup)
 	mux.HandleFunc("POST /setup/routes", p.saveRoute)
+	mux.HandleFunc("POST /setup/node-label", p.renameNode)
 	mux.HandleFunc("POST /setup/relay-invitations/{id}", p.inviteRelay)
 	mux.HandleFunc("GET /operations/{id}", p.operation)
 	if p.exits != nil {
@@ -246,12 +247,33 @@ func (p *panel) setup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	type route struct {
-		ID   string   `json:"id"`
-		Hops []string `json:"hops"`
+		ID     string   `json:"id"`
+		Hops   []string `json:"hops"`
+		ExitID string   `json:"exitId"`
+		Host   string   `json:"host,omitempty"`
 	}
 	routes := make([]route, 0, len(lines)-1)
 	labels := make(map[string]string)
+	nodeLabels := make(map[string]string)
 	for _, line := range lines[1:] {
+		if strings.HasPrefix(line, "@exit-route\t") {
+			record := strings.Split(line, "\t")
+			if len(record) != 4 {
+				http.Error(w, "Unexpected exit route.", http.StatusInternalServerError)
+				return
+			}
+			routes = append(routes, route{ID: record[1], Hops: []string{}, ExitID: record[2], Host: record[3]})
+			continue
+		}
+		if strings.HasPrefix(line, "@node-label\t") {
+			record := strings.SplitN(line, "\t", 3)
+			if len(record) != 3 {
+				http.Error(w, "Unexpected node label.", http.StatusInternalServerError)
+				return
+			}
+			nodeLabels[record[1]] = record[2]
+			continue
+		}
 		if strings.HasPrefix(line, "@label\t") {
 			record := strings.SplitN(line, "\t", 3)
 			if len(record) != 3 {
@@ -266,7 +288,7 @@ func (p *panel) setup(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Unexpected route configuration.", http.StatusInternalServerError)
 			return
 		}
-		routes = append(routes, route{ID: parts[0], Hops: parts[1:]})
+		routes = append(routes, route{ID: parts[0], Hops: parts[1:], ExitID: "local"})
 	}
 
 	writeJSON(w, http.StatusOK, struct {
@@ -275,8 +297,9 @@ func (p *panel) setup(w http.ResponseWriter, r *http.Request) {
 		Ingress    string            `json:"ingress"`
 		Routes     []route           `json:"routes"`
 		Labels     map[string]string `json:"labels,omitempty"`
+		NodeLabels map[string]string `json:"nodeLabels,omitempty"`
 		Enrollment *relayEnrollment  `json:"enrollment,omitempty"`
-	}{Exit: fields[0], Relay: fields[1], Ingress: fields[2], Routes: routes, Labels: labels, Enrollment: p.enrollment})
+	}{Exit: fields[0], Relay: fields[1], Ingress: fields[2], Routes: routes, Labels: labels, NodeLabels: nodeLabels, Enrollment: p.enrollment})
 }
 
 func (p *panel) users(w http.ResponseWriter, _ *http.Request) {
@@ -382,7 +405,7 @@ func (p *panel) transportProfiles(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		switch link.Scheme {
-		case "trojan", "anytls", "hysteria2":
+		case "naive+https", "trojan", "anytls", "hysteria2":
 			profiles = append(profiles, profile{link.Scheme, link.Host, strings.TrimSpace(line)})
 		}
 	}

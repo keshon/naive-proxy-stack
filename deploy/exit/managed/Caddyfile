@@ -1,0 +1,21 @@
+{
+	admin off
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+}
+
+import connect.caddy
+
+https://:8443 {
+	tls /tls/cert.pem /tls/key.pem
+	import naive_connect direct
+	root * /srv
+	file_server
+}
+
+:8080 {
+	root * /srv
+	file_server
+}

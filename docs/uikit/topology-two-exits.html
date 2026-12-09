@@ -17,6 +17,8 @@ body { background: var(--bm-bg); color: var(--bm-text); }
 .topology { padding: clamp(14px, 2.5vw, 24px); }
 .source { display: flex; align-items: center; gap: 10px; padding-bottom: 16px; }
 .node-icon { width: 30px; height: 30px; flex: 0 0 30px; display: inline-grid; place-items: center; border-radius: 8px; background: var(--bm-accent-soft); color: var(--bm-accent); }
+.node-name { padding: 0; border: 0; background: transparent; color: var(--bm-text); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+.node-name:hover { text-decoration: underline; }
 .node-icon svg { width: 17px; height: 17px; }
 .exit-group { display: grid; grid-template-columns: minmax(0, 1fr) minmax(148px, 22%); align-items: stretch; gap: 20px; padding: 14px 0 14px 14px; border-left: 1px solid var(--bm-border-strong); }
 .exit-group:last-child { padding-bottom: 0; }
@@ -87,9 +89,10 @@ const routes = [
 ];
 const nodeIcon = name => `<span class="node-icon"><i data-icon="${name}" aria-hidden="true"></i></span>`;
 const protocols = items => `<span class="protocols">${items.map(item => `<span>${item}</span>`).join('')}</span>`;
+const nodeName = (id, label) => `<button class="node-name" type="button" data-rename-node="${id}" aria-label="Rename node ${label}">${label}</button>`;
 const relayChips = hops => hops.length ? `<ol class="hops" aria-label="Relay order">${hops.map(hop =>
-  `<li class="hop"><span class="relay-chip"><i data-icon="branch" aria-hidden="true"></i><span>${hop}<br><span class="bm-mono">${relays[hop]}</span></span></span></li>`).join('')}</ol>` : '';
-const pathNode = (icon, label, address = '') => `<li>${nodeIcon(icon)}<span><strong>${label}</strong>${address ? `<small class="bm-mono">${address}</small>` : ''}</span></li>`;
+  `<li class="hop"><span class="relay-chip"><i data-icon="branch" aria-hidden="true"></i><span>${nodeName("relay:" + hop, hop)}<br><span class="bm-mono">${relays[hop]}</span></span></span></li>`).join('')}</ol>` : '';
+const pathNode = (icon, label, address = '', id = '') => `<li>${nodeIcon(icon)}<span>${id ? nodeName(id, label) : `<strong>${label}</strong>`}${address ? `<small class="bm-mono">${address}</small>` : ''}</span></li>`;
 
 document.querySelector('#desktop').innerHTML = Object.entries(exits).map(([id, exit]) => `
   <section class="exit-group" aria-label="Routes to ${exit.name}">
@@ -98,16 +101,28 @@ document.querySelector('#desktop').innerHTML = Object.entries(exits).map(([id, e
         <div class="route-info"><strong>${route.name}</strong>${protocols(route.protocols)}</div>
         ${relayChips(route.hops)}
       </div>`).join('')}</div>
-    <div class="exit">${nodeIcon('server')}<span class="exit-info"><strong>${exit.name}</strong><small class="bm-mono">${exit.address}</small></span></div>
+    <div class="exit">${nodeIcon('server')}<span class="exit-info">${nodeName("exit:" + id, exit.name)}<small class="bm-mono">${exit.address}</small></span></div>
   </section>`).join('');
 document.querySelector('#mobile').innerHTML = routes.map(route => {
   const exit = exits[route.exit];
   const count = route.hops.length + 1;
   return `<details${count === 3 ? ' open' : ''}>
-    <summary><strong>${route.name}</strong><span class="destination">To ${exit.name} · ${count} ${count === 1 ? 'hop' : 'hops'}</span>${protocols(route.protocols)}</summary>
-    <ol class="path">${pathNode('laptop', 'Device')}${route.hops.map(hop => pathNode('branch', 'Relay ' + hop, relays[hop])).join('')}${pathNode('server', exit.name, exit.address)}</ol>
+    <summary><strong>${route.name}</strong><span class="destination">To <span data-node-destination="exit:${route.exit}">${exit.name}</span> · ${count} ${count === 1 ? 'hop' : 'hops'}</span>${protocols(route.protocols)}</summary>
+    <ol class="path">${pathNode('laptop', 'Device')}${route.hops.map(hop => pathNode('branch', hop, relays[hop], 'relay:' + hop)).join('')}${pathNode('server', exit.name, exit.address, 'exit:' + route.exit)}</ol>
   </details>`;
 }).join('');
+document.querySelector('.topology').addEventListener('click', async event => {
+  const button = event.target.closest('[data-rename-node]');
+  if (!button) return;
+  const label = await BM.ask({ title: 'Rename node', field: 'Node name', value: button.textContent, ok: 'Save',
+    validate: value => value ? '' : 'Enter a node name.' });
+  if (!label) return;
+  const key = CSS.escape(button.dataset.renameNode);
+  for (const item of document.querySelectorAll(`[data-rename-node="${key}"], [data-node-destination="${key}"]`)) {
+    item.textContent = label;
+    if (item.matches('button')) item.setAttribute('aria-label', 'Rename node ' + label);
+  }
+});
 </script>
 <script src="./kit.js"></script>
 </body>

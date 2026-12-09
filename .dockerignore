@@ -21,3 +21,12 @@
 !apps/cmd/exit-node/*.go
 !apps/internal/nodepolicy/
 !apps/internal/nodepolicy/*.go
+
+!apps/go.sum
+!apps/internal/exit/
+!apps/internal/exit/*.go
+!LICENSE
+!NOTICE
+!licenses/
+!licenses/GPL-3.0.txt
+!licenses/sing-anytls.txt

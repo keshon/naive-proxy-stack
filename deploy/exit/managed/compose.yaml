@@ -1,0 +1,105 @@
+name: naive-managed-exit
+
+x-runtime: &runtime
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  exit-node:
+    <<: *runtime
+    image: naive-managed-exit:local
+    build:
+      context: ../../..
+      target: managed-exit
+    command:
+      - -mode=sync
+      - -node=${EXIT_NODE_ID:?}
+      - -source=${EXIT_NODE_POLICY_URL:?}
+      - -key=/policy/public.key
+      - -state=/state
+      - -trojan-api=trojan:10085
+      - -hysteria-auth-listen=:8092
+      - -anytls-listen=:18444
+      - -anytls-egress=uot:1081
+      - -tls-cert=/tls/cert.pem
+      - -tls-key=/tls/key.pem
+    env_file: ["${EXIT_NODE_ENV_FILE:-.env.node}"]
+    volumes:
+      - state:/state
+      - "${EXIT_PUBLIC_KEY:?}:/policy/public.key:ro"
+      - "${EXIT_TLS_DIR:?}:/tls:ro"
+    ports:
+      - "${EXIT_BIND:-127.0.0.1}:${EXIT_ANYTLS_PORT:-18444}:18444/tcp"
+    networks: [access, internet]
+    depends_on: [trojan, uot]
+
+  naive:
+    <<: *runtime
+    cap_add: [NET_BIND_SERVICE]
+    tmpfs: [/config, /data]
+    image: naive-proxy-caddy:local
+    build:
+      context: ../../..
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../caddy/connect.caddy:/etc/caddy/connect.caddy:ro
+      - ../site:/srv:ro
+      - "${EXIT_TLS_DIR:?}:/tls:ro"
+    ports:
+      - "${EXIT_BIND:-127.0.0.1}:${EXIT_NAIVE_PORT:-443}:8443/tcp"
+    networks: [access, internet]
+    depends_on: [auth, uot]
+
+  auth:
+    <<: *runtime
+    image: naive-proxy-auth:local
+    build:
+      context: ../../..
+      target: auth
+    command: [-listen, ":8081", -registry, /state/users]
+    volumes: [state:/state:ro]
+    networks: [access]
+
+  trojan:
+    <<: *runtime
+    image: ghcr.io/xtls/xray-core:26.11.9
+    user: "0:0"
+    command: [run, -c, /managed/config.json]
+    volumes:
+      - ./trojan.json:/managed/config.json:ro
+      - "${EXIT_TLS_DIR:?}:/tls:ro"
+    ports:
+      - "${EXIT_BIND:-127.0.0.1}:${EXIT_TROJAN_PORT:-18443}:18443/tcp"
+    networks: [access, ingress]
+    depends_on: [uot]
+
+  hysteria:
+    <<: *runtime
+    image: tobyxdd/hysteria:v2.14.0
+    command: [server, -c, /managed/config.yaml]
+    volumes:
+      - ./hysteria.yaml:/managed/config.yaml:ro
+      - "${EXIT_TLS_DIR:?}:/tls:ro"
+    ports:
+      - "${EXIT_BIND:-127.0.0.1}:${EXIT_HYSTERIA_PORT:-18445}:18445/udp"
+    networks: [access, ingress]
+    depends_on: [uot]
+
+  uot:
+    <<: *runtime
+    image: ghcr.io/sagernet/sing-box:v1.14.5
+    command: [run, -c, /managed/config.json]
+    volumes:
+      - ./egress.json:/managed/config.json:ro
+    networks: [access, internet]
+
+networks:
+  access:
+    internal: true
+  ingress: {}
+  internet: {}
+
+volumes:
+  state: {}

@@ -92,6 +92,7 @@
     <section class="panel topology-panel" aria-label="Topology">
       <div class="topology-toolbar">
         <button class="btn primary" type="button" id="add-node" aria-haspopup="dialog" disabled>Add node</button>
+        <button class="btn" type="button" id="add-exit-route" aria-haspopup="dialog" hidden>Add direct route</button>
       </div>
       <p id="setup-status" class="setup-status" role="status"></p>
       <div id="topology"></div>
@@ -123,6 +124,21 @@
     <button class="btn primary" type="submit" id="dlgOk"></button>
   </div>
 </form></dialog>
+<dialog id="exit-route-dialog" aria-labelledby="exit-route-title">
+  <form id="exit-route-form">
+    <h2 id="exit-route-title">Add direct route</h2>
+    <div class="route-form-fields">
+      <label for="exit-route-node">Exit <select id="exit-route-node" required></select></label>
+      <label for="exit-route-host">Public hostname <input id="exit-route-host" placeholder="exit.example.com" required></label>
+      <label for="exit-route-name">Route name <input id="exit-route-name" maxlength="96" required></label>
+    </div>
+    <p id="exit-route-error" class="err" role="alert"></p>
+    <div class="dlg-foot">
+      <button id="exit-route-cancel" class="btn" type="button">Cancel</button>
+      <button class="btn primary" type="submit">Add route</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="add-node-dialog" aria-labelledby="add-node-title">
   <form method="dialog">
     <h2 id="add-node-title">Add node</h2>

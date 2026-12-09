@@ -4,12 +4,8 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
-	"errors"
 	"flag"
-	"fmt"
-	"io"
 	"log"
-	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
@@ -17,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"naive-proxy-stack/internal/exit"
 	"naive-proxy-stack/internal/nodepolicy"
 )
 
@@ -29,10 +26,16 @@ func main() {
 	registry := flag.String("registry", ".state/users", "registry file to sign on the master")
 	version := flag.Uint64("version", 0, "monotonically increasing policy version to publish")
 	listen := flag.String("listen", "127.0.0.1:8093", "policy publisher listen address")
-	cert := flag.String("tls-cert", "", "publisher TLS certificate")
-	tlsKey := flag.String("tls-key", "", "publisher TLS private key")
+	cert := flag.String("tls-cert", "", "TLS certificate for publish server or AnyTLS")
+	tlsKey := flag.String("tls-key", "", "TLS private key for publish server or AnyTLS")
 	output := flag.String("out", "", "private path for published snapshot")
 	interval := flag.Duration("interval", 15*time.Second, "policy polling interval")
+	trojanAPI := flag.String("trojan-api", "", "private Xray API address for a dedicated Trojan inbound")
+	trojanTag := flag.String("trojan-tag", "trojan", "Xray inbound managed by this exit")
+	xray := flag.String("xray", "xray", "path to the Xray CLI")
+	hysteriaAuth := flag.String("hysteria-auth-listen", "", "private Hysteria HTTP auth listener")
+	anyTLSListen := flag.String("anytls-listen", "", "AnyTLS listener address")
+	anyTLSEgress := flag.String("anytls-egress", "", "private SOCKS address for AnyTLS egress")
 	flag.Parse()
 
 	if *mode == "serve" {
@@ -82,57 +85,38 @@ func main() {
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 		defer stop()
-		syncPolicies(ctx, *interval, address, token, *dir, *node, ed25519.PublicKey(key))
+		var protocols []exit.Protocol
+		if *trojanAPI != "" {
+			trojan := exit.Trojan{Binary: *xray, Address: *trojanAPI, Tag: *trojanTag}
+			protocols = append(protocols, exit.Protocol{Name: "trojan", Adapter: trojan})
+		}
+		if *hysteriaAuth != "" {
+			hysteria := new(exit.Hysteria)
+			stopAuth, err := startHysteriaAuth(*hysteriaAuth, hysteria)
+			if err != nil {
+				log.Fatal(err)
+			}
+			defer stopAuth()
+			protocols = append(protocols, exit.Protocol{Name: "hysteria2", Adapter: hysteria})
+		}
+		if *anyTLSListen != "" {
+			adapter, err := exit.NewAnyTLS(*anyTLSEgress)
+			if err != nil {
+				log.Fatal(err)
+			}
+			waitAnyTLS, err := startAnyTLS(ctx, stop, adapter, *anyTLSListen, *cert, *tlsKey)
+			if err != nil {
+				log.Fatal(err)
+			}
+			defer func() {
+				stop()
+				<-waitAnyTLS
+			}()
+			protocols = append(protocols, exit.Protocol{Name: "anytls", Adapter: adapter})
+		}
+		source := policySource{URL: address, Token: token, Dir: *dir, Node: *node, Key: ed25519.PublicKey(key)}
+		syncPolicies(ctx, *interval, source, protocols)
 	default:
 		log.Fatal("unknown mode")
 	}
-}
-
-func syncPolicies(ctx context.Context, interval time.Duration, source *url.URL, token, dir, node string, key ed25519.PublicKey) {
-	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
-	timer := time.NewTimer(0)
-	defer timer.Stop()
-	applied, err := nodepolicy.Restore(dir, node, key)
-	if err != nil {
-		log.Printf("restore exit policy: %v", err)
-	}
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-timer.C:
-		}
-		version, err := syncPolicy(ctx, client, source, token, dir, node, key, applied)
-		if err != nil {
-			log.Printf("policy sync: %v", err)
-		} else if applied != version {
-			applied = version
-			log.Printf("applied exit policy version %d", version)
-		}
-		timer.Reset(interval)
-	}
-}
-
-func syncPolicy(ctx context.Context, client *http.Client, source *url.URL, token, dir, node string, key ed25519.PublicKey, applied uint64) (uint64, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, source.String(), nil)
-	if err != nil {
-		return 0, errors.New("invalid policy request")
-	}
-	request.Header.Set("Authorization", "Bearer "+token)
-	request.Header.Set("X-Applied-Policy", fmt.Sprint(applied))
-	response, err := client.Do(request)
-	if err != nil {
-		return 0, errors.New("policy master unavailable")
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("policy master returned HTTP %d", response.StatusCode)
-	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, nodepolicy.MaxSnapshot+1))
-	if err != nil {
-		return 0, err
-	}
-	return nodepolicy.Apply(dir, node, key, data)
 }

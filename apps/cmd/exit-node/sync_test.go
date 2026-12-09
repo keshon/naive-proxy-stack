@@ -4,12 +4,18 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"naive-proxy-stack/internal/exit"
 
 	"naive-proxy-stack/internal/nodepolicy"
 )
@@ -50,22 +56,24 @@ func TestPolicySyncRetainsLastAppliedRegistry(t *testing.T) {
 	}
 	ctx := context.Background()
 	publish(1, "lab:user:password:enabled:2026-12-01:feed-secret:direct\n")
-	version, err := syncPolicy(ctx, server.Client(), endpoint, token, dir, node, public, 0)
-	if err != nil || version != 1 || strings.Contains(read(), "feed-secret") {
-		t.Fatalf("initial policy: version %d, error %v", version, err)
+	source := policySource{URL: endpoint, Token: token, Dir: dir, Node: node, Key: public}
+	snapshot, err := source.fetch(ctx, server.Client(), 0)
+	if err != nil || snapshot.Version != 1 || strings.Contains(read(), "feed-secret") {
+		t.Fatalf("initial policy: version %d, error %v", snapshot.Version, err)
 	}
 
 	publish(2, "lab:user:password:disabled:2026-12-01:feed-secret:direct\n")
-	version, err = syncPolicy(ctx, server.Client(), endpoint, token, dir, node, public, 1)
-	if err != nil || version != 2 || !strings.Contains(read(), ":disabled:") {
-		t.Fatalf("revoked policy: version %d, error %v", version, err)
+	snapshot, err = source.fetch(ctx, server.Client(), 1)
+	if err != nil || snapshot.Version != 2 || !strings.Contains(read(), ":disabled:") {
+		t.Fatalf("revoked policy: version %d, error %v", snapshot.Version, err)
 	}
 	publish(1, "lab:user:password:enabled:2026-12-01::direct\n")
-	_, err = syncPolicy(ctx, server.Client(), endpoint, token, dir, node, public, 2)
+	_, err = source.fetch(ctx, server.Client(), 2)
 	if err == nil || !strings.Contains(read(), ":disabled:") {
 		t.Fatal("older policy reopened access")
 	}
-	_, err = syncPolicy(ctx, server.Client(), endpoint, "wrong-token", dir, node, public, 2)
+	source.Token = "wrong-token"
+	_, err = source.fetch(ctx, server.Client(), 2)
 	if err == nil || !strings.Contains(read(), ":disabled:") {
 		t.Fatal("unauthorized policy request changed the registry")
 	}
@@ -73,8 +81,91 @@ func TestPolicySyncRetainsLastAppliedRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	version, err = nodepolicy.Restore(dir, node, public)
-	if err != nil || version != 2 || !strings.Contains(read(), ":disabled:") {
-		t.Fatalf("failed to restore policy without master: %d %v", version, err)
+	snapshot, err = nodepolicy.Restore(dir, node, public)
+	if err != nil || snapshot.Version != 2 || !strings.Contains(read(), ":disabled:") {
+		t.Fatalf("failed to restore policy without master: %d %v", snapshot.Version, err)
+	}
+}
+
+type testAdapter func(context.Context, map[string]string) error
+
+func (apply testAdapter) Apply(ctx context.Context, users map[string]string) error {
+	return apply(ctx, users)
+}
+
+func TestPolicyAckWaitsForEveryEngine(t *testing.T) {
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed, err := nodepolicy.Sign("exit-b", 3, []byte("name:login:password:enabled:2026-12-01::direct\n"), private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	acks := make(chan string, 8)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case acks <- r.Header.Get("X-Applied-Policy"):
+		case <-ctx.Done():
+			return
+		}
+		_, err := w.Write(signed)
+		if err != nil {
+			t.Errorf("write signed policy: %v", err)
+		}
+	}))
+	defer server.Close()
+	endpoint, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var ready atomic.Bool
+	protocols := []exit.Protocol{
+		{Name: "first", Adapter: testAdapter(func(_ context.Context, users map[string]string) error {
+			if users["login"] != "password" {
+				return errors.New("missing allowed user")
+			}
+			return nil
+		})},
+		{Name: "second", Adapter: testAdapter(func(_ context.Context, _ map[string]string) error {
+			if !ready.Load() {
+				return errors.New("engine unavailable")
+			}
+			return nil
+		})},
+	}
+	source := policySource{URL: endpoint, Token: "test-token", Dir: t.TempDir(), Node: "exit-b", Key: public}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		syncPolicies(ctx, 10*time.Millisecond, source, protocols)
+	}()
+	defer func() {
+		stop()
+		<-done
+	}()
+	for range 2 {
+		select {
+		case ack := <-acks:
+			if ack != "0" {
+				t.Fatalf("premature acknowledgement %q", ack)
+			}
+		case <-ctx.Done():
+			t.Fatal("expected a poll before every engine was ready")
+		}
+	}
+	ready.Store(true)
+	for {
+		select {
+		case ack := <-acks:
+			if ack == "3" {
+				return
+			}
+		case <-ctx.Done():
+			t.Fatal("expected acknowledgement after the engine recovered")
+		}
 	}
 }

@@ -15,6 +15,8 @@ usage() {
         '  topology  Print configured exit, relay and ingress mode.' \
         '  route create|edit ID LABEL HOP...  Save a named relay path.' \
         '  route rename ID LABEL             Change only a profile name.' \
+        '  route exit ID LABEL NODE HOST LOGINS  Attach a registered exit as a direct route.' \
+        '  route node-label ID LABEL         Rename a topology node.' \
         '  client    Regenerate private client files; print their paths only.' \
         '  check     Check the public HTTPS site; not an authenticated tunnel test.' \
         '  user add NAME     Create a user and private client exports.' \
@@ -80,7 +82,8 @@ case "$action" in
     route)
         case "${2:-}" in
             create|edit) [ "$#" -ge 5 ] || die 'Usage: sh ctl route create|edit ID LABEL HOP...' ;;
-            rename) [ "$#" -eq 4 ] || die 'Usage: sh ctl route rename ID LABEL' ;;
+            rename|node-label) [ "$#" -eq 4 ] || die 'Usage: sh ctl route rename|node-label ID LABEL' ;;
+            exit) [ "$#" -eq 7 ] || die 'Usage: sh ctl route exit ID LABEL NODE HOST LOGINS' ;;
             *) die 'Route commands: create, edit, rename' ;;
         esac
         ;;
@@ -211,6 +214,8 @@ if [ "$action" = topology ]; then
     if [ -n "$route_labels" ]; then
         printf '%s\n' "$route_labels" | awk '{print "@label\t" $0}'
     fi
+    if [ -n "$exit_routes" ]; then printf '%s\n' "$exit_routes" | awk '{printf "@exit-route\t%s\t%s\t%s\n",$1,$2,$3}'; fi
+    if [ -n "$node_labels" ]; then printf '%s\n' "$node_labels" | awk '{print "@node-label\t" $0}'; fi
     exit 0
 fi
 

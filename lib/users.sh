@@ -183,6 +183,16 @@ write_client() {
         [ -f "$export_file" ] || continue
         rm -f "$export_file" || return 1
     done
+    if [ -n "$exit_routes" ]; then
+        while read -r route_id node profile_host route_logins; do
+            route_allowed "$route_id" && exit_route_granted "$route_logins" || continue
+            link_tmp=$(mktemp "$target/.link.XXXXXX") || return 1
+            exit_route_links "$route_id" "$profile_host" > "$link_tmp" || return 1
+            mv "$link_tmp" "$target/share-link-route-$route_id.txt" || return 1
+        done <<EOF
+$exit_routes
+EOF
+    fi
     [ -n "$routes" ] || return 0
     while read -r route_id entry following; do
         [ "$route_id" != relay ] && route_allowed "$route_id" || continue
@@ -277,7 +287,7 @@ users_command() {
         if [ "$selected_routes" != --all ]; then
             for id in $selected_routes; do
                 if [ "$id" != direct ]; then
-                    printf '%s\n' "$routes" | awk -v id="$id" '$1==id {found=1} END {exit !found}' || die "Unknown route: $id"
+                    route_exists "$id" || die "Unknown route: $id"
                 fi
                 case ",$selected," in *",$id,"*) die "Duplicate route: $id" ;; esac
                 selected=${selected:+$selected,}$id
@@ -296,6 +306,12 @@ EOF
             '') route_links ;;
             *)
                 valid_user_name "$profile_route" || die 'Invalid route ID'
+                spec=$(printf '%s\n' "$exit_routes" | awk -v id="$profile_route" '$1==id {print $3, $4; exit}')
+                if [ -n "$spec" ]; then
+                    exit_route_granted "${spec#* }" || die "Route is not allowed: $profile_route"
+                    exit_route_links "$profile_route" "${spec%% *}"
+                    return
+                fi
                 entry=$(printf '%s\n' "$routes" | awk -v id="$profile_route" '$1==id {print $2; exit}')
                 [ -n "$entry" ] || die "Unknown route: $profile_route"
                 share_link "$profile_route" "$entry" ;;
