@@ -19,6 +19,7 @@ usage() {
         '  check     Check the public HTTPS site; not an authenticated tunnel test.' \
         '  user add NAME     Create a user and private client exports.' \
         '  user rename NAME NEW_NAME  Rename a user, preserving credentials.' \
+        '  user password-rotate NAME  Replace a proxy password without restarting.' \
         '  user enable|disable NAME  Change whether a user can connect.' \
         '  user details      Print relay availability and account status without credentials.' \
         '  user remove NAME  Revoke a user; at least one user must remain.' \
@@ -55,7 +56,7 @@ case "$action" in
                 fi
                 [ "${#selected_routes}" -le 4096 ] || die 'Too many route IDs'
                 ;;
-            add|remove|enable|disable|subscription|subscription-rotate|subscription-revoke)
+            add|remove|enable|disable|password-rotate|subscription|subscription-rotate|subscription-revoke)
                 [ "$#" -eq 3 ] || die "Usage: sh ctl user $user_action NAME"
                 user_name=$3
                 ;;
@@ -69,7 +70,7 @@ case "$action" in
                 user_name=$3
                 new_name=$4
                 ;;
-            *) die 'User commands: add, remove, rename, enable, disable, link, list, details, subscription, subscription-rotate, subscription-revoke' ;;
+            *) die 'User commands: add, remove, rename, enable, disable, password-rotate, link, list, details, subscription, subscription-rotate, subscription-revoke' ;;
         esac
         ;;
     users) [ "$#" -eq 1 ] || die 'Usage: sh ctl users'; user_action=list ;;

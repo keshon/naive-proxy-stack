@@ -52,6 +52,7 @@ const api = {
   create: name => change('users', { name }),
   rename: (name, to) => change(userPath(name) + '/rename', { name: to }),
   setEnabled: (name, enabled) => change(userPath(name) + '/access/' + (enabled ? 'enable' : 'disable'), {}),
+  rotatePassword: name => change(userPath(name) + '/password-rotate', {}),
   revoke: name => change(userPath(name) + '/revoke', {}),
   link: (name, route) => request(userPath(name) + '/link/' + route, {}),
   subscription: (name, action) => request(userPath(name) + '/subscription/' + action, {}),
@@ -513,6 +514,10 @@ async function renameUser(u) {
   const name = await ask({ title: 'Rename user', desc: 'Existing links keep working. New exports use the new name.', field: 'New username', value: u.name, ok: 'Save', validate: validName(u.name) });
   if (name && name !== u.name) run(() => api.rename(u.name, name), `Renamed to ${name}`);
 }
+async function rotatePassword(u) {
+  const yes = await ask({ title: `Replace password for ${u.name}?`, desc: 'Old profiles cannot open new tunnels. Refresh the existing subscription or share the new profiles.', ok: 'Replace password', danger: true });
+  if (yes) run(() => api.rotatePassword(u.name), 'Password replaced');
+}
 async function revokeUser(u) {
   const yes = await ask({ title: `Revoke ${u.name}?`, desc: 'Deletes this account and invalidates its links. Existing connections may reconnect.', ok: 'Revoke', danger: true });
   if (yes) run(() => api.revoke(u.name), `Revoked ${u.name}`);
@@ -650,6 +655,7 @@ function openMenu(btn, u) {
     ${routeAccess ? `<button role="menuitem" data-m="routes">${icon('edit')}Allowed routes</button>` : ''}
     <button role="menuitem" data-m="toggle" ${canDisable ? '' : 'disabled'}>${icon('power')}${u.enabled ? 'Disable' : 'Enable'}</button>
     <hr>
+    <button role="menuitem" data-m="rotatePassword">${icon('lock')}Replace proxy password</button>
     <button role="menuitem" data-m="rotateSubscription" ${u.enabled ? '' : 'disabled'}>${icon('edit')}Replace subscription URL</button>
     <button role="menuitem" data-m="revokeSubscription">${icon('trash')}Revoke subscription URL</button>
     <hr><button role="menuitem" class="dng" data-m="revoke" ${canDisable ? '' : 'disabled'}>${icon('trash')}Revoke</button>`;
@@ -660,7 +666,7 @@ function openMenu(btn, u) {
   menuEl.addEventListener('click', e => {
     const m = e.target.closest('[data-m]'); if (!m) return;
     closeMenu(); btn.focus();
-    ({ rename: renameUser, routes: editUserRoutes, toggle: toggleUser, revoke: revokeUser, rotateSubscription, revokeSubscription })[m.dataset.m](u);
+    ({ rename: renameUser, routes: editUserRoutes, toggle: toggleUser, revoke: revokeUser, rotatePassword, rotateSubscription, revokeSubscription })[m.dataset.m](u);
   });
   menuEl.querySelector('button').focus();
 }

@@ -249,7 +249,7 @@ users_command() {
         add)
             if grep -q "^$user_name:" .state/users; then die "User already exists: $user_name"; fi
             ;;
-        remove|link|rename|enable|disable|routes|subscription|subscription-rotate|subscription-revoke)
+        remove|link|rename|enable|disable|password-rotate|routes|subscription|subscription-rotate|subscription-revoke)
             grep -q "^$user_name:" .state/users || die "Unknown user: $user_name"
             ;;
     esac
@@ -332,6 +332,14 @@ EOF
         rename)
             awk -F: -v OFS=: -v old="$user_name" -v new="$new_name" '$1 == old {$1=new} {print}' .state/users > "$candidate"
             ;;
+        password-rotate)
+            replacement=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+            [ "${#replacement}" -eq 64 ] || die 'Could not generate replacement password'
+            printf '%s\n' "$replacement" | awk -F: -v OFS=: -v user="$user_name" '
+                NR==1 {password=$0; next}
+                $1==user {$3=password}
+                {print}' - .state/users > "$candidate"
+            ;;
         enable|disable)
             awk -F: -v OFS=: -v user="$user_name" -v state="${user_action}d" \
                 '$1 == user {$4=state; $5=$5} {print}' .state/users > "$candidate"
@@ -344,6 +352,7 @@ EOF
     case "$user_action" in
         add) printf 'Added %s. Private exports: clients/%s/\n' "$user_name" "$user_name" ;;
         remove) printf 'Removed %s and its generated client files.\n' "$user_name" ;;
+        password-rotate) printf 'Replaced password for %s. Refresh their profiles.\n' "$user_name" ;;
         rename) printf 'Renamed %s to %s.\n' "$user_name" "$new_name" ;;
         enable|disable) printf '%s %sd.\n' "$user_name" "$user_action" ;;
     esac

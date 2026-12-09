@@ -58,6 +58,14 @@ IDs across name changes. Open streams can drain after a route is removed,
 while new streams through that route are denied. See [relay deployment](../relay/README.md#authenticated-transport)
 for ingress setup and the matching CLI commands.
 
+## Replace a proxy password
+
+Use **Replace proxy password** in the account menu or run
+`sh ctl user password-rotate NAME`. Existing tunnels can continue. The old
+password is rejected on new CONNECT requests. The existing subscription URL
+serves the replacement profiles on refresh. Users with manually imported
+profiles need the updated links.
+
 ## Private subscriptions
 
 **Copy profile** selects one allowed route. **Subscription** copies the user's

@@ -108,6 +108,9 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("POST /users", p.add)
 	mux.HandleFunc("POST /users/{name}/revoke", p.revoke)
 	mux.HandleFunc("POST /users/{name}/rename", p.rename)
+	mux.HandleFunc("POST /users/{name}/password-rotate", func(w http.ResponseWriter, r *http.Request) {
+		p.change(w, r, "password-rotate", r.PathValue("name"))
+	})
 	mux.HandleFunc("POST /users/{name}/access/{action}", p.access)
 	mux.HandleFunc("POST /users/{name}/routes", p.setUserRoutes)
 	mux.HandleFunc("POST /users/{name}/link/{route}", p.link)
