@@ -435,23 +435,23 @@ function openRouteEditor(mode, route) {
   const title = { add: 'Add entry', extend: 'Extend route', edit: 'Edit route', rename: 'Rename profile' };
   const description = {
     add: 'Add a relay that forwards straight to the exit.',
-    extend: 'Put a new relay in front of an existing route.',
-    edit: 'Change the profile name, entry address or onward route.',
+    extend: 'Enter the new relay and choose the next node.',
+    edit: 'Set the entry relay and choose where it sends traffic.',
     rename: 'Change the name shown in Setup and the profile picker.',
   };
   $('#route-title').textContent = title[mode];
   $('#route-description').textContent = description[mode];
-  const base = $('#route-base');
-  const onward = routes.filter(item => !item.host && item.id !== route?.id && (item.hops.length || mode === 'edit'));
-  base.replaceChildren(...onward.map(item => new Option(item.label, item.id)));
-  const suffix = route?.hops.slice(1).join(' ');
-  const currentBase = onward.find(item => item.hops.join(' ') === suffix);
-  base.value = currentBase?.id ?? onward[0]?.id ?? '';
-  if (mode === 'edit' && !currentBase && suffix) {
-    base.add(new Option('Keep current onward path', '@current'));
-    base.value = '@current';
-  }
+  const scopedRoutes = routes.filter(item => !item.host);
+  const choices = scopedRoutes.filter(item => item.id !== route?.id && (item.hops.length || mode === 'edit'));
+  const tail = route?.hops.slice(1) ?? [];
+  const selected = choices.find(item => item.hops.join(' ') === tail.join(' '));
+  if (mode === 'edit' && !selected && tail.length) choices.unshift({ id: '@current', label: '', hops: tail });
+  const selectedId = selected?.id ?? choices[0]?.id;
+  $('#route-base').replaceChildren(...choices.map(choice => nextNodeOption(choice, selectedId)));
   $('#route-base-field').hidden = mode !== 'extend' && mode !== 'edit';
+  const externalExits = routes.some(item => item.host);
+  $('#route-base-hint').hidden = !externalExits;
+  $('#route-base-hint').textContent = externalExits ? 'Relay routes currently end at the stack exit.' : '';
   $('#route-endpoint-field').hidden = mode === 'rename';
   $('#route-name').value = route?.label ?? '';
   $('#route-endpoint').value = route?.hops[0] ?? '';
@@ -461,7 +461,29 @@ function openRouteEditor(mode, route) {
   $('#route-error').textContent = '';
   $('#route-submit').textContent = mode === 'rename' ? 'Review name' : 'Review route';
   routeDialog.showModal();
-  (mode === 'extend' ? base : $('#route-name')).focus();
+  (mode === 'extend' ? $('#route-base input:checked') : $('#route-name'))?.focus();
+}
+
+function nextNodeOption(choice, selected) {
+  const host = setupConfig.exit + ':443';
+  const exitName = nodeLabel(setupConfig, 'exit:local', 'Stack exit');
+  const relay = choice.hops[0];
+  const title = relay ? nodeLabel(setupConfig, 'relay:' + relay, 'Relay at ' + relay) : exitName;
+  const row = document.createElement('label');
+  row.className = 'route-next-option';
+  const radio = document.createElement('input');
+  radio.type = 'radio';
+  radio.name = 'next-node';
+  radio.value = choice.id;
+  radio.checked = choice.id === selected;
+  const text = document.createElement('span');
+  const name = document.createElement('strong');
+  name.textContent = title;
+  const detail = document.createElement('small');
+  detail.textContent = relay ? (choice.label ? 'Route ' + choice.label + ' ends at ' : 'Continues to ') + exitName : host;
+  text.append(name, detail);
+  row.append(radio, text);
+  return row;
 }
 
 function normalizeEndpoint(value) {
@@ -503,7 +525,7 @@ function routeConflict(draft, current) {
 function reviewRoute() {
   const { mode, route } = routeEditor;
   const routes = configuredRoutes(setupConfig);
-  const exitHost = setupConfig.exit;
+  const exitHost = route?.host ?? setupConfig.exit;
   const exitEndpoint = exitHost + ':443';
   const label = $('#route-name').value.trim();
   if (!label) return 'Enter a profile name.';
@@ -512,7 +534,8 @@ function reviewRoute() {
   if (mode !== 'rename') {
     const entry = normalizeEndpoint($('#route-endpoint').value.trim());
     if (!entry) return 'Enter an IPv4 address and an optional port from 1 to 65535.';
-    const baseId = $('#route-base').value;
+    const baseId = $('#route-base input:checked')?.value;
+    if (mode !== 'add' && !baseId) return 'Choose the next node.';
     const tail = mode === 'add' ? [] : baseId === '@current' ? route.hops.slice(1) : routes.find(item => item.id === baseId)?.hops ?? [];
     hops = [entry, ...tail];
     if (hops.length > 8) return 'A route can include up to eight relays.';
@@ -531,7 +554,7 @@ function reviewRoute() {
     ${mode === 'rename'
       ? '<p>The profile name changes. The route ID, endpoints and subscription URL stay the same.</p>'
       : `<section class="relay-commands"><h3>Relay deployment</h3></section>
-         <section><h3>Exit route definition</h3><pre class="mono">${esc([draft.id, ...hops].join(' '))}</pre></section>
+         <section><h3>Route definition</h3><pre class="mono">${esc([draft.id, ...hops].join(' '))}</pre></section>
          <p>${enrollment
            ? 'Run the relay commands in reverse hop order. Save after the entry starts so the panel can verify its public endpoint.'
            : 'Run each command on its relay host, starting with the relay closest to the exit. Saving records the route separately.'}</p>`}`;

@@ -152,6 +152,17 @@ body:has(> .state-page:not([hidden])) > :is(.bm-topbar, .bm-sitefoot) { display:
 #sample-profile-options > * { display: grid; justify-items: start; gap: 4px; height: auto; padding: 8px 12px; border: 1px solid var(--bm-border); border-radius: 8px; }
 #sample-profile-options small { color: var(--bm-muted); }
 #sample-profiles form { margin-top: 12px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+.route-next { min-width: 0; margin: 4px 0 0; padding: 0; border: 0; }
+.route-next legend { padding: 0; margin-bottom: 8px; font-size: 12.5px; font-weight: 600; }
+.route-next-options { display: grid; gap: 6px; max-height: min(250px, 34dvh); overflow-y: auto; padding: 3px; margin: -3px; }
+#route-dialog .route-next-option { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 9px; margin: 0; padding: 9px 11px; border: 1px solid var(--bm-border); border-radius: 8px; cursor: pointer; }
+#route-dialog .route-next-option:has(input:checked) { border-color: var(--bm-accent); background: var(--bm-accent-soft); }
+#route-dialog .route-next-option:has(input:focus-visible) { outline: 2px solid var(--bm-accent); outline-offset: 1px; }
+#route-dialog .route-next-option input { width: auto; height: auto; padding: 0; margin: 3px 0 0; accent-color: var(--bm-accent); }
+.route-next-option > span { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.route-next-option small, .route-next-hint { color: var(--bm-muted); font-weight: 400; }
+#route-dialog .route-next-hint { margin: 8px 0 0; font-size: 12px; }
 </style>
 </head>
 <body class="bm-app">
@@ -266,12 +277,8 @@ body:has(> .state-page:not([hidden])) > :is(.bm-topbar, .bm-sitefoot) { display:
     <h2 id="route-title"></h2>
     <p id="route-description"></p>
     <div class="route-form-fields" id="route-fields">
-      <label class="bm-field" id="route-base-field">
-        <span>Forward into</span>
-        <select class="bm-select" id="route-base"></select>
-      </label>
       <label class="bm-field">
-        <span>Profile name</span>
+        <span>Route name</span>
         <input class="bm-input" id="route-name" maxlength="48" autocomplete="off" placeholder="e.g. Backup entry">
       </label>
       <label class="bm-field" id="route-endpoint-field">
@@ -279,6 +286,11 @@ body:has(> .state-page:not([hidden])) > :is(.bm-topbar, .bm-sitefoot) { display:
         <input class="bm-input bm-mono" id="route-endpoint" autocomplete="off" placeholder="192.0.2.40:443" spellcheck="false">
         <small>IPv4 address. The port defaults to 443.</small>
       </label>
+      <fieldset class="route-next" id="route-base-field" hidden>
+        <legend>Next node</legend>
+        <div class="route-next-options" id="route-base"></div>
+        <p class="route-next-hint" id="route-base-hint" hidden></p>
+      </fieldset>
     </div>
     <div class="route-review" id="route-review" hidden></div>
     <p id="route-error" role="alert"></p>
@@ -300,7 +312,7 @@ body:has(> .state-page:not([hidden])) > :is(.bm-topbar, .bm-sitefoot) { display:
 </div></footer>
 
 <script src="./kit.js"></script>
-<script src="../../cmd/panel/relay-command.js"></script>
+<script src="../../apps/cmd/panel/relay-command.js"></script>
 <script>
 // Standalone preview. Use ?relay=off to preview a direct-only stack.
 const params = new URLSearchParams(location.search);
@@ -527,23 +539,21 @@ function openRouteEditor(mode, route) {
   const title = { add: 'Add entry', extend: 'Extend route', edit: 'Edit route', rename: 'Rename profile' };
   const description = {
     add: 'Add a relay that forwards straight to the exit.',
-    extend: 'Put a new relay in front of an existing route.',
-    edit: 'Change the profile name, entry address or onward route.',
+    extend: 'Enter the new relay and choose the next node.',
+    edit: 'Set the entry relay and choose where it sends traffic.',
     rename: 'Change the name shown in Setup and the profile picker.',
   };
   $('#route-title').textContent = title[mode];
   $('#route-description').textContent = description[mode];
-  const base = $('#route-base');
-  const onward = routes.filter(item => item !== route && (item.hops.length || mode === 'edit'));
-  base.replaceChildren(...onward.map(item => new Option(item.label, item.id)));
-  const suffix = route?.hops.slice(1).join(' ');
-  const currentBase = onward.find(item => item.hops.join(' ') === suffix);
-  base.value = currentBase?.id ?? onward[0]?.id ?? '';
-  if (mode === 'edit' && !currentBase && suffix) {
-    base.add(new Option('Keep current onward path', '@current'));
-    base.value = '@current';
-  }
+  const scopedRoutes = routes;
+  const choices = scopedRoutes.filter(item => item.id !== route?.id && (item.hops.length || mode === 'edit'));
+  const tail = route?.hops.slice(1) ?? [];
+  const selected = choices.find(item => item.hops.join(' ') === tail.join(' '));
+  if (mode === 'edit' && !selected && tail.length) choices.unshift({ id: '@current', label: '', hops: tail });
+  const selectedId = selected?.id ?? choices[0]?.id;
+  $('#route-base').replaceChildren(...choices.map(choice => nextNodeOption(choice, selectedId)));
   $('#route-base-field').hidden = mode !== 'extend' && mode !== 'edit';
+  $('#route-base-hint').hidden = true;
   $('#route-endpoint-field').hidden = mode === 'rename';
   $('#route-name').value = route?.label ?? '';
   $('#route-endpoint').value = route?.hops[0] ?? '';
@@ -553,7 +563,29 @@ function openRouteEditor(mode, route) {
   $('#route-error').textContent = '';
   $('#route-submit').textContent = mode === 'rename' ? 'Review name' : 'Review route';
   routeDialog.showModal();
-  (mode === 'extend' ? base : $('#route-name')).focus();
+  (mode === 'extend' ? $('#route-base input:checked') : $('#route-name'))?.focus();
+}
+
+function nextNodeOption(choice, selected) {
+  const host = exitEndpoint;
+  const exitName = 'Stack exit';
+  const relay = choice.hops[0];
+  const title = relay ? 'Relay at ' + relay : exitName;
+  const row = document.createElement('label');
+  row.className = 'route-next-option';
+  const radio = document.createElement('input');
+  radio.type = 'radio';
+  radio.name = 'next-node';
+  radio.value = choice.id;
+  radio.checked = choice.id === selected;
+  const text = document.createElement('span');
+  const name = document.createElement('strong');
+  name.textContent = title;
+  const detail = document.createElement('small');
+  detail.textContent = relay ? (choice.label ? 'Route ' + choice.label + ' ends at ' : 'Continues to ') + exitName : host;
+  text.append(name, detail);
+  row.append(radio, text);
+  return row;
 }
 
 function normalizeEndpoint(value) {
@@ -598,7 +630,8 @@ function reviewRoute() {
   if (mode !== 'rename') {
     const entry = normalizeEndpoint($('#route-endpoint').value.trim());
     if (!entry) return 'Enter an IPv4 address and an optional port from 1 to 65535.';
-    const baseId = $('#route-base').value;
+    const baseId = $('#route-base input:checked')?.value;
+    if (mode !== 'add' && !baseId) return 'Choose the next node.';
     const tail = mode === 'add' ? [] : baseId === '@current' ? route.hops.slice(1) : routes.find(item => item.id === baseId)?.hops ?? [];
     hops = [entry, ...tail];
     if (hops.length > 8) return 'A route can include up to eight relays.';
