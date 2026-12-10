@@ -7,6 +7,7 @@ x-service: &service
 services:
   exit-node:
     <<: *service
+    cap_add: [DAC_READ_SEARCH]
     image: naive-master-exit:local
     build: {context: ../../.., target: managed-exit}
     command:
