@@ -234,6 +234,7 @@ $('#add-exit').addEventListener('click', () => {
 });
 $('#exit-close').addEventListener('click', () => $('#exit-dialog').close());
 function clearExitCredentials() {
+  $('#exit-bootstrap').textContent = '';
   $('#exit-settings').textContent = '';
   $('#exit-public-key').textContent = '';
   $('#exit-copy-status').textContent = '';
@@ -274,8 +275,13 @@ $('#exit-form').addEventListener('submit', async event => {
       `EXIT_NODE_TOKEN=${exit.token}`,
     ].join('\n');
     $('#exit-public-key').textContent = exit.publicKey;
+    const policy = exit.policyURL || 'https://MASTER_HOST/exit-policy/' + exit.id;
+    $('#exit-bootstrap').textContent = [
+      "EXIT_TLS_DIR=./tls EXIT_BIND=0.0.0.0 sh deploy/exit/managed/bootstrap.sh <<'NAIVE_NODE'",
+      exit.id, policy, exit.token, exit.publicKey, 'NAIVE_NODE',
+    ].join('\n') + '\n';
     $('#exit-title').textContent = 'Exit registered';
-    $('#exit-description').textContent = 'Copy these two files to the exit server. The token is shown once.';
+    $('#exit-description').textContent = 'Install the exit using the command below. The token is shown once.';
     $('#exit-credentials').hidden = false;
     $('#exit-fields').hidden = true;
     button.hidden = true;

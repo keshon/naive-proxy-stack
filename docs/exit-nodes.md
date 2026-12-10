@@ -67,6 +67,12 @@ master. Save the settings and public key on the exit, using
 [the environment example](../deploy/exit/managed/env.example) for the file
 paths and listener settings. Keep the token file private.
 
+On a new exit, **Copy install command** writes the registration and
+starts Compose from the checkout. Adjust the TLS directory and bind address
+in the command for that host. Reusing the same registration preserves the
+named state volume. The installer refuses to overwrite a different
+registration.
+
 Place the exit hostname's TLS certificate chain and key in the configured
 TLS directory as `cert.pem` and `key.pem`. By default the client listeners
 bind to loopback. Set `EXIT_BIND` to the exit's serving IP for a public

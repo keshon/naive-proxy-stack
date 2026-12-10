@@ -221,6 +221,14 @@
     <div id="exit-credentials" class="route-review" hidden>
       <section>
         <div class="exit-file-heading">
+          <h3>Install on the exit server</h3>
+          <button class="btn primary" type="button" data-copy-exit="exit-bootstrap">Copy install command</button>
+        </div>
+        <p>Run from the checkout on the exit server. The TLS directory must contain cert.pem and key.pem.</p>
+        <pre id="exit-bootstrap" tabindex="0"></pre>
+      </section>
+      <section>
+        <div class="exit-file-heading">
           <h3>.env.node</h3>
           <button class="btn" type="button" data-copy-exit="exit-settings">Copy settings</button>
         </div>

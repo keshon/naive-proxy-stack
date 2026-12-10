@@ -40,6 +40,11 @@
     if (path === 'details') return state === '503' ? new Response('Preview unavailable', { status: 503 }) : reply({ users, routeAccess: true });
     if (path === 'setup') return reply(topology);
     if (path === 'setup/exits') return reply([{ id: 'remote', relayPort: 17442, applied: 7, published: 7 }]);
+    if (post && path.startsWith('setup/exits/')) {
+      const id = path.split('/').at(-1);
+      return reply({ id, policyURL: 'https://proxy.example.com/exit-policy/' + id,
+        token: '0'.repeat(64), publicKey: '1'.repeat(64) }, 201);
+    }
     if (path === 'setup/reconnect/preview' || path === 'setup/reconnect/apply') {
       const affected = routes.filter(route => route.hops.includes(inputData.hop));
       const paths = affected.map(route => {
