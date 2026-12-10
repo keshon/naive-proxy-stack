@@ -199,7 +199,10 @@ routes_reconnect() {
 route_links() {
     if route_allowed direct; then
         share_link direct
-        if [ "${EXIT_LAB:-off}" = on ]; then
+        if [ "${STACK_TRANSPORTS:-off}" = on ]; then
+            exit_fragment=$(route_label_fragment direct)
+            transport_links "$NAIVE_DOMAIN" "${exit_fragment:-Direct}"
+        elif [ "${EXIT_LAB:-off}" = on ]; then
             profile_host=127.0.0.1
             if [ "${EXIT_LAB_PUBLIC:-off}" = on ]; then profile_host=$NAIVE_DOMAIN; fi
             printf 'trojan://%s@%s:18443?sni=%s#Trojan-lab\n' "$secret" "$profile_host" "$NAIVE_DOMAIN"
@@ -245,9 +248,13 @@ exit_route_links() {
     exit_fragment=$(route_label_fragment "$1")
     exit_fragment=${exit_fragment:-$1}
     printf 'naive+https://%s:%s@%s:443#%s%%20NaiveProxy\n' "$login" "$secret" "$2" "$exit_fragment"
-    printf 'trojan://%s@%s:18443?sni=%s#%s%%20Trojan\n' "$secret" "$2" "$2" "$exit_fragment"
-    printf 'anytls://%s@%s:18444?sni=%s#%s%%20AnyTLS\n' "$secret" "$2" "$2" "$exit_fragment"
-    printf 'hysteria2://%s@%s:18445?sni=%s#%s%%20Hysteria%%202\n' "$secret" "$2" "$2" "$exit_fragment"
+    transport_links "$2" "$exit_fragment"
+}
+
+transport_links() {
+    printf 'trojan://%s@%s:18443?sni=%s#%s%%20Trojan\n' "$secret" "$1" "$1" "$2"
+    printf 'anytls://%s@%s:18444?sni=%s#%s%%20AnyTLS\n' "$secret" "$1" "$1" "$2"
+    printf 'hysteria2://%s@%s:18445?sni=%s#%s%%20Hysteria%%202\n' "$secret" "$1" "$1" "$2"
 }
 
 route_exists() {

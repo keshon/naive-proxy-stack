@@ -23,11 +23,12 @@ services:
       - "${MASTER_CERT_DIR:?Set the issued certificate directory}:/issued:ro"
       - "${MASTER_TLS_DIR:?Set the TLS aliases directory}:/tls:ro"
     ports: ["${MASTER_TRANSPORT_BIND:-127.0.0.1}:18444:18444/tcp"]
-    networks: [access]
+    networks: [access, ingress]
 
   trojan:
     <<: *service
     image: ghcr.io/xtls/xray-core:26.11.9
+    user: "0:0"
     command: [run, -c, /managed/config.json]
     volumes:
       - "../managed/trojan.json:/managed/config.json:ro"
@@ -50,6 +51,7 @@ services:
   naive:
     <<: *service
     image: naive-proxy-caddy:local
+    cap_add: [NET_BIND_SERVICE]
     command: [caddy, run, --config, /etc/caddy/Caddyfile]
     environment:
       NAIVE_DOMAIN: "${NAIVE_DOMAIN:?Set the master public hostname}"
