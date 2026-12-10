@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -294,5 +295,73 @@ func TestListenerPolicyRequiresRelayPortCapability(t *testing.T) {
 	}
 	if poll("18443,18444") != http.StatusOK {
 		t.Fatal("relay did not receive the listener plan for its enabled port")
+	}
+}
+
+func TestManagedListenerStageOnlyGrantsProbeAccount(t *testing.T) {
+	dir := t.TempDir()
+	public, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes := &exitPolicies{dir: dir, key: key, registry: filepath.Join(dir, "users")}
+	const id = "remote"
+	record := registeredExit{TokenHash: hashExitToken("fixture-token")}
+	data, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(nodes.registration(id), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	const user = "regular:u1111111111111111:example:enabled:::\n"
+	if err := os.WriteFile(nodes.registry, []byte(user), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const routes = "# exit-route via-exit remote exit.example.com u1111111111111111\n"
+	if err := os.WriteFile(filepath.Join(dir, "routes.conf"), []byte(routes), 0600); err != nil {
+		t.Fatal(err)
+	}
+	probe, err := newRouteProbe("new-route")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes.staged = &stagedReconnect{
+		exitID: id, routes: []string{"new-route"}, grants: map[string]string{"new-route": ""},
+		probeRegistry: probe.registry,
+	}
+	poll := func() nodepolicy.Snapshot {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, "/exit-policy/"+id, nil)
+		r.SetPathValue("id", id)
+		r.Header.Set("Authorization", "Bearer fixture-token")
+		r.Header.Set("X-Relay-Gateway-Port", "17442")
+		w := httptest.NewRecorder()
+		nodes.serve(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatalf("exit policy returned %d", w.Code)
+		}
+		snapshot, err := nodepolicy.Apply(t.TempDir(), id, public, w.Body.Bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snapshot
+	}
+	staged := poll()
+	if !strings.Contains(staged.Registry, probe.registry) || !strings.Contains(staged.Registry, "u1111111111111111:example:enabled:::direct\n") {
+		t.Fatal("staged policy did not isolate the probe from regular profiles")
+	}
+	if !slices.Contains(staged.RelayRoutes, "new-route") {
+		t.Fatal("gateway does not know the staged route ID")
+	}
+	saved, err := os.ReadFile(filepath.Join(dir, "routes.conf"))
+	if err != nil || string(saved) != routes {
+		t.Fatal("staging changed the route registry before verification")
+	}
+
+	nodes.staged = nil
+	unstaged := poll()
+	if strings.Contains(unstaged.Registry, probe.login) || slices.Contains(unstaged.RelayRoutes, "new-route") {
+		t.Fatal("probe access survived releasing staging")
 	}
 }

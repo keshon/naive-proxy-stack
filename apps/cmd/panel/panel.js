@@ -51,6 +51,7 @@ const api = {
   registerRelay: (id, route, upstream) => request('setup/relays/' + encodeURIComponent(id), { route, upstream }),
   setRelayUpstream: (id, expected, upstream) => request('setup/relays/' + encodeURIComponent(id) + '/upstream', { expected, upstream }),
   saveRoute: draft => request('setup/routes', draft),
+  managedListener: (node, action, draft) => request('setup/relays/' + encodeURIComponent(node) + '/listener/' + action, draft),
   reconnect: (action, draft) => request('setup/reconnect/' + action, draft),
   renameNode: (id, label) => request('setup/node-label', { id, label }),
   inviteRelay: (route, exitId) => request('setup/relay-invitations/' + encodeURIComponent(route), { exitId }),
@@ -844,17 +845,25 @@ function reviewRoute() {
     enrollment.gateway = exitHost + ':' + managed.relayPort;
     enrollment.gatewayName = exitHost;
   }
+  const [entryHost, entryPort] = (hops[0] ?? '').split(':');
+  const managedEntry = mode === 'compose' && hops.length === 1 && exitId !== 'local'
+    ? setupConfig.nodes.find(node => node.role === 'relay' && node.policy?.online &&
+        node.address.split(':')[0] === entryHost && node.policy.listenerPorts?.split(',').includes(entryPort))
+    : null;
   const exitName = nodeLabel(setupConfig, 'exit:' + exitId, exitHost);
   const path = ['Device', ...hops, exitName];
   $('#route-description').hidden = true;
   $('#route-review').innerHTML = mode === 'rename'
     ? `<p>New profile name <strong>${esc(label)}</strong></p><p>Existing subscription URLs will keep working.</p>`
     : `<section class="review-route-path"><h3>${esc(label)}</h3>${reviewPath(path, 'Full hop order')}</section>
-       <section class="relay-commands"><h3>Deploy relays</h3>
-         <p>Run the commands in the order shown, then save the route.</p>
-         <div data-route-commands></div>
-       </section>`;
-  if (mode !== 'rename') {
+       ${managedEntry
+         ? `<p id="managed-listener-status" role="status">Prepare the port on the relay, then verify HTTPS and UDP before publishing.</p>
+            <button type="button" class="btn sm" id="discard-managed-listener" hidden>Discard prepared entry</button>`
+         : `<section class="relay-commands"><h3>Deploy relays</h3>
+             <p>Run the commands in the order shown, then save the route.</p>
+             <div data-route-commands></div>
+           </section>`}`;
+  if (mode !== 'rename' && !managedEntry) {
     const commands = $('#route-review [data-route-commands]');
     if (!creating && setupConfig.enrollment) {
       commands.insertAdjacentHTML('beforeend', '<p>Create a new route to enroll a replacement entry.</p>');
@@ -868,9 +877,31 @@ function reviewRoute() {
   $('#route-fields').hidden = true;
   $('#route-review').hidden = false;
   $('#route-back').hidden = false;
-  $('#route-submit').textContent = mode === 'rename' ? 'Save name' : 'Save route';
+  if (managedEntry) {
+    routeDraft.managed = { node: managedEntry.policy.id, prepared: false };
+    $('#discard-managed-listener').addEventListener('click', async event => {
+      const button = event.currentTarget;
+      const submit = $('#route-submit');
+      const draft = routeDraft;
+      button.disabled = submit.disabled = true;
+      try {
+        await api.managedListener(draft.managed.node, 'discard', listenerPayload(draft));
+        routeDialog.close();
+        toast('Prepared entry discarded');
+      } catch (failure) {
+        $('#route-error').textContent = failure.message;
+      } finally {
+        button.disabled = submit.disabled = false;
+      }
+    });
+  }
+  $('#route-submit').textContent = managedEntry ? 'Prepare on relay' : mode === 'rename' ? 'Save name' : 'Save route';
   $('#route-submit').focus();
   return '';
+}
+
+function listenerPayload(draft) {
+  return { id: draft.id, label: draft.label, exitId: draft.exitId, hop: draft.hops[0] };
 }
 
 $('#route-form').addEventListener('submit', async event => {
@@ -885,12 +916,31 @@ $('#route-form').addEventListener('submit', async event => {
   const draft = routeDraft;
   button.disabled = true;
   try {
-    await api.saveRoute(draft);
+    if (draft.managed) {
+      const payload = listenerPayload(draft);
+      if (!draft.managed.prepared) {
+        await api.managedListener(draft.managed.node, 'prepare', payload);
+        draft.managed.prepared = true;
+        $('#discard-managed-listener').hidden = false;
+        $('#managed-listener-status').textContent = 'Preparation queued. Verify once the relay has applied the port.';
+        button.textContent = 'Verify and publish';
+        return;
+      }
+      $('#discard-managed-listener').disabled = true;
+      button.textContent = 'Verifying route…';
+      await api.managedListener(draft.managed.node, 'publish', payload);
+    } else {
+      await api.saveRoute(draft);
+    }
   } catch (failure) {
     error.textContent = failure.message;
     return;
   } finally {
     button.disabled = false;
+    if (draft.managed?.prepared) {
+      button.textContent = 'Verify and publish';
+      $('#discard-managed-listener').disabled = false;
+    }
   }
   routeDialog.close();
   await showView('setup');

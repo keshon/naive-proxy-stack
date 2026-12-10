@@ -89,6 +89,18 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
 
+	if p.exits != nil && input.Action == "create" {
+		listener, err := p.exits.hasManagedListener(input.ID)
+		if err != nil {
+			http.Error(w, "Could not read the node registry.", http.StatusServiceUnavailable)
+			return
+		}
+		if listener {
+			http.Error(w, "Verify and publish this route from the managed relay flow.", http.StatusConflict)
+			return
+		}
+	}
+
 	if p.enrollment != nil && input.Action == "edit" {
 		topology, err := p.readTopology(ctx)
 		if err != nil {

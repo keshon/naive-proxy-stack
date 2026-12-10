@@ -94,11 +94,11 @@ func runRelayPolicy(ctx context.Context, source nodepolicy.Source, active *atomi
 		next, err := source.Fetch(ctx, client, applied)
 		if err == nil && next.Version > applied {
 			switch {
-			case next.Relay.Listener != nil:
+			case next.Relay.Listener != nil && !entries.matches(next.Relay.Listener):
 				err = entries.apply(ctx, next.Relay, *target.Load(), candidate, current, httpsCA)
 			default:
 				err = applyRelayPolicy(ctx, next, active, target, prepared, candidate, current, httpsCA)
-				if err == nil {
+				if err == nil && next.Relay.Listener == nil {
 					entries.close()
 				}
 			}

@@ -123,6 +123,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 		mux.HandleFunc("GET /exit-policy/{id}", p.exits.serve)
 		mux.HandleFunc("POST /setup/relays/{id}", p.registerRelay)
 		mux.HandleFunc("POST /setup/relays/{id}/upstream", p.exits.setRelayUpstream)
+		mux.HandleFunc("POST /setup/relays/{id}/listener/{action}", p.manageListener)
 	}
 	mux.HandleFunc("GET /users", p.users)
 	mux.HandleFunc("POST /users", p.add)

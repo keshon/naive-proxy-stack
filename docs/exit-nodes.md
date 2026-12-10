@@ -201,3 +201,18 @@ exact hostnames and send them to the same relay. When deploying a managed
 entry, use **Additional TLS hostnames** to include planned destinations.
 For an existing Traefik entry, update its routing configuration before
 Apply. The relay has no access to the Traefik configuration.
+
+### Publish a route through an additional managed port
+
+The relay must advertise the port through `NODE_POLICY_LISTEN_PORTS`.
+Set a comma-separated list of TCP ports on the relay and publish those
+ports when starting its container. With standalone Docker, use the same
+port inside and outside the container. Run the existing entry and the
+additional listener in the same managed relay process.
+
+In Setup, compose a one-relay route to a registered exit and select an
+advertised port. Choose **Prepare on relay**, then **Verify and publish**
+after the relay applies the port. The panel checks the public entry, sends
+an HTTPS request and verifies a DNS response over UoT. It publishes the
+route and updates subscriptions only after all three checks pass. Use
+**Discard prepared entry** to release an unpublished port.

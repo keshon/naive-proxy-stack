@@ -55,12 +55,13 @@ func (l *relayListeners) advertisedPorts() string {
 	return strings.Join(ports, ",")
 }
 
+func (l *relayListeners) matches(plan *nodepolicy.RelayListenerPlan) bool {
+	return l.current != nil && plan != nil && l.current.plan == *plan
+}
+
 func (l *relayListeners) apply(ctx context.Context, config *nodepolicy.RelayConfig, upstream, candidate, current, httpsCA string) error {
 	if config.Prepare != nil || config.Upstream != upstream {
 		return errors.New("managed listener cannot change the primary relay upstream or prepare its identity")
-	}
-	if l.current != nil && l.current.plan == *config.Listener {
-		return saveAppliedRelayPolicy(candidate, current)
 	}
 	entry, err := l.open(ctx, config, filepath.Dir(current), httpsCA, true)
 	if err != nil {

@@ -38,10 +38,11 @@ type exitPolicies struct {
 const nodeFreshness = 45 * time.Second
 
 type stagedReconnect struct {
-	exitID  string
-	grants  map[string]string
-	routes  []string
-	version uint64
+	exitID        string
+	grants        map[string]string
+	routes        []string
+	version       uint64
+	probeRegistry string
 }
 
 type registeredExit struct {
@@ -58,6 +59,9 @@ type registeredExit struct {
 	PublishedPreparation string
 	PreparedFor          string
 	PreparationExpires   time.Time
+	ListenerPorts        string
+	ListenerExit         string
+	PublishedListener    string
 }
 
 func configureExitPolicies(root, keyPath, publicHost string) (*exitPolicies, error) {
@@ -156,6 +160,7 @@ type exitStatus struct {
 	ActiveUpstream string                  `json:"activeUpstream,omitempty"`
 	PreparingFor   string                  `json:"preparingFor,omitempty"`
 	PreparedFor    string                  `json:"preparedFor,omitempty"`
+	ListenerPorts  string                  `json:"listenerPorts,omitempty"`
 }
 
 func (p *exitPolicies) list(w http.ResponseWriter, _ *http.Request) {
@@ -195,6 +200,7 @@ func (p *exitPolicies) statusesLocked() ([]exitStatus, error) {
 			status.Relay = &nodepolicy.RelayConfig{Route: record.Relay.Route, Upstream: record.Relay.Upstream}
 			status.ActiveUpstream = record.AppliedUpstream
 			status.PreparedFor = record.PreparedFor
+			status.ListenerPorts = record.ListenerPorts
 			if record.Relay.Prepare != nil {
 				status.PreparingFor = record.Relay.Prepare.ServerName
 			}
@@ -247,12 +253,18 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if record.Relay != nil {
-		if listener := record.Relay.Listener; listener != nil &&
-			!slices.Contains(strings.Split(r.Header.Get("X-Relay-Listen-Ports"), ","), strconv.Itoa(int(listener.Port))) {
+		ports := r.Header.Get("X-Relay-Listen-Ports")
+		if len(ports) > 1024 {
+			http.Error(w, "Invalid listener port list.", http.StatusBadRequest)
+			return
+		}
+		if listener := record.Relay.Listener; listener != nil && !advertisesPort(ports, listener.Port) {
 			http.Error(w, "The relay has not enabled the requested listener port.", http.StatusConflict)
 			return
 		}
 		ack, _ := strconv.ParseUint(r.Header.Get("X-Applied-Policy"), 10, 64)
+		portsChanged := record.ListenerPorts != ports
+		record.ListenerPorts = ports
 		plan := record.Relay.Prepare
 		if plan != nil && record.PublishedPreparation == plan.ID && ack == record.Published && ack > 0 {
 			record.PreparedFor = plan.ServerName
@@ -260,7 +272,7 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		} else if plan != nil && !time.Now().Before(record.PreparationExpires) {
 			record.Relay.Prepare = nil
 		}
-		if plan != nil && record.Relay.Prepare == nil {
+		if portsChanged || plan != nil && record.Relay.Prepare == nil {
 			data, err := json.Marshal(record)
 			if err != nil || nodepolicy.WritePrivate(p.registration(id), data) != nil {
 				http.Error(w, "Could not save the relay preparation result.", http.StatusServiceUnavailable)
@@ -309,6 +321,9 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		registry = filterExitRegistry(registry, record.Logins)
 	}
 	snapshot := nodepolicy.Snapshot{Node: id, Registry: route.project(registry, port != 0)}
+	if stage != nil && stage.exitID == id && port != 0 && route.ID != "" {
+		snapshot.Registry += stage.probeRegistry
+	}
 	if port != 0 {
 		snapshot.RelayControl = record.RelayControl
 		snapshot.RelayRoutes = route.Relays
@@ -328,6 +343,14 @@ func (p *exitPolicies) publish(w http.ResponseWriter, r *http.Request, record re
 	previousVersion, previousUpstream := record.Published, record.PublishedUpstream
 	changed := record.Published != version || portChanged
 	if snapshot.Relay != nil {
+		listener := ""
+		if snapshot.Relay.Listener != nil {
+			listener = snapshot.Relay.Listener.Identity.ID
+		}
+		if record.PublishedListener != listener {
+			record.PublishedListener = listener
+			changed = true
+		}
 		preparation := ""
 		if snapshot.Relay.Prepare != nil {
 			preparation = snapshot.Relay.Prepare.ID

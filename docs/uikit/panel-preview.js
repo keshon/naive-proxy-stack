@@ -27,8 +27,10 @@
   const relays = params.has('managed') ? [{
     id: 'east-entry', relay: { route: 'relay', upstream: 'proxy.example.com:17442' },
     activeUpstream: 'proxy.example.com:17442', online: true, applied: 7, published: 7,
+    listenerPorts: '18443',
   }] : [];
   const reconnectPlans = new Map();
+  const listenerPlans = new Map();
   function setup() {
     const nodes = new Map([
       ['device', { id: 'device', name: 'Device', role: 'client' }],
@@ -74,6 +76,21 @@
       if (routes.some(route => route.id === id)) return new Response('Route already exists.', { status: 409 });
       const exit = routes.find(route => route.exitId === exitId && !route.hops.length);
       routes.push({ id, hops, exitId, host: exit?.host });
+      topology.labels[id] = label;
+      return empty();
+    }
+    if (post && /^setup\/relays\/[^/]+\/listener\/(prepare|publish|discard)$/.test(path)) {
+      const [, , node, , action] = path.split('/');
+      const { id, label, hop, exitId } = inputData;
+      if (action === 'prepare') {
+        listenerPlans.set(node, JSON.stringify(inputData));
+        return new Response(null, { status: 202 });
+      }
+      if (listenerPlans.get(node) !== JSON.stringify(inputData)) return new Response('Prepare the relay first.', { status: 409 });
+      if (action === 'discard') { listenerPlans.delete(node); return empty(); }
+      if (params.has('probe-failure')) return new Response('UoT did not return a DNS response through the new route.', { status: 409 });
+      const exit = routes.find(route => route.exitId === exitId && !route.hops.length);
+      routes.push({ id, hops: [hop], exitId, host: exit?.host });
       topology.labels[id] = label;
       return empty();
     }

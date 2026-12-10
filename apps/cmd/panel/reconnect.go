@@ -211,17 +211,21 @@ func (p *panel) stageReconnect(ctx context.Context, exitID string, args []string
 		stage.routes = append(stage.routes, path.ID)
 		stage.grants[path.ID] = route.RelayMembers[path.ID]
 	}
-	p.exits.mu.Lock()
-	if p.exits.staged != nil {
-		p.exits.mu.Unlock()
-		return nil, errors.New("another reconnect is waiting for its exit")
+	return p.exits.stagePolicy(ctx, stage)
+}
+
+func (p *exitPolicies) stagePolicy(ctx context.Context, stage *stagedReconnect) (func(), error) {
+	p.mu.Lock()
+	if p.staged != nil {
+		p.mu.Unlock()
+		return nil, errors.New("another route change is waiting for its exit")
 	}
-	p.exits.staged = stage
-	p.exits.mu.Unlock()
+	p.staged = stage
+	p.mu.Unlock()
 	release := func() {
-		p.exits.mu.Lock()
-		p.exits.staged = nil
-		p.exits.mu.Unlock()
+		p.mu.Lock()
+		p.staged = nil
+		p.mu.Unlock()
 	}
 
 	ticker := time.NewTicker(500 * time.Millisecond)
@@ -230,12 +234,12 @@ func (p *panel) stageReconnect(ctx context.Context, exitID string, args []string
 		select {
 		case <-ctx.Done():
 			release()
-			return nil, errors.New("the exit did not acknowledge the prepared policy; the current binding is still active")
+			return nil, errors.New("the exit did not acknowledge the prepared route policy")
 		case <-ticker.C:
-			p.exits.mu.Lock()
-			record, err := p.exits.load(exitID)
-			applied := err == nil && stage.version > 0 && record.Applied >= stage.version && p.exits.online(exitID)
-			p.exits.mu.Unlock()
+			p.mu.Lock()
+			record, err := p.load(stage.exitID)
+			applied := err == nil && stage.version > 0 && record.Applied >= stage.version && p.online(stage.exitID)
+			p.mu.Unlock()
 			if applied {
 				return release, nil
 			}
