@@ -389,14 +389,16 @@ def exercise(directory, sh, direct, relay, parallel, chain, tail, origin, udp, a
 
     assert call("GET", "/setup")[0] == 401
     status, config, _ = call("GET", "/setup", cookie=cookie)
-    assert status == 200 and json.loads(config) == {
-        "exit": "notes.example.com", "relay": "192.0.2.10", "ingress": "bundled",
-        "routes": [
-            {"id": "relay", "hops": ["192.0.2.10:443"]},
-            {"id": "parallel", "hops": [f"127.0.0.1:{parallel.server_address[1]}"]},
-            {"id": "chain", "hops": [f"127.0.0.1:{chain.server_address[1]}", f"127.0.0.1:{tail.server_address[1]}"]},
-        ]
-    }
+    assert status == 200, (status, config)
+    setup = json.loads(config)
+    assert (setup["exit"], setup["relay"], setup["ingress"]) == (
+        "notes.example.com", "192.0.2.10", "bundled",
+    )
+    assert setup["routes"] == [
+        {"id": "relay", "hops": ["192.0.2.10:443"], "exitId": "local"},
+        {"id": "parallel", "hops": [f"127.0.0.1:{parallel.server_address[1]}"], "exitId": "local"},
+        {"id": "chain", "hops": [f"127.0.0.1:{chain.server_address[1]}", f"127.0.0.1:{tail.server_address[1]}"], "exitId": "local"},
+    ]
 
     subscription = "/users/temporary/subscription/"
     assert call("POST", subscription + "copy", "{}")[0] == 401
