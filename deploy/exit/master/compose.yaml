@@ -1,0 +1,71 @@
+x-service: &service
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  exit-node:
+    <<: *service
+    image: naive-master-exit:local
+    build: {context: ../../.., target: managed-exit}
+    command:
+      - -mode=local
+      - -registry=/registry/users
+      - -trojan-api=trojan:10085
+      - -hysteria-auth-listen=:8092
+      - -anytls-listen=:18444
+      - -anytls-egress=uot:1081
+      - -tls-cert=/tls/cert.pem
+      - -tls-key=/tls/key.pem
+    volumes:
+      - "${MASTER_STATE_DIR:?Set the master registry directory}:/registry:ro"
+      - "${MASTER_CERT_DIR:?Set the issued certificate directory}:/issued:ro"
+      - "${MASTER_TLS_DIR:?Set the TLS aliases directory}:/tls:ro"
+    ports: ["${MASTER_TRANSPORT_BIND:-127.0.0.1}:18444:18444/tcp"]
+    networks: [access]
+
+  trojan:
+    <<: *service
+    image: ghcr.io/xtls/xray-core:26.11.9
+    command: [run, -c, /managed/config.json]
+    volumes:
+      - "../managed/trojan.json:/managed/config.json:ro"
+      - "${MASTER_CERT_DIR}:/issued:ro"
+      - "${MASTER_TLS_DIR}:/tls:ro"
+    ports: ["${MASTER_TRANSPORT_BIND:-127.0.0.1}:18443:18443/tcp"]
+    networks: [access, ingress]
+
+  hysteria:
+    <<: *service
+    image: tobyxdd/hysteria:v2.14.0
+    command: [server, -c, /managed/config.yaml]
+    volumes:
+      - "../managed/hysteria.yaml:/managed/config.yaml:ro"
+      - "${MASTER_CERT_DIR}:/issued:ro"
+      - "${MASTER_TLS_DIR}:/tls:ro"
+    ports: ["${MASTER_TRANSPORT_BIND:-127.0.0.1}:18445:18445/udp"]
+    networks: [access, ingress]
+
+  naive:
+    <<: *service
+    image: naive-proxy-caddy:local
+    command: [caddy, run, --config, /etc/caddy/Caddyfile]
+    environment:
+      NAIVE_DOMAIN: "${NAIVE_DOMAIN:?Set the master public hostname}"
+    volumes: ["./decoy.Caddyfile:/etc/caddy/Caddyfile:ro"]
+    tmpfs: [/config, /data]
+    networks: [access, internet]
+
+  uot:
+    <<: *service
+    image: ghcr.io/sagernet/sing-box:v1.14.5
+    command: [run, -c, /managed/config.json]
+    volumes: ["../managed/egress.json:/managed/config.json:ro"]
+    networks: [access, internet]
+
+networks:
+  access:
+    internal: true
+  ingress: {}
+  internet: {}
