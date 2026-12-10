@@ -246,4 +246,14 @@ sh ctl user link renamed chain | grep -Fq '@192.0.2.51:443?sni=exit.example.com'
 reject user link renamed remote-direct
 reject route commit-reconnect 192.0.2.50:443 remote "$revision" 24443
 
+reject route remove direct
+reject route remove relay
+reject route remove remote-direct
+sh ctl route remove remote-relay
+reject user link mom remote-relay
+test ! -e clients/mom/share-link-route-remote-relay.txt || fail 'Removed relay still has a client export'
+sh ctl user subscription renamed > "$work/subscription-after-remove"
+cmp "$work/subscription-before" "$work/subscription-after-remove" || fail 'Removing a relay changed a subscription URL'
+sh ctl user link renamed chain | grep -Fq '@192.0.2.51:443?sni=exit.example.com' || fail 'Removing a relay changed another path'
+
 printf 'PASS: generation, migration, users, rollback, lifecycle and external mode\n'

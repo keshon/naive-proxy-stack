@@ -15,6 +15,7 @@ usage() {
         '  topology  Print configured exit, relay and ingress mode.' \
         '  route create|edit ID LABEL HOP...  Save a named relay path.' \
         '  route create-to ID LABEL NODE HOP...  Save a relay path to a managed exit.' \
+        '  route remove ID    Remove a named relay route from profiles.' \
         '  node list                                 Read nodes and routes from the local controller.' \
         '  node review HOP EXIT [TRANSIT_PORT]        Preview reconnect and print its revision.' \
         '  node apply HOP EXIT TRANSIT_PORT REVISION   Apply the reviewed plan (0 keeps the configured ports).' \
@@ -92,6 +93,7 @@ case "$action" in
             create|edit) [ "$#" -ge 5 ] || die 'Usage: sh ctl route create|edit ID LABEL HOP...' ;;
             create-to) [ "$#" -ge 6 ] || die 'Usage: sh ctl route create-to ID LABEL NODE HOP...' ;;
             commit-reconnect|plan-reconnect) [ "$#" -eq 6 ] || die 'Invalid reconnect operation' ;;
+            remove) [ "$#" -eq 3 ] || die 'Usage: sh ctl route remove ID' ;;
             rename|node-label) [ "$#" -eq 4 ] || die 'Usage: sh ctl route rename|node-label ID LABEL' ;;
             exit) [ "$#" -eq 7 ] || die 'Usage: sh ctl route exit ID LABEL NODE HOST LOGINS' ;;
             *) die 'Route commands: create, edit, rename' ;;
@@ -261,6 +263,7 @@ case "$action" in
             shift
             case "$1" in
                 commit-reconnect|plan-reconnect) routes_reconnect "$@"; exit 0 ;;
+                remove) route_remove "$2"; exit 0 ;;
             esac
             route_command "$@"
             exit 0

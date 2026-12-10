@@ -266,6 +266,26 @@ route_label_fragment() {
     printf '%s' "$label" | od -An -v -tx1 | awk '{for (i=1;i<=NF;i++) printf "%%%s", toupper($i)}'
 }
 
+route_remove() {
+    id=$1
+    case "$id" in ''|[!a-z]*|*[!a-z0-9-]*|direct|relay|routes) die 'Choose a named relay route' ;; esac
+    printf '%s\n' "$routes" | awk -v id="$id" '$1==id {found=1} END {exit !found}' || die 'Unknown relay route'
+    if awk -F: -v id="$id" 'NF==7 {n=split($7, rules, ","); for (i=1; i<=n; i++) if (rules[i]==id) found=1}
+        END {exit !found}' .state/users; then
+        die 'Remove this route from explicit user grants first'
+    fi
+    route_candidate=$(mktemp "$ROOT/.state/routes.XXXXXX")
+    awk -v id="$id" '$1==id {next}
+        $1=="#" && ($2=="relay-exit" || $2=="label") && $3==id {next}
+        {print}' "$route_file" > "$route_candidate"
+    routes_load "$route_candidate"
+    route_exports_dirty=true
+    users_generate .state/users
+    mv "$route_candidate" .state/routes.conf
+    route_candidate=
+    route_exports_dirty=false
+}
+
 route_command() {
     op=$1
     id=$2
