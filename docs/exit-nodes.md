@@ -216,3 +216,27 @@ after the relay applies the port. The panel checks the public entry, sends
 an HTTPS request and verifies a DNS response over UoT. It publishes the
 route and updates subscriptions only after all three checks pass. Use
 **Discard prepared entry** to release an unpublished port.
+
+### Additional protocols on the master exit
+
+The master can run Trojan (TCP 18443), AnyTLS (TCP 18444) and Hysteria 2
+(UDP 18445) beside the existing NaïveProxy stack. They read the same
+registry and honor the Direct route grant. The Hysteria control API uses
+loopback in the shared network namespace.
+
+Set `MASTER_STATE_DIR` to the stack's absolute `.state` directory and
+`MASTER_CERT_DIR` to the directory containing the issued master TLS
+certificate and private key. Set `MASTER_TLS_DIR` to a private directory
+containing `cert.pem` and `key.pem`. If Caddy manages the files, create
+aliases to their names under `/issued/` so the containers read the
+current files through the directory mount.
+
+```sh
+docker compose --env-file .env -p naive-master-transports   -f deploy/exit/master/compose.yaml up -d --build
+```
+
+The bind address defaults to loopback. Set `MASTER_TRANSPORT_BIND` to the
+public address to make the ports reachable. Enable `STACK_TRANSPORTS=on`
+after verifying the new listeners. The panel then includes the three
+additional Direct profiles in subscriptions. Relay profiles continue to
+use NaïveProxy.
