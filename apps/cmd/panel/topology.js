@@ -47,6 +47,7 @@ function createPanelTopology(root, { escape, icon }) {
   const $ = selector => root.querySelector(selector);
   const surface = $('#graph-surface');
   const drawer = $('#graph-drawer');
+  const fullScreenDrawer = matchMedia('(max-width: 680px)');
   const canvas = $('#graph-nodes');
   const wires = $('#wires');
   const camera = createTopologyCamera(root);
@@ -68,6 +69,7 @@ function createPanelTopology(root, { escape, icon }) {
       return {
         from: elements.get(from).querySelector('.out'),
         to: elements.get(to).querySelector('.in'),
+        label: graph.paths.find(route => route.ordered[0] === from && route.ordered[1] === to)?.label,
         lane: lane === undefined ? undefined : lane > 0 ? lane : canvas.offsetHeight + lane,
       };
     });
@@ -89,6 +91,8 @@ function createPanelTopology(root, { escape, icon }) {
   function nodeCard(node, row) {
     const incoming = graph.links.some(([, to]) => to === node.id);
     const outgoing = graph.links.some(([from]) => from === node.id);
+    const protocols = new Set(graph.paths.filter(route => route.ordered.includes(node.id))
+      .flatMap(route => route.protocols.split(', ')));
     const element = document.createElement('div');
     element.className = 'graph-node';
     element.style.gridArea = `${row} / ${node.column + 1} / span 2`;
@@ -100,10 +104,9 @@ function createPanelTopology(root, { escape, icon }) {
             ${node.address ? `<small>${escape(node.address)}</small>` : ''}
           </span>
         </span>
-        <span class="node-ports" aria-hidden="true">
-          ${node.type !== 'Client' ? '<span>In</span>' : ''}
-          ${outgoing ? '<span class="out-label">Out</span>' : ''}
-          ${node.unattached ? '<span class="out-label">No route</span>' : ''}
+        <span class="node-ports node-protocols">
+          ${[...protocols].map(protocol => `<span>${escape(protocol)}</span>`).join('')}
+          ${node.unattached ? '<span>No route</span>' : ''}
         </span>
       </button>
       ${node.type !== 'Client' ? `<span class="port in" data-connected="${incoming}" aria-hidden="true"></span>` : ''}
@@ -145,7 +148,7 @@ function createPanelTopology(root, { escape, icon }) {
   }
 
   function routeItem(route) {
-    const action = route.hops.length ? 'Edit' : 'Rename';
+    const action = route.hops.length ? 'Edit route' : 'Rename profile';
     const hops = route.ordered.map(id => `<li${id === selected ? ' data-highlight' : ''}>${escape(describe(id))}</li>`);
     return `<li>
       <div class="route-heading">
@@ -162,19 +165,16 @@ function createPanelTopology(root, { escape, icon }) {
       card.querySelector('button').setAttribute('aria-expanded', String(id === selected));
     }
     drawer.hidden = !selected;
+    surface.inert = Boolean(selected && fullScreenDrawer.matches);
     if (!selected) return;
 
     const node = graph.nodes.get(selected);
     $('#graph-node-title').textContent = node.name;
-    $('#graph-node-type').textContent = node.type;
+    $('#graph-node-type').textContent = node.name === node.type ? node.address : node.type;
     $('#graph-node-icon').innerHTML = icon(glyphs[node.type]);
-    const incoming = graph.links.filter(([, to]) => to === selected).map(([from]) => describe(from));
-    const outgoing = graph.links.filter(([from]) => from === selected).map(([, to]) => describe(to));
     const status = policyStatus(node.status);
     const facts = [
-      ['Endpoint', node.address],
-      ['Receives from', node.type !== 'Client' && (incoming.join(', ') || 'Unconnected')],
-      ['Forwards to', node.type !== 'Exit' && outgoing.join(', ')],
+      ['Endpoint', node.name !== node.type && node.address],
       ['Policy', status],
     ].filter(([, value]) => value);
     $('#graph-node-connections').innerHTML = facts.map(([key, value]) => `<div><dt>${key}</dt><dd>${escape(value)}</dd></div>`).join('');
@@ -185,7 +185,7 @@ function createPanelTopology(root, { escape, icon }) {
     const actions = $('#graph-node-actions');
     actions.hidden = selected === 'device';
     actions.innerHTML = actions.hidden ? '' : `
-      <button class="btn sm" type="button" data-node-rename="${escape(selected)}" data-node-name="${escape(node.name)}">Rename node</button>
+      <button class="btn sm" type="button" data-node-rename="${escape(selected)}" data-node-name="${escape(node.name)}">Rename server</button>
       ${node.type === 'Relay' && graph.reconnect ? `<button class="btn sm primary" type="button" data-reconnect-hop="${escape(node.address)}">Reconnect</button>` : ''}
       ${node.unattached ? `<button class="btn sm primary" type="button" data-attach-exit="${escape(node.status.id)}">Add direct route</button>` : ''}`;
   }
@@ -210,6 +210,9 @@ function createPanelTopology(root, { escape, icon }) {
   }
 
   $('#close-graph-node').onclick = close;
+  fullScreenDrawer.addEventListener('change', () => {
+    surface.inert = Boolean(selected && fullScreenDrawer.matches);
+  });
   drawer.addEventListener('keydown', event => {
     if (event.key === 'Escape') close();
   });
@@ -246,6 +249,7 @@ function createPanelTopology(root, { escape, icon }) {
       canvas.replaceChildren();
       wires.replaceChildren();
       drawer.hidden = true;
+      surface.inert = false;
       $('#graph-node-connections').replaceChildren();
       $('#graph-routes').replaceChildren();
       $('#graph-node-actions').replaceChildren();

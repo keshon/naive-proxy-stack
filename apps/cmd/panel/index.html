@@ -29,6 +29,10 @@
     </svg>
     <span>Proxy Stack</span>
   </div>
+  <nav class="section-nav" id="panel-nav" aria-label="Panel views" hidden>
+    <button type="button" data-view="users" aria-controls="users-view" aria-pressed="true">Users</button>
+    <button type="button" data-view="setup" aria-controls="setup-view" aria-pressed="false">Setup</button>
+  </nav>
   <div class="top-actions">
     <button class="icon-btn header-btn" id="theme" data-header-theme type="button" aria-label="Toggle theme" title="Toggle theme"></button>
     <button class="icon-btn header-btn" id="logout" data-header-logout type="button" aria-label="Log out" title="Log out" hidden></button>
@@ -55,10 +59,7 @@
   </section>
 </main>
 <main id="workspace" hidden>
-  <nav class="seg section-nav" aria-label="Panel views">
-    <button type="button" data-view="users" aria-controls="users-view" aria-pressed="true">Users</button>
-    <button type="button" data-view="setup" aria-controls="setup-view" aria-pressed="false">Setup</button>
-  </nav>
+
 
   <section id="users-view" aria-labelledby="users-title">
   <h1 id="users-title">Users</h1>
@@ -124,7 +125,7 @@
                       <p class="inspector-type" id="graph-node-type"></p>
                     </div>
                   </div>
-                  <button class="icon-btn bm-round" type="button" id="close-graph-node" aria-label="Close node details"></button>
+                  <button class="icon-btn header-btn" type="button" id="close-graph-node" aria-label="Close node details"></button>
                 </header>
                 <div class="drawer-body bm-scroll" tabindex="0" aria-label="Node connections and routes">
                   <dl class="change" id="graph-node-connections"></dl>
@@ -148,7 +149,7 @@
             </div>
           </div>
         </div>
-        <p class="canvas-help" id="canvas-help">Drag the background to pan. Scroll or use the zoom buttons to zoom. Use the arrow keys when the canvas has focus.</p>
+        <p class="canvas-help" id="canvas-help">Drag to pan. Pinch or scroll to zoom. Use the arrow keys when the canvas has focus.</p>
       </div>
       <p id="exit-status" class="setup-status" role="status"></p>
     </section>

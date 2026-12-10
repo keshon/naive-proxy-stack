@@ -10,7 +10,8 @@ function drawTopologyWires(layer, connections, scale, vertical = false) {
       y: (box.y + box.height / 2 - bounds.y) / scale,
     };
   };
-  const wires = connections.map(({ from, to, kind = 'current', lane }) => {
+  const captions = [];
+  const wires = connections.map(({ from, to, kind = 'current', lane, label }) => {
     const start = anchor(from);
     const end = anchor(to);
     const dx = Math.abs(end.x - start.x) * .58;
@@ -33,9 +34,28 @@ function drawTopologyWires(layer, connections, scale, vertical = false) {
       path.setAttribute('class', style);
       wire.append(path);
     }
+    if (label) captions.push({ path: wire.firstElementChild, label });
     return wire;
   });
   layer.replaceChildren(...wires);
+  for (const { path, label } of captions) {
+    const point = path.getPointAtLength(path.getTotalLength() * .52);
+    const tag = svg('g');
+    tag.setAttribute('class', 'wire-tag');
+    tag.setAttribute('transform', `translate(${point.x}, ${point.y - 7})`);
+    const plate = svg('rect');
+    plate.setAttribute('rx', '4');
+    const caption = svg('text');
+    caption.setAttribute('class', 'wire-caption');
+    caption.textContent = label;
+    tag.append(plate, caption);
+    layer.append(tag);
+    const bounds = caption.getBBox();
+    plate.setAttribute('x', bounds.x - 4);
+    plate.setAttribute('y', bounds.y - 1);
+    plate.setAttribute('width', bounds.width + 8);
+    plate.setAttribute('height', bounds.height + 2);
+  }
 }
 
 function createTopologyCamera(root, { raised = () => false } = {}) {
@@ -62,8 +82,8 @@ function createTopologyCamera(root, { raised = () => false } = {}) {
     const height = surface.clientHeight;
     const drawer = $('#graph-drawer');
     if (drawer.hidden) return { width, height };
-    if (compactView.matches) return { width, height: height - drawer.offsetHeight - 7 };
-    return { width: width - drawer.offsetWidth - 9, height };
+    if (compactView.matches) return { width, height: Math.max(1, drawer.offsetTop) };
+    return { width: Math.max(1, drawer.offsetLeft), height };
   }
 
   function cameraPosition(x, y, scale = camera.scale, elastic = false) {
@@ -191,8 +211,53 @@ function createTopologyCamera(root, { raised = () => false } = {}) {
   }, { passive: false });
 
   let drag = null;
+  const touches = new Map();
+  let gesture;
+  let moved = false;
+  function touchFrame() {
+    const [a, b] = touches.values();
+    return b
+      ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.hypot(a.x - b.x, a.y - b.y) || 1 }
+      : { ...a, distance: 0 };
+  }
+  function startTouchFrame() {
+    gesture = { ...touchFrame(), cameraX: camera.x, cameraY: camera.y, scale: camera.scale };
+  }
   surface.addEventListener('pointerdown', event => {
-    if (drag || !surface.hasAttribute('data-camera')) return;
+    if (event.pointerType !== 'touch' || !surface.hasAttribute('data-camera')) return;
+    if (!touches.size) moved = false;
+    stopCameraAnimation();
+    touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (touches.size > 1) moved = true;
+    startTouchFrame();
+  });
+  surface.addEventListener('pointermove', event => {
+    if (!touches.has(event.pointerId)) return;
+    touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const frame = touchFrame();
+    if (!moved && Math.hypot(frame.x - gesture.x, frame.y - gesture.y) < 6) return;
+    moved = true;
+    const scale = gesture.distance ? Math.max(fitScale(), Math.min(2.5, gesture.scale * frame.distance / gesture.distance)) : gesture.scale;
+    const view = surface.getBoundingClientRect();
+    const ratio = scale / gesture.scale;
+    const x = frame.x - view.left + (gesture.cameraX - gesture.x + view.left) * ratio;
+    const y = frame.y - view.top + (gesture.cameraY - gesture.y + view.top) * ratio;
+    Object.assign(camera, cameraPosition(x, y, scale, !gesture.distance), { scale, fitted: false });
+    paintCamera();
+  });
+  function endTouch(event) {
+    if (!touches.delete(event.pointerId)) return;
+    if (touches.size) startTouchFrame();
+    else if (moved) releaseCamera();
+  }
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) surface.addEventListener(type, endTouch);
+  surface.addEventListener('click', event => {
+    if (!moved || event.pointerType !== 'touch') return;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
+  surface.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'touch' || drag || !surface.hasAttribute('data-camera')) return;
     const onBackground = event.button === 0 && !event.target.closest('button');
     if (event.button === 0 && cameraTarget) {
       camera.fitted = false;

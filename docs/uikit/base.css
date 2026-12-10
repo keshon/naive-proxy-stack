@@ -6,10 +6,10 @@ html, body { margin: 0; }
 [hidden] { display: none !important; }
 body { background: var(--bm-bg); color: var(--bm-text); font: 14px/1.45 var(--bm-sans); -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font: inherit; color: inherit; }
+h1, h2, h3, h4, strong, b { font-weight: 550; }
 :focus-visible { outline: 2px solid var(--bm-accent); outline-offset: 2px; }
 svg.bm-i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 code, .bm-mono { font-family: var(--bm-mono); font-size: 12.5px; }
-html { scrollbar-gutter: stable; }
 html.bm-modal-open, html:has(dialog[open]) { overflow: hidden; overscroll-behavior: none; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }

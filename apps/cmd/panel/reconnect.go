@@ -98,12 +98,14 @@ func (p *panel) reconnectRelay(w http.ResponseWriter, r *http.Request) {
 
 	switch action {
 	case "preview":
+		ready := p.verifyReconnect(ctx, target, paths) == nil
 		writeJSON(w, http.StatusOK, struct {
 			Revision string          `json:"revision"`
 			Host     string          `json:"host"`
 			Gateway  string          `json:"gateway"`
 			Routes   []reconnectPath `json:"routes"`
-		}{topology.Revision, target.host, net.JoinHostPort(target.host, strconv.Itoa(int(target.port))), paths})
+			Ready    bool            `json:"ready"`
+		}{topology.Revision, target.host, net.JoinHostPort(target.host, strconv.Itoa(int(target.port))), paths, ready})
 	case "invite":
 		if !slices.ContainsFunc(paths, func(path reconnectPath) bool { return path.ID == input.Route }) {
 			http.Error(w, "That route is outside this reconnect.", http.StatusBadRequest)

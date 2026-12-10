@@ -107,6 +107,7 @@ let retryView = 'users';
 function showSession(active) {
   signedIn = active;
   $('#workspace').hidden = !active;
+  $('#panel-nav').hidden = !active;
   $('#logout').hidden = !active;
   $('#signed-out').hidden = active;
   $('#unavailable').hidden = true;
@@ -401,9 +402,14 @@ function renderReconnect(plan, draft) {
     <h3>Affected routes (${plan.routes.length})</h3>
     ${cards}
     <p>Route IDs, allowed users and subscription URLs stay the same. Refresh subscriptions after Apply to pick up the new TLS hostname.</p>
-    <section class="relay-commands"><h3>Prepare the relay</h3>
-    <p>Run the commands on the listed hosts before Apply. The entry uses the existing Traefik listener and adds a rule for the new TLS hostname. Keep the current relay running until the switch.</p></section>`;
-  const commands = review.querySelector('.relay-commands');
+    ${plan.ready ? '<p role="status">The new path is ready to apply.</p>' : `
+      <section class="relay-commands"><h3>Prepare the new path</h3>
+        <p>Run the commands below on the listed relay hosts. Keep the current path running until you apply the change.</p>
+        <details><summary>Deployment commands</summary><div data-reconnect-commands></div></details>
+      </section>`}`;
+  review.hidden = false;
+  if (plan.ready) return;
+  const commands = review.querySelector('[data-reconnect-commands]');
   const transport = new Set();
   plan.routes.forEach((route, index) => {
     const enrollment = {
@@ -413,7 +419,6 @@ function renderReconnect(plan, draft) {
     };
     renderRelayCommands(commands, mapped[index], plan.host, 'btn', enrollment, transport);
   });
-  review.hidden = false;
 }
 
 $('#reconnect-form').addEventListener('submit', async event => {
@@ -999,6 +1004,8 @@ function openMenu(btn, u) {
   menuEl = document.createElement('div'); menuEl.className = 'menu'; menuEl.setAttribute('role', 'menu');
   const canDisable = !u.enabled || users.filter(user => user.enabled).length > 1;
   menuEl.innerHTML = `
+    <button class="mobile-link" role="menuitem" data-m="subscription" ${u.enabled ? '' : 'disabled'}>${icon('copy')}Subscription</button>
+    <button class="mobile-link" role="menuitem" data-m="profile" ${u.enabled ? '' : 'disabled'}>${icon('copy')}Copy profile</button>
     <button role="menuitem" data-m="rename">${icon('edit')}Rename</button>
     ${routeAccess ? `<button role="menuitem" data-m="routes">${icon('branch')}Allowed routes</button>` : ''}
     <button role="menuitem" data-m="toggle" ${canDisable ? '' : 'disabled'}>${icon('power')}${u.enabled ? 'Disable' : 'Enable'}</button>
@@ -1010,13 +1017,13 @@ function openMenu(btn, u) {
   document.body.appendChild(menuEl);
   const r = btn.getBoundingClientRect(), w = menuEl.offsetWidth, h = menuEl.offsetHeight;
   menuEl.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + 'px';
-  menuEl.style.top = (r.bottom + h + 12 > innerHeight ? r.top - h - 4 : r.bottom + 4) + 'px';
+  menuEl.style.top = Math.max(8, r.bottom + h + 12 > innerHeight ? r.top - h - 4 : r.bottom + 4) + 'px';
   menuEl.addEventListener('click', e => {
     const m = e.target.closest('[data-m]'); if (!m) return;
     closeMenu(); btn.focus();
-    ({ rename: renameUser, routes: editUserRoutes, toggle: toggleUser, revoke: revokeUser, rotatePassword, rotateSubscription, revokeSubscription })[m.dataset.m](u);
+    ({ subscription: user => pickProfile(user, true), profile: pickProfile, rename: renameUser, routes: editUserRoutes, toggle: toggleUser, revoke: revokeUser, rotatePassword, rotateSubscription, revokeSubscription })[m.dataset.m](u);
   });
-  menuEl.querySelector('button').focus();
+  [...menuEl.querySelectorAll('button:not(:disabled)')].find(button => button.getClientRects().length)?.focus();
 }
 
 /* ---------- Wiring ---------- */

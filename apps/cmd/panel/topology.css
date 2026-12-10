@@ -15,7 +15,6 @@
 .bm-zoom output { min-width: 46px; text-align: center; color: var(--bm-muted); font: 12px var(--bm-mono); }
 .bm-scroll {
   --bm-scroll-thumb: color-mix(in srgb, var(--bm-muted) 50%, var(--bm-surface));
-  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--bm-scroll-thumb) transparent;
 }
@@ -121,7 +120,27 @@
   --node-border: var(--bm-accent);
 }
 .node-open { display: block; width: 100%; padding: 0; border: 0; border-radius: calc(var(--node-radius) - 2px); background: transparent; text-align: left; cursor: pointer; }
-.node-open:hover { background: var(--bm-accent-soft); }
+@media (hover: hover) {
+  .graph-node:has(.node-open:hover:not([aria-expanded="true"])) {
+    --node-fill: color-mix(in srgb, var(--bm-accent-soft) 64%, var(--bm-surface));
+    --node-header: var(--node-fill);
+    --node-border: color-mix(in srgb, var(--bm-accent) 48%, var(--bm-border-strong));
+  }
+}
+.wire-tag { pointer-events: none; }
+.wire-tag rect { fill: var(--bm-bg); stroke: var(--bm-border); stroke-width: .7px; }
+.wire-caption { text-anchor: middle; fill: var(--bm-muted); font: 9px var(--bm-mono); }
+.node-ports.node-protocols {
+  display: grid; grid-template-columns: repeat(2, max-content); align-content: center;
+  justify-content: start; gap: 3px 4px; min-height: 34px; padding-block: 4px;
+  font: 9px/1.2 system-ui, sans-serif;
+}
+.node-protocols > span {
+  display: inline-flex; align-items: center; min-height: 16px;
+  padding: 0 5px; border: 1px solid var(--bm-border); border-radius: 4px;
+  background: color-mix(in srgb, var(--bm-subtle) 65%, var(--node-fill));
+  white-space: nowrap;
+}
 .node-head { display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 5px 8px; background: var(--node-header); border-radius: inherit; border-end-start-radius: 0; border-end-end-radius: 0; border-bottom: 1px solid var(--bm-border); font-size: 12.5px; }
 .node-ports { display: flex; align-items: center; justify-content: space-between; gap: 2px; min-height: 34px; padding: 0 10px; color: var(--bm-muted); font: 10px var(--bm-mono); }
 .node-ports .out-label { margin-left: auto; }
@@ -150,7 +169,7 @@ button.port:not(:disabled):hover::before, button.port[aria-pressed="true"]::befo
 .change { display: grid; gap: 6px; margin: 0; padding: 12px 0; }
 .change > div { display: grid; grid-template-columns: 90px minmax(0,1fr); gap: 8px; }
 .change dt { color: var(--bm-muted); }
-.change dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
+.change dd { margin: 0; overflow-wrap: anywhere; font-weight: 500; }
 .change .next { color: var(--bm-accent); }
 .impact { border-top: 1px solid var(--bm-border); }
 .impact :is(h3, h4) {
@@ -167,7 +186,7 @@ button.port:not(:disabled):hover::before, button.port[aria-pressed="true"]::befo
 .route-path { display: flex; flex-wrap: wrap; gap: 3px 6px; list-style: none; padding: 0; margin: 0; color: var(--bm-muted); font-size: 12px; }
 .route-path li { overflow-wrap: anywhere; }
 .route-path li + li::before { content: "\2192"; margin-right: 6px; }
-.route-path li[data-highlight] { color: var(--bm-accent); font-weight: 600; }
+.route-path li[data-highlight] { color: var(--bm-accent); font-weight: 500; }
 @media (max-width: 680px) {
   .graph-surface { min-height: 300px; }
   .graph-drawer { inset: auto 7px 7px; width: auto; height: min(255px, 75%); animation-name: drawer-up; }
