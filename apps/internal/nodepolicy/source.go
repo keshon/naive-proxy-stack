@@ -12,13 +12,14 @@ import (
 
 // Source exchanges the applied version for the next signed state.
 type Source struct {
-	URL        *url.URL
-	Token      string
-	Dir        string
-	Node       string
-	Key        ed25519.PublicKey
-	RelayPort  uint16
-	RelayRoute string
+	URL           *url.URL
+	Token         string
+	Dir           string
+	Node          string
+	Key           ed25519.PublicKey
+	RelayPort     uint16
+	RelayRoute    string
+	ListenerPorts string
 }
 
 func (s Source) Fetch(ctx context.Context, client *http.Client, applied uint64) (Snapshot, error) {
@@ -28,6 +29,9 @@ func (s Source) Fetch(ctx context.Context, client *http.Client, applied uint64) 
 	}
 	request.Header.Set("Authorization", "Bearer "+s.Token)
 	request.Header.Set("X-Applied-Policy", fmt.Sprint(applied))
+	if s.ListenerPorts != "" {
+		request.Header.Set("X-Relay-Listen-Ports", s.ListenerPorts)
+	}
 	if s.RelayPort != 0 {
 		request.Header.Set("X-Relay-Gateway-Port", fmt.Sprint(s.RelayPort))
 	}

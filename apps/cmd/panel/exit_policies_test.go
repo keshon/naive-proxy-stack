@@ -260,3 +260,39 @@ func TestRelayPolicyKeepsAccessRegistryPrivateAndTracksAppliedUpstream(t *testin
 		t.Fatal("inventory did not report the prepared destination")
 	}
 }
+
+func TestListenerPolicyRequiresRelayPortCapability(t *testing.T) {
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes := &exitPolicies{dir: t.TempDir(), key: key}
+	const id = "relay-server"
+	const token = "relay-only-token"
+	record := registeredExit{TokenHash: hashExitToken(token), Relay: &nodepolicy.RelayConfig{
+		Route: "via-a", Upstream: "primary.example.test:17442",
+		Listener: &nodepolicy.RelayListenerPlan{Route: "via-b", Port: 18443},
+	}}
+	data, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(nodes.registration(id), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	poll := func(ports string) int {
+		r := httptest.NewRequest(http.MethodGet, "/exit-policy/"+id, nil)
+		r.SetPathValue("id", id)
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("X-Relay-Listen-Ports", ports)
+		w := httptest.NewRecorder()
+		nodes.serve(w, r)
+		return w.Code
+	}
+	if poll("") != http.StatusConflict || poll("18444") != http.StatusConflict {
+		t.Fatal("master offered a listener plan to a relay without the requested port")
+	}
+	if poll("18443,18444") != http.StatusOK {
+		t.Fatal("relay did not receive the listener plan for its enabled port")
+	}
+}

@@ -247,6 +247,11 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if record.Relay != nil {
+		if listener := record.Relay.Listener; listener != nil &&
+			!slices.Contains(strings.Split(r.Header.Get("X-Relay-Listen-Ports"), ","), strconv.Itoa(int(listener.Port))) {
+			http.Error(w, "The relay has not enabled the requested listener port.", http.StatusConflict)
+			return
+		}
 		ack, _ := strconv.ParseUint(r.Header.Get("X-Applied-Policy"), 10, 64)
 		plan := record.Relay.Prepare
 		if plan != nil && record.PublishedPreparation == plan.ID && ack == record.Published && ack > 0 {

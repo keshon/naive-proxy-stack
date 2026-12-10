@@ -116,7 +116,13 @@ func main() {
 		go reloadTLS(context.Background(), active, *mode, *cert, *key, *ca, *reloadInterval)
 	}
 	prepared := new(atomic.Pointer[relayPaths])
-	stopPolicy, err := startRelayPolicy(*mode, *route, *roots, active, upstream, prepared)
+	slots := make(chan struct{}, *limit)
+	listener, err := net.Listen("tcp", *listen)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer listener.Close()
+	stopPolicy, err := startRelayPolicy(*mode, *route, *roots, active, upstream, prepared, slots)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -128,7 +134,7 @@ func main() {
 			relay.observations = &relayObservations{dir: *observations, routes: make(map[string]relayObservation)}
 		}
 	}
-	err = relay.serve(*listen, *limit)
+	err = relay.serve(listener, slots)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -190,13 +196,7 @@ type tcpRelay struct {
 	observations *relayObservations
 }
 
-func (r tcpRelay) serve(address string, limit int) error {
-	listener, err := net.Listen("tcp", address)
-	if err != nil {
-		return err
-	}
-	defer listener.Close()
-	slots := make(chan struct{}, limit)
+func (r tcpRelay) serve(listener net.Listener, slots chan struct{}) error {
 	for {
 		conn, err := listener.Accept()
 		if err != nil {

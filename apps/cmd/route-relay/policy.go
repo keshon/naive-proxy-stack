@@ -23,7 +23,7 @@ import (
 	"naive-proxy-stack/internal/nodepolicy"
 )
 
-func startRelayPolicy(mode, route, httpsCA string, active *atomic.Pointer[tls.Config], target *atomic.Pointer[string], prepared *atomic.Pointer[relayPaths]) (func(), error) {
+func startRelayPolicy(mode, route, httpsCA string, active *atomic.Pointer[tls.Config], target *atomic.Pointer[string], prepared *atomic.Pointer[relayPaths], slots chan struct{}) (func(), error) {
 	rawURL, id, keyPath := os.Getenv("NODE_POLICY_URL"), os.Getenv("NODE_POLICY_ID"), os.Getenv("NODE_POLICY_KEY")
 	token, dir := os.Getenv("NODE_POLICY_TOKEN"), os.Getenv("NODE_POLICY_STATE")
 	if rawURL == "" && id == "" && keyPath == "" && token == "" && dir == "" {
@@ -46,13 +46,17 @@ func startRelayPolicy(mode, route, httpsCA string, active *atomic.Pointer[tls.Co
 	if err != nil {
 		return nil, err
 	}
-	source := nodepolicy.Source{URL: address, Token: token, Dir: dir, Node: id, Key: ed25519.PublicKey(key), RelayRoute: route}
+	entries, err := managedListeners(os.Getenv("NODE_POLICY_LISTEN_PORTS"), slots)
+	if err != nil {
+		return nil, err
+	}
+	source := nodepolicy.Source{URL: address, Token: token, Dir: dir, Node: id, Key: ed25519.PublicKey(key), RelayRoute: route, ListenerPorts: entries.advertisedPorts()}
 	ctx, cancel := context.WithCancel(context.Background())
 	restorePreparedRelay(ctx, source, prepared, httpsCA)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		runRelayPolicy(ctx, source, active, target, prepared, httpsCA, 15*time.Second)
+		runRelayPolicy(ctx, source, active, target, prepared, entries, httpsCA, 15*time.Second)
 	}()
 	return func() {
 		cancel()
@@ -60,7 +64,7 @@ func startRelayPolicy(mode, route, httpsCA string, active *atomic.Pointer[tls.Co
 	}, nil
 }
 
-func runRelayPolicy(ctx context.Context, source nodepolicy.Source, active *atomic.Pointer[tls.Config], target *atomic.Pointer[string], prepared *atomic.Pointer[relayPaths], httpsCA string, interval time.Duration) {
+func runRelayPolicy(ctx context.Context, source nodepolicy.Source, active *atomic.Pointer[tls.Config], target *atomic.Pointer[string], prepared *atomic.Pointer[relayPaths], entries *relayListeners, httpsCA string, interval time.Duration) {
 	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
@@ -68,10 +72,15 @@ func runRelayPolicy(ctx context.Context, source nodepolicy.Source, active *atomi
 	current := filepath.Join(source.Dir, "relay-active.json")
 	candidate := filepath.Join(source.Dir, "node-policy.json")
 	var applied uint64
+	defer entries.close()
 	saved, err := nodepolicy.ReadVerified(current, source.Node, source.Key)
 	if err == nil && saved.Relay != nil && saved.Relay.Route == source.RelayRoute && validPolicyUpstream(saved.Relay.Upstream) {
 		target.Store(&saved.Relay.Upstream)
-		applied = saved.Version
+		if err = entries.restore(ctx, saved.Relay, source.Dir, httpsCA); err == nil {
+			applied = saved.Version
+		} else {
+			log.Printf("restore managed listener for %s: %v", source.Node, err)
+		}
 	}
 
 	timer := time.NewTimer(0)
@@ -84,7 +93,15 @@ func runRelayPolicy(ctx context.Context, source nodepolicy.Source, active *atomi
 		}
 		next, err := source.Fetch(ctx, client, applied)
 		if err == nil && next.Version > applied {
-			err = applyRelayPolicy(ctx, next, active, target, prepared, candidate, current, httpsCA)
+			switch {
+			case next.Relay.Listener != nil:
+				err = entries.apply(ctx, next.Relay, *target.Load(), candidate, current, httpsCA)
+			default:
+				err = applyRelayPolicy(ctx, next, active, target, prepared, candidate, current, httpsCA)
+				if err == nil {
+					entries.close()
+				}
+			}
 			if err == nil {
 				applied = next.Version
 				timer.Reset(0)

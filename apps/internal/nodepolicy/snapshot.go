@@ -32,6 +32,14 @@ type RelayConfig struct {
 	Route    string             `json:"route"`
 	Upstream string             `json:"upstream"`
 	Prepare  *RelayIdentityPlan `json:"prepare,omitempty"`
+	Listener *RelayListenerPlan `json:"listener,omitempty"`
+}
+
+// RelayListenerPlan provisions a distinct entry and identity on an available port.
+type RelayListenerPlan struct {
+	Route    string            `json:"route"`
+	Port     uint16            `json:"port"`
+	Identity RelayIdentityPlan `json:"identity"`
 }
 
 type RelayIdentityPlan struct {
@@ -134,10 +142,14 @@ func equalRelayConfig(a, b *RelayConfig) bool {
 	if a.Route != b.Route || a.Upstream != b.Upstream {
 		return false
 	}
-	if a.Prepare == nil || b.Prepare == nil {
-		return a.Prepare == b.Prepare
+	return equalOption(a.Prepare, b.Prepare) && equalOption(a.Listener, b.Listener)
+}
+
+func equalOption[T comparable](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == b
 	}
-	return *a.Prepare == *b.Prepare
+	return *a == *b
 }
 
 // Installed reads the snapshot already verified by the managed exit agent.
