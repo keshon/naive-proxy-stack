@@ -233,13 +233,17 @@ sh ctl route create tail Tail 192.0.2.50
 sh ctl route create chain Chain 192.0.2.51 192.0.2.50
 sh ctl user subscription renamed > "$work/subscription-before"
 revision=$(sh ctl topology | sha256sum | cut -d' ' -f1)
-reject route reconnect 192.0.2.50:443 remote stale
-sh ctl route reconnect 192.0.2.50:443 remote "$revision"
+reject route commit-reconnect 192.0.2.50:443 remote stale 0
+sh ctl route plan-reconnect 192.0.2.50:443 remote "$revision" 24443 > "$work/prepared-routes"
+grep -Fq '192.0.2.51:443 192.0.2.50:24443' "$work/prepared-routes" || fail 'Plan lost the transit port'
+! grep -Fq '192.0.2.50:24443' .state/routes.conf || fail 'Planning changed the active config'
+sh ctl route commit-reconnect 192.0.2.50:443 remote "$revision" 24443
+grep -Fq '192.0.2.51:443 192.0.2.50:24443' .state/routes.conf || fail 'Apply lost the reviewed transit port'
 sh ctl user subscription renamed > "$work/subscription-after"
 cmp "$work/subscription-before" "$work/subscription-after" || fail 'Reconnect changed the subscription URL'
 sh ctl user link renamed tail | grep -Fq '@192.0.2.50:443?sni=exit.example.com' || fail 'Reconnect lost an existing user'
 sh ctl user link renamed chain | grep -Fq '@192.0.2.51:443?sni=exit.example.com' || fail 'Shared relay lost an upstream route'
 reject user link renamed remote-direct
-reject route reconnect 192.0.2.50:443 remote "$revision"
+reject route commit-reconnect 192.0.2.50:443 remote "$revision" 24443
 
 printf 'PASS: generation, migration, users, rollback, lifecycle and external mode\n'

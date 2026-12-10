@@ -121,6 +121,8 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 		mux.HandleFunc("POST /setup/exits/{id}", p.exits.register)
 		mux.HandleFunc("GET /setup/exits/{id}", p.exits.status)
 		mux.HandleFunc("GET /exit-policy/{id}", p.exits.serve)
+		mux.HandleFunc("POST /setup/relays/{id}", p.registerRelay)
+		mux.HandleFunc("POST /setup/relays/{id}/upstream", p.exits.setRelayUpstream)
 	}
 	mux.HandleFunc("GET /users", p.users)
 	mux.HandleFunc("POST /users", p.add)
@@ -242,6 +244,13 @@ func (p *panel) setup(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unable to read stack configuration.", http.StatusServiceUnavailable)
 		return
 	}
+	var statuses []exitStatus
+	if p.exits != nil {
+		statuses, err = p.exits.statuses()
+		topology.NodeRegistration = true
+		topology.NodeStatusUnavailable = err != nil
+	}
+	topology.Nodes = topology.nodes(statuses)
 	writeJSON(w, http.StatusOK, topology)
 }
 

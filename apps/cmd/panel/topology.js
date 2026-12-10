@@ -1,27 +1,19 @@
 'use strict';
 
-function topologyModel(config, exits, routes) {
-  const registered = new Map(exits.map(exit => [exit.id, exit]));
-  const labels = config.nodeLabels ?? {};
-  const nodes = new Map([['device', { id: 'device', name: 'Device', type: 'Client', column: 0 }]]);
+function topologyModel(config, routes) {
+  const roleLabels = { client: 'Client', relay: 'Relay', exit: 'Exit' };
+  const attached = new Set(routes.map(route => 'exit:' + route.exitId));
+  const nodes = new Map(config.nodes.map(node => [node.id, {
+    ...node, type: roleLabels[node.role], column: 0, status: node.policy,
+    unattached: node.role === 'exit' && !attached.has(node.id),
+  }]));
   const links = new Map();
   const paths = routes.map(route => {
     const id = 'exit:' + route.exitId;
-    const host = route.host ?? config.exit;
-    const local = route.exitId === 'local';
-    const exit = {
-      id,
-      name: labels[id] ?? (local ? 'Stack exit' : route.exitId),
-      address: host + ':443',
-      type: 'Exit',
-      status: registered.get(route.exitId),
-    };
-    nodes.set(id, exit);
-
     const relays = route.hops.map((hop, index) => {
       const key = 'relay:' + hop;
-      const column = Math.max(nodes.get(key)?.column ?? 0, index + 1);
-      nodes.set(key, { id: key, name: labels[key] ?? 'Relay', address: hop, type: 'Relay', column });
+      const node = nodes.get(key);
+      node.column = Math.max(node.column, index + 1);
       return key;
     });
     const ordered = ['device', ...relays, id];
@@ -33,10 +25,6 @@ function topologyModel(config, exits, routes) {
   });
 
   const lastColumn = Math.max(0, ...paths.map(route => route.hops.length)) + 1;
-  for (const exit of exits) {
-    const id = 'exit:' + exit.id;
-    if (!nodes.has(id)) nodes.set(id, { id, name: labels[id] ?? exit.id, type: 'Exit', status: exit, unattached: true });
-  }
   for (const node of nodes.values()) {
     if (node.type === 'Exit') node.column = lastColumn;
   }
@@ -83,7 +71,8 @@ function createPanelTopology(root, { escape, icon }) {
 
   function policyStatus(status) {
     if (!status) return '';
-    if (!status.published) return 'Waiting for first policy request';
+    if (!status.online) return status.published ? 'Node has not checked in recently' : 'Waiting for the node to connect';
+    if (status.pending) return 'Waiting for the relay to apply the requested upstream';
     if (status.applied === status.published) return `Applied policy ${status.applied}`;
     return `Applied ${status.applied || 'none'}, published ${status.published}`;
   }
@@ -148,7 +137,7 @@ function createPanelTopology(root, { escape, icon }) {
   }
 
   function routeItem(route) {
-    const action = route.hops.length ? 'Edit route' : 'Rename profile';
+    const action = route.hops.length && !graph.enrolled ? 'Edit route' : 'Rename profile';
     const hops = route.ordered.map(id => `<li${id === selected ? ' data-highlight' : ''}>${escape(describe(id))}</li>`);
     return `<li>
       <div class="route-heading">
@@ -176,12 +165,21 @@ function createPanelTopology(root, { escape, icon }) {
     const facts = [
       ['Endpoint', node.name !== node.type && node.address],
       ['Policy', status],
+      ['Active upstream', node.status?.activeUpstream],
+      ['Desired upstream', node.status?.pending && node.status.relay?.upstream],
+      ['Preparing identity for', node.status?.preparingFor],
+      ['Prepared identity for', node.status?.preparedFor],
     ].filter(([, value]) => value);
     $('#graph-node-connections').innerHTML = facts.map(([key, value]) => `<div><dt>${key}</dt><dd>${escape(value)}</dd></div>`).join('');
     const paths = graph.paths.filter(route => route.ordered.includes(selected));
     $('#graph-route-count').textContent = `(${paths.length})`;
     $('#graph-routes-empty').hidden = paths.length !== 0;
     $('#graph-routes').innerHTML = paths.map(routeItem).join('');
+    const relayControls = node.status?.relay ? `<button class="btn sm" type="button" data-relay-upstream="${escape(node.status.id)}">Change upstream</button>`
+      : graph.registration && node.type === 'Relay' && paths.some(route => route.hops[0] === node.address)
+        ? `<button class="btn sm" type="button" data-register-relay="${escape(node.address)}">Register relay</button>` : '';
+    $('#graph-relay-control').innerHTML = relayControls;
+    $('#graph-relay-control').hidden = !relayControls;
     const actions = $('#graph-node-actions');
     actions.hidden = selected === 'device';
     actions.innerHTML = actions.hidden ? '' : `
@@ -213,8 +211,8 @@ function createPanelTopology(root, { escape, icon }) {
   fullScreenDrawer.addEventListener('change', () => {
     surface.inert = Boolean(selected && fullScreenDrawer.matches);
   });
-  drawer.addEventListener('keydown', event => {
-    if (event.key === 'Escape') close();
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && selected && !root.hidden && !document.querySelector('dialog[open]')) close();
   });
   canvas.addEventListener('click', event => {
     const button = event.target.closest('[data-graph-node]');
@@ -229,11 +227,13 @@ function createPanelTopology(root, { escape, icon }) {
   }).observe(surface);
 
   return {
-    set(config, exits, routes) {
+    set(config, routes) {
       const opening = root.hidden;
-      graph = topologyModel(config, exits, routes);
-      graph.reconnect = Boolean(config.enrollment && exits.some(exit =>
-        exit.relayPort && routes.some(route => route.exitId === exit.id && !route.hops.length)));
+      graph = topologyModel(config, routes);
+      graph.enrolled = Boolean(config.enrollment);
+      graph.registration = config.nodeRegistration && !config.nodeStatusUnavailable;
+      graph.reconnect = Boolean(config.enrollment && config.nodes.some(node =>
+        node.policy?.relayPort && routes.some(route => route.exitId === node.policy.id && !route.hops.length)));
       if (!graph.nodes.has(selected)) selected = null;
       root.hidden = false;
       buildNodes();

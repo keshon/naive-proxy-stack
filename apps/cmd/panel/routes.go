@@ -13,8 +13,6 @@ import (
 	"slices"
 	"strings"
 	"unicode"
-
-	"naive-proxy-stack/internal/enrollment"
 )
 
 var topologyNodeID = regexp.MustCompile(`^(exit:[a-z][a-z0-9-]{0,62}|relay:[0-9.]+:[0-9]{1,5})$`)
@@ -79,7 +77,7 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		record, err := p.exits.load(input.ExitID)
-		if err != nil || len(record.Logins) == 0 {
+		if err != nil || record.Relay != nil || len(record.Logins) == 0 {
 			http.Error(w, "Register the exit and grant access first.", http.StatusConflict)
 			return
 		}
@@ -90,6 +88,21 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 	// Let ctl complete publication or recovery even if the browser disconnects.
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
+
+	if p.enrollment != nil && input.Action == "edit" {
+		topology, err := p.readTopology(ctx)
+		if err != nil {
+			http.Error(w, "Could not read the current route.", http.StatusServiceUnavailable)
+			return
+		}
+		index := slices.IndexFunc(topology.Routes, func(route setupRoute) bool { return route.ID == input.ID })
+		if index < 0 || !slices.Equal(topology.Routes[index].Hops, input.Hops) {
+			http.Error(w, "Use Reconnect to prepare and verify a change to an enrolled route.", http.StatusConflict)
+			return
+		}
+		p.writeRoute(w, []string{"route", "rename", input.ID, label})
+		return
+	}
 
 	if p.exits != nil && input.Action == "edit" {
 		routes, err := readExitRoutes(p.exits.registry)
@@ -116,14 +129,6 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 	}
 
 	verify := p.enrollment != nil && input.Action == "create"
-	if p.enrollment != nil && input.Action == "edit" {
-		_, lookupErr := p.enrollment.store.Lookup(enrollment.Address(input.ID))
-		if lookupErr != nil && !errors.Is(lookupErr, os.ErrNotExist) {
-			http.Error(w, "Unable to check the enrolled relay.", http.StatusServiceUnavailable)
-			return
-		}
-		verify = lookupErr == nil
-	}
 	if verify {
 		if len(input.Hops) == 0 {
 			http.Error(w, "Enter a relay address.", http.StatusBadRequest)
@@ -149,7 +154,7 @@ func (p *panel) saveManagedRelay(w http.ResponseWriter, ctx context.Context, act
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	err = p.verifyManagedEntry(ctx, target, id, hops[0])
+	err = p.verifyManagedEntry(ctx, target, id, hops[0], false)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
@@ -229,11 +234,14 @@ func readExitRoutes(path string) (map[string]exitRoute, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseExitRoutes(string(file))
+}
 
+func parseExitRoutes(config string) (map[string]exitRoute, error) {
 	routes := make(map[string]exitRoute)
 	relays := make(map[string][]string)
 	members := make(map[string]string)
-	for _, line := range strings.Split(string(file), "\n") {
+	for _, line := range strings.Split(config, "\n") {
 		entry := strings.Fields(line)
 		if len(entry) < 2 || entry[0] != "#" {
 			continue

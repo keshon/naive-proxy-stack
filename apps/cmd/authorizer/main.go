@@ -79,6 +79,12 @@ func (a authorizer) relayReady(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("X-Naive-Route", peer.Route)
+	if a.exitPolicy != "" {
+		snapshot, err := nodepolicy.Installed(a.exitPolicy)
+		if err == nil && slices.Contains(snapshot.RelayRoutes, peer.Route) {
+			w.Header().Set("X-Naive-Policy-Ready", "true")
+		}
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -123,10 +123,10 @@ func (e *relayEnrollment) verify(ctx context.Context, route, hop string) error {
 	if err != nil || peer.Route != route {
 		return errors.New("enroll this route before saving")
 	}
-	return e.verifyEntry(ctx, e.URL, route, hop, peer.Key)
+	return e.verifyEntry(ctx, e.URL, route, hop, peer.Key, false)
 }
 
-func (e *relayEnrollment) verifyEntry(ctx context.Context, address, route, hop, probeKey string) error {
+func (e *relayEnrollment) verifyEntry(ctx context.Context, address, route, hop, probeKey string, policyRequired bool) error {
 	entry, err := netip.ParseAddrPort(hop)
 	if err != nil || !entry.Addr().Is4() || entry.Port() == 0 {
 		return errors.New("invalid entry endpoint")
@@ -171,6 +171,9 @@ func (e *relayEnrollment) verifyEntry(ctx context.Context, address, route, hop, 
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusNoContent || response.Header.Get("X-Naive-Route") != route {
 		return errors.New("the public entry did not reach its enrolled route")
+	}
+	if policyRequired && response.Header.Get("X-Naive-Policy-Ready") != "true" {
+		return errors.New("the public entry did not reach an exit with the prepared route policy")
 	}
 	return nil
 }

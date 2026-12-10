@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -35,10 +36,12 @@ type Renewal struct {
 }
 
 type Issuer struct {
-	Store    Store
-	CA       tls.Certificate
-	Lifetime time.Duration
-	Rotation *RotationExchange
+	Store            Store
+	CA               tls.Certificate
+	Lifetime         time.Duration
+	Rotation         *RotationExchange
+	AllowReplacement func(route string) bool
+	PeerWrites       *sync.Mutex
 }
 
 func CertificateRoute(cert *x509.Certificate) string {
@@ -79,7 +82,19 @@ func (i Issuer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unable to enroll this route.", http.StatusConflict)
 		return
 	}
-	err = i.Store.Register(invite.Route, csr.RawSubjectPublicKeyInfo)
+	if i.PeerWrites != nil {
+		i.PeerWrites.Lock()
+		defer i.PeerWrites.Unlock()
+	}
+	if invite.Replaces != "" {
+		if i.PeerWrites == nil || i.AllowReplacement == nil || !i.AllowReplacement(invite.Route) {
+			http.Error(w, "The relay route is active or its policy is unavailable.", http.StatusConflict)
+			return
+		}
+		err = i.Store.Replace(invite, csr.RawSubjectPublicKeyInfo)
+	} else {
+		err = i.Store.Register(invite.Route, csr.RawSubjectPublicKeyInfo)
+	}
 	if err != nil {
 		http.Error(w, "Unable to register this route.", http.StatusConflict)
 		return

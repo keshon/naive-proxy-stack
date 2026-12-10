@@ -15,7 +15,13 @@ usage() {
         '  topology  Print configured exit, relay and ingress mode.' \
         '  route create|edit ID LABEL HOP...  Save a named relay path.' \
         '  route create-to ID LABEL NODE HOP...  Save a relay path to a managed exit.' \
-        '  route reconnect HOP NODE REVISION  Reconnect paths through a relay to a managed exit.' \
+        '  node list                                 Read nodes and routes from the local controller.' \
+        '  node review HOP EXIT [TRANSIT_PORT]        Preview reconnect and print its revision.' \
+        '  node apply HOP EXIT TRANSIT_PORT REVISION   Apply the reviewed plan (0 keeps the configured ports).' \
+        '  node replace-key HOP EXIT PORT REVISION ROUTE  Issue a replacement for an inactive entry.' \
+        '  node prepare-identity HOP EXIT PORT REVISION ROUTE  Stage a target identity on a managed relay.' \
+        '  node register-relay ID ROUTE UPSTREAM     Register an enrolled entry for policy sync.' \
+        '  node upstream ID EXPECTED UPSTREAM        Publish a relay upstream if its previous value matches.' \
         '  route rename ID LABEL             Change only a profile name.' \
         '  route exit ID LABEL NODE HOST LOGINS  Attach a registered exit as a direct route.' \
         '  route node-label ID LABEL         Rename a topology node.' \
@@ -85,10 +91,22 @@ case "$action" in
         case "${2:-}" in
             create|edit) [ "$#" -ge 5 ] || die 'Usage: sh ctl route create|edit ID LABEL HOP...' ;;
             create-to) [ "$#" -ge 6 ] || die 'Usage: sh ctl route create-to ID LABEL NODE HOP...' ;;
-            reconnect) [ "$#" -eq 5 ] || die 'Usage: sh ctl route reconnect HOP NODE REVISION' ;;
+            commit-reconnect|plan-reconnect) [ "$#" -eq 6 ] || die 'Invalid reconnect operation' ;;
             rename|node-label) [ "$#" -eq 4 ] || die 'Usage: sh ctl route rename|node-label ID LABEL' ;;
             exit) [ "$#" -eq 7 ] || die 'Usage: sh ctl route exit ID LABEL NODE HOST LOGINS' ;;
             *) die 'Route commands: create, edit, rename' ;;
+        esac
+        ;;
+    node)
+        case "${2:-}" in
+            list) [ "$#" -eq 2 ] || die 'Usage: sh ctl node list' ;;
+            review) [ "$#" -eq 4 ] || [ "$#" -eq 5 ] || die 'Usage: sh ctl node review HOP EXIT [TRANSIT_PORT]' ;;
+            apply) [ "$#" -eq 6 ] || die 'Usage: sh ctl node apply HOP EXIT TRANSIT_PORT REVISION' ;;
+            replace-key) [ "$#" -eq 7 ] || die 'Usage: sh ctl node replace-key HOP EXIT PORT REVISION ROUTE' ;;
+            prepare-identity) [ "$#" -eq 7 ] || die 'Usage: sh ctl node prepare-identity HOP EXIT PORT REVISION ROUTE' ;;
+            register-relay) [ "$#" -eq 5 ] || die 'Usage: sh ctl node register-relay ID ROUTE UPSTREAM' ;;
+            upstream) [ "$#" -eq 5 ] || die 'Usage: sh ctl node upstream ID EXPECTED UPSTREAM' ;;
+            *) die 'Node commands: list, review, apply, register-relay, upstream' ;;
         esac
         ;;
     subscription-feed) [ "$#" -eq 1 ] || die 'Expected no arguments' ;;
@@ -201,12 +219,19 @@ validate_caddy() {
 
 . "$ROOT/lib/users.sh"
 . "$ROOT/lib/routes.sh"
+. "$ROOT/lib/nodes.sh"
 
 load_env
 defaults
 if [ "$action" = setup ] || [ "$action" = generate ]; then configure; fi
 [ -f .env ] || die 'Run sh ctl setup or copy .env.example to .env'
 validate_settings
+
+if [ "$action" = node ]; then
+    shift
+    nodes_command "$@"
+    exit 0
+fi
 
 case "$action" in
     topology|subscription-feed) routes_load ;;
@@ -234,11 +259,9 @@ case "$action" in
         users_prepare
         if [ "$action" = route ]; then
             shift
-            if [ "$1" = reconnect ]; then
-                shift
-                routes_reconnect "$@"
-                exit 0
-            fi
+            case "$1" in
+                commit-reconnect|plan-reconnect) routes_reconnect "$@"; exit 0 ;;
+            esac
             route_command "$@"
             exit 0
         fi

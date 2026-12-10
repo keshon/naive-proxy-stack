@@ -126,8 +126,78 @@ in the review. An entry behind Traefik can serve the new TLS hostname on
 the same port alongside the old hostname. Intermediate relays use a
 separate TCP transit port for the new path.
 
-**Apply** checks each entry against the target gateway before saving the
-paths. It preserves route IDs and eligible users, including eligible
-users outside the new exit's direct route. The subscription URL stays
-the same. Refresh the subscription to pick up the new TLS hostname once
-the exit has applied its policy.
+**Apply** prepares policy for the selected exit while the current paths
+continue to serve. The master waits for the exit to acknowledge the
+signed version and checks that each public entry reaches the installed
+route policy. It then saves the reviewed routes and updates the profiles.
+If preparation times out, the current paths stay in place.
+
+The change preserves route IDs, user access and subscription URLs. Refresh
+the subscription to pick up the new TLS hostname. Existing clients that
+still use the previous profile can lose access on their next connection.
+
+From the master host, `sh ctl node list` reads the same inventory as Setup.
+Run `sh ctl node review HOP EXIT [TRANSIT_PORT]` to get the affected paths
+and their revision, then pass the same values and revision to
+`sh ctl node apply HOP EXIT TRANSIT_PORT REVISION`. Use `0` for the
+transit port to preserve configured ports. Both entry points use the
+same local panel controller and wait for the same acknowledgement.
+
+If a previous enrollment on the destination has lost its key volume,
+use **Replace inactive key** in the reconnect review. The invitation is
+bound to the old key and does not change it until redemption. The issuer
+checks the destination policy both when issuing and when redeeming the
+invitation. An active or prepared route on that destination cannot be
+re-keyed through this flow. The replacement command uses a new volume.
+While a replacement invitation is pending, the entry cannot move into
+service with the old key. Issuing another replacement supersedes the
+previous invitation.
+If an obsolete candidate advertises the same TLS hostname on the entry,
+stop that candidate before starting the replacement.
+
+`sh ctl node replace-key HOP EXIT PORT REVISION ROUTE` issues the same
+single-use invitation from a reviewed plan. It prints a private token.
+
+## Manage an enrolled relay entry
+
+Select the entry in Setup and choose **Register relay**, or run
+`sh ctl node register-relay ID ROUTE UPSTREAM` on the master. Use the
+upstream already configured on the entry. The master issues a separate
+node token and the same pinned signing public key used for exit policies.
+
+Use the updated route-relay image. Save the signing key as
+`node-policy.key` in the entry's key volume and pass the supplied
+`NODE_POLICY_*` environment settings to that entry container.
+`NODE_POLICY_STATE` must point to a writable directory on that volume.
+The node polls the master and retains its last applied snapshot there.
+Restart the entry once to enable the settings.
+
+Use **Change upstream** in Setup or
+`sh ctl node upstream ID EXPECTED UPSTREAM` to publish a new address.
+The relay verifies TLS against its enrolled gateway identity before
+switching new connections. The original gateway name, certificate
+identity and client profile stay in use. The node acknowledges the
+change after persisting it and switching; its drawer shows active and
+pending upstreams. Use **Reconnect** for changes to the route itself.
+
+In Reconnect, choose **Prepare identity on relay** for an online managed
+entry. After `ctl node review`, use
+`sh ctl node prepare-identity HOP EXIT PORT REVISION ROUTE` to deliver
+the target's invitation to an online managed entry. The entry generates
+its private key, stores the new certificate in a separate directory and
+checks TLS to the target gateway before acknowledging preparation.
+Setup displays the prepared destination. The same listener can now
+forward both TLS hostnames. Existing connections stay on their original
+path. Apply checks the prepared identity through the public entry before
+publishing the route.
+
+A new relay needs only the TLS hostname of its selected exit. If you plan
+to move a running relay between exits on the same entry port, both names
+need to reach it during the switch.
+
+With standalone Docker, both hostnames reach the relay on the published
+port. If Traefik owns that port, its TCP passthrough rule must match both
+exact hostnames and send them to the same relay. When deploying a managed
+entry, use **Additional TLS hostnames** to include planned destinations.
+For an existing Traefik entry, update its routing configuration before
+Apply. The relay has no access to the Traefik configuration.

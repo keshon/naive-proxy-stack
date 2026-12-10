@@ -351,6 +351,8 @@ button:disabled { cursor: not-allowed; }
 [data-panel-graph] .graph-protocols { color: var(--muted); line-height: 1.3; }
 #graph-node-connections:empty { display: none; }
 #graph-node-connections:empty + .impact { border-top: 0; }
+#graph-node-connections:empty + #graph-relay-control[hidden] + .impact { border-top: 0; }
+.graph-relay-control { margin-bottom: 12px; }
 [data-panel-graph] .route-heading { align-items: center; }
 [data-panel-graph] .route-heading strong { min-width: 0; overflow-wrap: anywhere; }
 [data-panel-graph] .route-heading button { flex: none; }

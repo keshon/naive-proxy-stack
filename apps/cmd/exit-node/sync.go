@@ -2,30 +2,17 @@ package main
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
-	"fmt"
-	"io"
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"time"
 
 	"naive-proxy-stack/internal/exit"
 	"naive-proxy-stack/internal/nodepolicy"
 )
 
-type policySource struct {
-	URL       *url.URL
-	Token     string
-	Dir       string
-	Node      string
-	Key       ed25519.PublicKey
-	RelayPort uint16
-}
-
-func syncPolicies(ctx context.Context, interval time.Duration, source policySource, protocols []exit.Protocol) {
+func syncPolicies(ctx context.Context, interval time.Duration, source nodepolicy.Source, protocols []exit.Protocol) {
 	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
@@ -56,7 +43,7 @@ func syncPolicies(ctx context.Context, interval time.Duration, source policySour
 			}
 		}
 
-		snapshot, err := source.fetch(ctx, client, applied)
+		snapshot, err := source.Fetch(ctx, client, applied)
 		if err != nil {
 			log.Printf("sync exit policy: %v", err)
 		}
@@ -67,32 +54,6 @@ func syncPolicies(ctx context.Context, interval time.Duration, source policySour
 			timer.Reset(interval)
 		}
 	}
-}
-
-func (s policySource) fetch(ctx context.Context, client *http.Client, applied uint64) (nodepolicy.Snapshot, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, s.URL.String(), nil)
-	if err != nil {
-		return nodepolicy.Snapshot{}, errors.New("invalid policy request")
-	}
-	request.Header.Set("Authorization", "Bearer "+s.Token)
-	request.Header.Set("X-Applied-Policy", fmt.Sprint(applied))
-	if s.RelayPort != 0 {
-		request.Header.Set("X-Relay-Gateway-Port", fmt.Sprint(s.RelayPort))
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		return nodepolicy.Snapshot{}, errors.New("policy master unavailable")
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return nodepolicy.Snapshot{}, fmt.Errorf("policy master returned HTTP %d", response.StatusCode)
-	}
-
-	signed, err := io.ReadAll(io.LimitReader(response.Body, nodepolicy.MaxSnapshot+1))
-	if err != nil {
-		return nodepolicy.Snapshot{}, err
-	}
-	return nodepolicy.Apply(s.Dir, s.Node, s.Key, signed)
 }
 
 func startHysteriaAuth(address string, handler http.Handler) (func(), error) {

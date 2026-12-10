@@ -25,13 +25,25 @@ func ValidRoute(route string) bool {
 type Store string
 
 type Invitation struct {
-	Route   string    `json:"route"`
-	Expires time.Time `json:"expires"`
+	Route      string    `json:"route"`
+	Expires    time.Time `json:"expires"`
+	Replaces   string    `json:"replaces,omitempty"`
+	Generation string    `json:"generation,omitempty"`
 }
 
 type Peer struct {
-	Route string `json:"route"`
-	Key   string `json:"key"`
+	Route       string          `json:"route"`
+	Key         string          `json:"key"`
+	Replacement *keyReplacement `json:"replacement,omitempty"`
+}
+
+type keyReplacement struct {
+	Generation string    `json:"generation"`
+	Expires    time.Time `json:"expires"`
+}
+
+func (p Peer) ReplacementPending(now time.Time) bool {
+	return p.Replacement != nil && now.Before(p.Replacement.Expires)
 }
 
 func (s Store) Invite(route string, now time.Time) (string, error) {
@@ -45,13 +57,39 @@ func (s Store) Invite(route string, now time.Time) (string, error) {
 	if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
+	return s.invite(Invitation{Route: route, Expires: now.Add(10 * time.Minute)})
+}
+
+// InviteReplacement requires the issuer to serialize peer writes.
+func (s Store) InviteReplacement(route string, now time.Time) (string, error) {
+	if !ValidRoute(route) {
+		return "", errors.New("invalid relay route")
+	}
+	peer, err := s.Lookup(Address(route))
+	if err != nil {
+		return "", err
+	}
+	lease := keyReplacement{Generation: rand.Text(), Expires: now.Add(10 * time.Minute)}
+	token, err := s.invite(Invitation{Route: route, Expires: lease.Expires, Replaces: peer.Key, Generation: lease.Generation})
+	if err != nil {
+		return "", err
+	}
+	peer.Replacement = &lease
+	err = writeRecord(s.peerPath(Address(route)), peer, true)
+	if err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+func (s Store) invite(invitation Invitation) (string, error) {
 	secret := make([]byte, 32)
-	_, err = rand.Read(secret)
+	_, err := rand.Read(secret)
 	if err != nil {
 		return "", err
 	}
 	token := hex.EncodeToString(secret)
-	err = publish(s.tokenPath(token), Invitation{Route: route, Expires: now.Add(10 * time.Minute)})
+	err = publish(s.tokenPath(token), invitation)
 	if err != nil {
 		return "", err
 	}
@@ -69,7 +107,8 @@ func (s Store) Claim(token string, now time.Time) (Invitation, error) {
 		return invite, err
 	}
 	err = json.Unmarshal(data, &invite)
-	if err != nil || !ValidRoute(invite.Route) || !now.Before(invite.Expires) {
+	if err != nil || !ValidRoute(invite.Route) || !now.Before(invite.Expires) ||
+		invite.Replaces != "" && !tokenPattern.MatchString(invite.Replaces) {
 		return Invitation{}, errors.New("invalid or expired invitation")
 	}
 	// Only one request can remove this invitation. A failed issuance needs a fresh token.
@@ -78,6 +117,23 @@ func (s Store) Claim(token string, now time.Time) (Invitation, error) {
 		return Invitation{}, err
 	}
 	return invite, nil
+}
+
+// Replace requires the issuer to serialize peer writes.
+func (s Store) Replace(invite Invitation, publicKey []byte) error {
+	if !ValidRoute(invite.Route) {
+		return errors.New("invalid relay route")
+	}
+	address := Address(invite.Route)
+	peer, err := s.Lookup(address)
+	if err != nil {
+		return err
+	}
+	if peer.Key != invite.Replaces || peer.Key == digest(publicKey) ||
+		!peer.ReplacementPending(time.Now()) || peer.Replacement.Generation != invite.Generation {
+		return errors.New("relay key changed or replacement invitation is no longer current")
+	}
+	return writeRecord(s.peerPath(address), Peer{Route: invite.Route, Key: digest(publicKey)}, true)
 }
 
 func (s Store) Register(route string, publicKey []byte) error {
@@ -162,6 +218,10 @@ func digest(data []byte) string {
 }
 
 func publish(path string, value any) error {
+	return writeRecord(path, value, false)
+}
+
+func writeRecord(path string, value any, replace bool) error {
 	dir := filepath.Dir(path)
 	err := os.MkdirAll(dir, 0o700)
 	if err != nil {
@@ -179,6 +239,9 @@ func publish(path string, value any) error {
 	}
 	if closeErr != nil {
 		return closeErr
+	}
+	if replace {
+		return os.Rename(file.Name(), path)
 	}
 	return os.Link(file.Name(), path)
 }

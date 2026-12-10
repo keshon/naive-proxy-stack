@@ -129,6 +129,7 @@
                 </header>
                 <div class="drawer-body bm-scroll" tabindex="0" aria-label="Node connections and routes">
                   <dl class="change" id="graph-node-connections"></dl>
+                  <div class="graph-relay-control" id="graph-relay-control" hidden></div>
                   <section class="impact">
                     <h4>Configured routes <span id="graph-route-count"></span></h4>
                     <p class="heading-note" id="graph-routes-empty" hidden>No configured routes use this node.</p>
@@ -245,6 +246,28 @@
     <div class="dlg-foot">
       <button class="btn" type="button" id="exit-close">Close</button>
       <button class="btn primary" type="submit" id="exit-register">Register exit</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="relay-node-dialog" aria-labelledby="relay-node-title">
+  <form id="relay-node-form">
+    <h2 id="relay-node-title">Register relay</h2>
+    <p id="relay-node-route"></p>
+    <div id="relay-node-fields" class="route-form-fields">
+      <label>Node ID<input id="relay-node-id" required autocomplete="off" maxlength="63" pattern="[a-z][a-z0-9-]*"></label>
+      <label>Current upstream<input id="relay-node-upstream" required placeholder="exit.example.com:17442" autocomplete="off"></label>
+    </div>
+    <div id="relay-node-install" class="route-review" hidden>
+      <section>
+        <p>Save the public key in the entry's key volume and pass these settings to its container. The token is shown once.</p>
+        <pre id="relay-node-settings" tabindex="0"></pre>
+        <button class="btn" type="button" id="relay-node-copy">Copy settings</button>
+      </section>
+    </div>
+    <p id="relay-node-error" class="err" role="alert"></p>
+    <div class="dlg-foot">
+      <button class="btn" type="button" id="relay-node-close">Close</button>
+      <button class="btn primary" type="submit" id="relay-node-register">Register relay</button>
     </div>
   </form>
 </dialog>

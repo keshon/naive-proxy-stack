@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
@@ -45,11 +46,16 @@ func parseRoots(bundle []byte) (*x509.CertPool, error) {
 	return roots, nil
 }
 
-func reloadTLS(active *atomic.Pointer[tls.Config], mode, cert, key, ca string, interval time.Duration) {
+func reloadTLS(ctx context.Context, active *atomic.Pointer[tls.Config], mode, cert, key, ca string, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	var lastError string
-	for range ticker.C {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 		err := refreshTLS(active, mode, cert, key, ca)
 		if err == nil {
 			lastError = ""

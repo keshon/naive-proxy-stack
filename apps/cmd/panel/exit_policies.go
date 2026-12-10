@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"naive-proxy-stack/internal/nodepolicy"
 )
@@ -29,16 +31,33 @@ type exitPolicies struct {
 	registry   string
 	publicHost string
 	key        ed25519.PrivateKey
+	staged     *stagedReconnect
+	seen       map[string]time.Time
+}
+
+const nodeFreshness = 45 * time.Second
+
+type stagedReconnect struct {
+	exitID  string
+	grants  map[string]string
+	routes  []string
+	version uint64
 }
 
 type registeredExit struct {
-	TokenHash    string
-	Logins       []string
-	Applied      uint64
-	Published    uint64
-	RelayPort    uint16
-	RelayVersion uint64
-	RelayControl string
+	TokenHash            string
+	Logins               []string
+	Applied              uint64
+	Published            uint64
+	RelayPort            uint16
+	RelayVersion         uint64
+	RelayControl         string
+	Relay                *nodepolicy.RelayConfig
+	PublishedUpstream    string
+	AppliedUpstream      string
+	PublishedPreparation string
+	PreparedFor          string
+	PreparationExpires   time.Time
 }
 
 func configureExitPolicies(root, keyPath, publicHost string) (*exitPolicies, error) {
@@ -63,7 +82,7 @@ func configureExitPolicies(root, keyPath, publicHost string) (*exitPolicies, err
 
 func (p *exitPolicies) register(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if !exitID.MatchString(id) {
+	if !exitID.MatchString(id) || id == "local" {
 		http.Error(w, "Invalid exit ID.", http.StatusBadRequest)
 		return
 	}
@@ -95,15 +114,21 @@ func (p *exitPolicies) register(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unknown or duplicate user.", http.StatusBadRequest)
 		return
 	}
+	p.issueRegistration(w, id, registeredExit{Logins: logins})
+}
+
+// issueRegistration runs under the registry lock and publishes a new identity once.
+func (p *exitPolicies) issueRegistration(w http.ResponseWriter, id string, record registeredExit) {
 	random := make([]byte, 32)
-	_, err = rand.Read(random)
+	_, err := rand.Read(random)
 	if err != nil {
 		http.Error(w, "Could not create an exit token.", http.StatusInternalServerError)
 		return
 	}
 	token := hex.EncodeToString(random)
-	data, err := json.Marshal(registeredExit{TokenHash: hashExitToken(token), Logins: logins})
-	if err != nil || nodepolicy.WritePrivate(path, data) != nil {
+	record.TokenHash = hashExitToken(token)
+	data, err := json.Marshal(record)
+	if err != nil || nodepolicy.WritePrivate(p.registration(id), data) != nil {
 		http.Error(w, "Could not register the exit.", http.StatusInternalServerError)
 		return
 	}
@@ -121,19 +146,38 @@ func (p *exitPolicies) register(w http.ResponseWriter, r *http.Request) {
 }
 
 type exitStatus struct {
-	ID        string `json:"id"`
-	Applied   uint64 `json:"applied"`
-	Published uint64 `json:"published"`
-	RelayPort uint16 `json:"relayPort,omitempty"`
+	ID             string                  `json:"id"`
+	Applied        uint64                  `json:"applied"`
+	Published      uint64                  `json:"published"`
+	RelayPort      uint16                  `json:"relayPort,omitempty"`
+	Online         bool                    `json:"online"`
+	Relay          *nodepolicy.RelayConfig `json:"relay,omitempty"`
+	Pending        bool                    `json:"pending,omitempty"`
+	ActiveUpstream string                  `json:"activeUpstream,omitempty"`
+	PreparingFor   string                  `json:"preparingFor,omitempty"`
+	PreparedFor    string                  `json:"preparedFor,omitempty"`
 }
 
 func (p *exitPolicies) list(w http.ResponseWriter, _ *http.Request) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	files, err := os.ReadDir(p.dir)
+	exits, err := p.statuses()
 	if err != nil {
 		http.Error(w, "Exit registry unavailable.", http.StatusServiceUnavailable)
 		return
+	}
+	exits = slices.DeleteFunc(exits, func(status exitStatus) bool { return status.Relay != nil })
+	writeJSON(w, http.StatusOK, exits)
+}
+
+func (p *exitPolicies) statuses() ([]exitStatus, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.statusesLocked()
+}
+
+func (p *exitPolicies) statusesLocked() ([]exitStatus, error) {
+	files, err := os.ReadDir(p.dir)
+	if err != nil {
+		return nil, err
 	}
 	exits := []exitStatus{}
 	for _, file := range files {
@@ -143,16 +187,29 @@ func (p *exitPolicies) list(w http.ResponseWriter, _ *http.Request) {
 		}
 		record, err := p.load(id)
 		if err != nil {
-			http.Error(w, "Exit registry unavailable.", http.StatusServiceUnavailable)
-			return
+			return nil, err
 		}
-		status := exitStatus{ID: id, Applied: record.Applied, Published: record.Published}
-		if record.RelayVersion > 0 && record.Applied >= record.RelayVersion {
+		status := exitStatus{ID: id, Applied: record.Applied, Published: record.Published, Online: p.online(id)}
+		if record.Relay != nil {
+			// Setup advertises only the route and upstream. Invitations stay on the private policy channel.
+			status.Relay = &nodepolicy.RelayConfig{Route: record.Relay.Route, Upstream: record.Relay.Upstream}
+			status.ActiveUpstream = record.AppliedUpstream
+			status.PreparedFor = record.PreparedFor
+			if record.Relay.Prepare != nil {
+				status.PreparingFor = record.Relay.Prepare.ServerName
+			}
+			status.Pending = record.Relay.Upstream != record.PublishedUpstream || record.Applied != record.Published
+		}
+		if status.Online && record.RelayVersion > 0 && record.Applied >= record.RelayVersion {
 			status.RelayPort = record.RelayPort
 		}
 		exits = append(exits, status)
 	}
-	writeJSON(w, http.StatusOK, exits)
+	return exits, nil
+}
+
+func (p *exitPolicies) online(id string) bool {
+	return time.Since(p.seen[id]) <= nodeFreshness
 }
 
 func (p *exitPolicies) status(w http.ResponseWriter, r *http.Request) {
@@ -189,6 +246,25 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Forbidden.", http.StatusForbidden)
 		return
 	}
+	if record.Relay != nil {
+		ack, _ := strconv.ParseUint(r.Header.Get("X-Applied-Policy"), 10, 64)
+		plan := record.Relay.Prepare
+		if plan != nil && record.PublishedPreparation == plan.ID && ack == record.Published && ack > 0 {
+			record.PreparedFor = plan.ServerName
+			record.Relay.Prepare = nil
+		} else if plan != nil && !time.Now().Before(record.PreparationExpires) {
+			record.Relay.Prepare = nil
+		}
+		if plan != nil && record.Relay.Prepare == nil {
+			data, err := json.Marshal(record)
+			if err != nil || nodepolicy.WritePrivate(p.registration(id), data) != nil {
+				http.Error(w, "Could not save the relay preparation result.", http.StatusServiceUnavailable)
+				return
+			}
+		}
+		p.publish(w, r, record, nodepolicy.Snapshot{Node: id, Relay: record.Relay}, 0, nil)
+		return
+	}
 	rows, err := os.ReadFile(p.registry)
 	if err != nil {
 		http.Error(w, "Registry unavailable.", http.StatusServiceUnavailable)
@@ -200,7 +276,6 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	port, _ := strconv.ParseUint(r.Header.Get("X-Relay-Gateway-Port"), 10, 16)
-	portChanged := record.RelayPort != uint16(port)
 	if port != 0 && record.RelayControl == "" {
 		var secret [32]byte
 		_, err = rand.Read(secret[:])
@@ -211,6 +286,19 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		record.RelayControl = hex.EncodeToString(secret[:])
 	}
 	route := routes[id]
+	stage := p.staged
+	if stage != nil && stage.exitID == id && port != 0 && route.ID != "" {
+		route.RelayMembers = maps.Clone(route.RelayMembers)
+		if route.RelayMembers == nil {
+			route.RelayMembers = make(map[string]string)
+		}
+		maps.Copy(route.RelayMembers, stage.grants)
+		for _, routeID := range stage.routes {
+			if !slices.Contains(route.Relays, routeID) {
+				route.Relays = append(route.Relays, routeID)
+			}
+		}
+	}
 	registry := string(rows)
 	if route.ID == "" {
 		registry = filterExitRegistry(registry, record.Logins)
@@ -220,20 +308,49 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		snapshot.RelayControl = record.RelayControl
 		snapshot.RelayRoutes = route.Relays
 	}
+	p.publish(w, r, record, snapshot, uint16(port), stage)
+}
+
+func (p *exitPolicies) publish(w http.ResponseWriter, r *http.Request, record registeredExit, snapshot nodepolicy.Snapshot, port uint16, stage *stagedReconnect) {
+	id := snapshot.Node
+	portChanged := record.RelayPort != port
 	signed, version, err := nodepolicy.UpdateSnapshot(filepath.Join(p.dir, id+".policy"), snapshot, p.key)
 	if err != nil {
 		http.Error(w, "Could not publish exit policy.", http.StatusServiceUnavailable)
 		return
 	}
 	ack, err := strconv.ParseUint(r.Header.Get("X-Applied-Policy"), 10, 64)
+	previousVersion, previousUpstream := record.Published, record.PublishedUpstream
 	changed := record.Published != version || portChanged
+	if snapshot.Relay != nil {
+		preparation := ""
+		if snapshot.Relay.Prepare != nil {
+			preparation = snapshot.Relay.Prepare.ID
+		}
+		if record.PublishedPreparation != preparation {
+			record.PublishedPreparation = preparation
+			changed = true
+		}
+	}
+	if snapshot.Relay != nil && record.PublishedUpstream != snapshot.Relay.Upstream {
+		record.PublishedUpstream = snapshot.Relay.Upstream
+		changed = true
+	}
 	record.Published = version
-	record.RelayPort = uint16(port)
+	record.RelayPort = port
 	if portChanged {
 		record.RelayVersion = version
 	}
 	if err == nil && ack <= version && ack > record.Applied {
 		record.Applied = ack
+		if snapshot.Relay != nil {
+			switch ack {
+			case version:
+				record.AppliedUpstream = snapshot.Relay.Upstream
+			case previousVersion:
+				record.AppliedUpstream = previousUpstream
+			}
+		}
 		changed = true
 	}
 	if changed {
@@ -241,6 +358,16 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		if err != nil || nodepolicy.WritePrivate(p.registration(id), data) != nil {
 			http.Error(w, "Could not save exit acknowledgement.", http.StatusServiceUnavailable)
 			return
+		}
+	}
+	if p.seen == nil {
+		p.seen = make(map[string]time.Time)
+	}
+	p.seen[id] = time.Now()
+	if stage != nil && stage.exitID == id {
+		stage.version = 0
+		if port != 0 && len(snapshot.RelayRoutes) > 0 {
+			stage.version = version
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")

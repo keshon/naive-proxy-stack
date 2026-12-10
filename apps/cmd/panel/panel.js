@@ -47,8 +47,9 @@ const api = {
   list: () => request('details'),
   setup: () => request('setup'),
   transportProfiles: name => request(userPath(name) + '/transport-profiles', {}),
-  exits: () => request('setup/exits'),
   registerExit: (id, users) => request('setup/exits/' + encodeURIComponent(id), { users }),
+  registerRelay: (id, route, upstream) => request('setup/relays/' + encodeURIComponent(id), { route, upstream }),
+  setRelayUpstream: (id, expected, upstream) => request('setup/relays/' + encodeURIComponent(id) + '/upstream', { expected, upstream }),
   saveRoute: draft => request('setup/routes', draft),
   reconnect: (action, draft) => request('setup/reconnect/' + action, draft),
   renameNode: (id, label) => request('setup/node-label', { id, label }),
@@ -127,7 +128,7 @@ function showSession(active) {
     }
     $('#toast').classList.remove('show');
     $('#toast').textContent = '';
-    for (const id of ['#dlg', '#link-dialog', '#profiles-dialog', '#route-dialog', '#reconnect-dialog', '#user-routes-dialog', '#add-node-dialog', '#exit-route-dialog', '#exit-dialog']) {
+    for (const id of ['#dlg', '#link-dialog', '#profiles-dialog', '#route-dialog', '#reconnect-dialog', '#user-routes-dialog', '#add-node-dialog', '#exit-route-dialog', '#exit-dialog', '#relay-node-dialog']) {
       const dialog = $(id);
       if (dialog.open) {
         if (id === '#dlg') $('#dlgCancel').click();
@@ -172,10 +173,8 @@ async function showView(view) {
   try {
     const config = await api.setup();
     if (request !== setupRequest || !signedIn) return;
-    setupConfig = config;
-    renderTopology(config);
+    applySetup(config);
     $('#add-node').disabled = false;
-    void loadExits(request);
     status.textContent = '';
   } catch {
     if (request === setupRequest && signedIn) showUnavailable('setup');
@@ -184,30 +183,31 @@ async function showView(view) {
 
 let registeredExits = [];
 let availableExits = [];
-const nodeLabel = (config, key, fallback) => config.nodeLabels?.[key] ?? fallback;
+const nodeLabel = (config, key, fallback) => config.nodes.find(node => node.id === key)?.name ?? fallback;
 
-async function loadExits(request = setupRequest) {
-  const status = $('#exit-status');
+function applySetup(config) {
+  setupConfig = config;
+  registeredExits = config.nodes.flatMap(node => node.role === 'exit' && node.policy ? [node.policy] : []);
+  availableExits = config.nodes.filter(node => node.role === 'exit' && node.policy && !node.address).map(node => node.policy);
+  $('#add-exit').hidden = !config.nodeRegistration;
+  $('#add-exit').disabled = Boolean(config.nodeStatusUnavailable);
+  $('#refresh-exits').hidden = !config.nodeRegistration;
+  $('#add-exit-route').hidden = availableExits.length === 0;
+  $('#exit-status').textContent = config.nodeStatusUnavailable ? 'Could not refresh node status.' : '';
+  renderTopology(config);
+}
+
+async function refreshNodes() {
+  const current = ++setupRequest;
   try {
-    const exits = await api.exits();
-    if (request !== setupRequest || !signedIn || !setupConfig) return;
-    registeredExits = exits;
-    $('#add-exit').hidden = false;
-    $('#refresh-exits').hidden = false;
-    const attached = new Set(setupConfig.routes.map(route => route.exitId));
-    availableExits = registeredExits.filter(exit => !attached.has(exit.id));
-    $('#add-exit-route').hidden = availableExits.length === 0;
-    status.textContent = '';
-    renderTopology(setupConfig);
-  } catch (error) {
-    if (request !== setupRequest) return;
-    $('#add-exit').hidden = error.status === 404;
-    $('#refresh-exits').hidden = error.status === 404;
-    status.textContent = error.status === 404 ? '' : 'Could not refresh node status.';
+    const config = await api.setup();
+    if (current === setupRequest && signedIn && setupConfig) applySetup(config);
+  } catch {
+    if (current === setupRequest && signedIn) $('#exit-status').textContent = 'Could not refresh node status.';
   }
 }
 
-$('#refresh-exits').addEventListener('click', () => void loadExits());
+$('#refresh-exits').addEventListener('click', () => void refreshNodes());
 const addNodeDialog = $('#add-node-dialog');
 $('#add-node').addEventListener('click', () => addNodeDialog.showModal());
 $('#add-exit').addEventListener('click', () => {
@@ -286,7 +286,7 @@ $('#exit-form').addEventListener('submit', async event => {
     $('#exit-fields').hidden = true;
     button.hidden = true;
     $('#exit-credentials [data-copy-exit]').focus();
-    void loadExits();
+    void refreshNodes();
   } catch (failure) {
     error.textContent = failure.message;
   } finally {
@@ -348,15 +348,107 @@ $('#exit-route-form').addEventListener('submit', async event => {
 function renderTopology(config) {
   const routes = configuredRoutes(config);
   $('[data-route-action=extend]').disabled = !routes.some(route => route.hops.length);
-  topology.set(config, registeredExits, routes);
+  topology.set(config, routes);
+}
+
+const relayNodeDialog = $('#relay-node-dialog');
+let registeringRoute;
+let relayDialogRevision = 0;
+
+function openRelayRegistration(address) {
+  const route = configuredRoutes(setupConfig).find(candidate => candidate.hops[0] === address);
+  if (!route) return;
+  registeringRoute = route.id;
+  relayDialogRevision++;
+  $('#relay-node-route').textContent = route.label + ' at ' + address;
+  $('#relay-node-id').value = route.id + '-entry';
+  $('#relay-node-upstream').value = route.hops[1] ?? '';
+  $('#relay-node-fields').hidden = false;
+  $('#relay-node-install').hidden = true;
+  $('#relay-node-register').hidden = false;
+  $('#relay-node-register').disabled = false;
+  $('#relay-node-error').textContent = '';
+  relayNodeDialog.showModal();
+}
+
+$('#relay-node-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const generation = relayDialogRevision;
+  const button = $('#relay-node-register');
+  const error = $('#relay-node-error');
+  error.textContent = '';
+  button.disabled = true;
+  try {
+    const node = await api.registerRelay($('#relay-node-id').value.trim(), registeringRoute, $('#relay-node-upstream').value.trim());
+    if (generation !== relayDialogRevision || !relayNodeDialog.open) return;
+    $('#relay-node-settings').textContent = [
+      `NODE_POLICY_ID=${node.id}`,
+      `NODE_POLICY_URL=${node.policyURL}`,
+      `NODE_POLICY_TOKEN=${node.token}`,
+      'NODE_POLICY_KEY=/keys/node-policy.key',
+      'NODE_POLICY_STATE=/keys/policy',
+      '',
+      'node-policy.key',
+      node.publicKey,
+    ].join('\n');
+    $('#relay-node-fields').hidden = true;
+    $('#relay-node-install').hidden = false;
+    button.hidden = true;
+    $('#relay-node-copy').focus();
+    void refreshNodes();
+  } catch (failure) {
+    if (generation === relayDialogRevision) error.textContent = failure.message;
+  } finally {
+    if (generation === relayDialogRevision) button.disabled = false;
+  }
+});
+$('#relay-node-copy').addEventListener('click', async () => {
+  const settings = $('#relay-node-settings');
+  try {
+    await navigator.clipboard.writeText(settings.textContent);
+    toast('Relay settings copied');
+  } catch {
+    const range = document.createRange();
+    range.selectNodeContents(settings);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+  }
+});
+$('#relay-node-close').addEventListener('click', () => relayNodeDialog.close());
+relayNodeDialog.addEventListener('close', () => {
+  relayDialogRevision++;
+  $('#relay-node-settings').textContent = '';
+});
+
+async function changeRelayUpstream(id) {
+  const node = setupConfig.nodes.find(node => node.policy?.id === id && node.policy?.relay);
+  if (!node) return;
+  const expected = node.policy.relay.upstream;
+  const upstream = await ask({
+    title: 'Change relay upstream', desc: 'The relay checks the new address before using it for new connections.',
+    field: 'Upstream address', value: expected, ok: 'Publish', validate: value => value ? '' : 'Enter an upstream address.',
+  });
+  if (!upstream || upstream === expected) return;
+  try {
+    await api.setRelayUpstream(id, expected, upstream);
+    await refreshNodes();
+    toast('Relay configuration published');
+  } catch (error) {
+    toast(error.message);
+  }
 }
 
 const reconnectDialog = $('#reconnect-dialog');
 let reconnectHop;
 let reconnectPlan;
+let reconnectRequest = 0;
+let reconnectApplying = false;
 
 function resetReconnect() {
+  reconnectRequest++;
   reconnectPlan = null;
+  $('#reconnect-exit').disabled = false;
+  $('#reconnect-submit').disabled = !$('#reconnect-exit').options.length;
   $('#reconnect-review').replaceChildren();
   $('#reconnect-review').hidden = true;
   $('#reconnect-submit').textContent = 'Review';
@@ -381,21 +473,6 @@ function openReconnect(hop) {
 
 function renderReconnect(plan, draft) {
   const review = $('#reconnect-review');
-  const transitPort = $('#reconnect-port').value;
-  const mapped = plan.routes.map(route => route.hops.map((hop, index) =>
-    index === 0 ? hop : hop.split(':')[0] + ':' + transitPort));
-  const entries = new Set(plan.routes.map(route => route.hops[0]));
-  const nextHop = new Map();
-  for (const path of mapped) {
-    for (const [index, hop] of path.entries()) {
-      if (index === 0) continue;
-      const downstream = path[index + 1] ?? plan.gateway;
-      if (entries.has(hop) || nextHop.has(hop) && nextHop.get(hop) !== downstream) {
-        throw new Error('Choose a transit port that keeps the relay paths separate.');
-      }
-      nextHop.set(hop, downstream);
-    }
-  }
   const list = path => ['Device', ...path].map(hop => `<li>${esc(hop)}</li>`).join('');
   const cards = plan.routes.map(route => `
     <section>
@@ -403,6 +480,9 @@ function renderReconnect(plan, draft) {
       <small class="mono">${esc(route.id)}</small>
       <p>Current path</p><ol class="route-order">${list(route.before)}</ol>
       <p>After Apply</p><ol class="route-order">${list(route.after)}</ol>
+      ${!plan.ready && setupConfig.nodes.some(node => node.policy?.online && node.policy?.relay?.route === route.id)
+        ? `<button class="btn sm" type="button" data-prepare-identity="${esc(route.id)}">Prepare identity on relay</button>
+           <p data-prepare-status role="status"></p>` : ''}
     </section>`).join('');
   review.innerHTML = `
     <h3>Affected routes (${plan.routes.length})</h3>
@@ -414,16 +494,30 @@ function renderReconnect(plan, draft) {
         <details><summary>Deployment commands</summary><div data-reconnect-commands></div></details>
       </section>`}`;
   review.hidden = false;
+  for (const button of review.querySelectorAll('[data-prepare-identity]')) {
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      const status = button.nextElementSibling;
+      try {
+        await api.reconnect('prepare-identity', { ...draft, revision: plan.revision, route: button.dataset.prepareIdentity });
+        status.textContent = 'Identity preparation queued. The current route is still active.';
+      } catch (error) {
+        status.textContent = error.message;
+        button.disabled = false;
+      }
+    });
+  }
   if (plan.ready) return;
   const commands = review.querySelector('[data-reconnect-commands]');
   const transport = new Set();
-  plan.routes.forEach((route, index) => {
+  plan.routes.forEach(route => {
     const enrollment = {
       ...setupConfig.enrollment, route: route.id, instanceSuffix: '-to-' + draft.exitId,
       url: 'https://' + plan.host + '/relay-enroll', gateway: plan.gateway, gatewayName: plan.host,
       invite: id => api.reconnect('invite', { ...draft, revision: plan.revision, route: id }),
+      replace: id => api.reconnect('replace', { ...draft, revision: plan.revision, route: id }),
     };
-    renderRelayCommands(commands, mapped[index], plan.host, 'btn', enrollment, transport);
+    renderRelayCommands(commands, route.hops, plan.host, 'btn', enrollment, transport);
   });
 }
 
@@ -432,40 +526,58 @@ $('#reconnect-form').addEventListener('submit', async event => {
   const button = $('#reconnect-submit');
   const exit = $('#reconnect-exit');
   const error = $('#reconnect-error');
-  const draft = { hop: reconnectHop, exitId: exit.value };
+  const port = $('#reconnect-port');
+  const request = ++reconnectRequest;
+  const draft = { hop: reconnectHop, exitId: exit.value, transitPort: port.disabled ? 0 : Number(port.value) };
   error.textContent = '';
   button.disabled = true;
   exit.disabled = true;
   try {
     if (!reconnectPlan) {
       const plan = await api.reconnect('preview', draft);
-      if (!reconnectDialog.open) return;
+      if (!reconnectDialog.open || request !== reconnectRequest) return;
       renderReconnect(plan, draft);
-      reconnectPlan = plan;
+      reconnectPlan = { ...draft, revision: plan.revision };
       button.textContent = 'Apply';
       return;
     }
-    await api.reconnect('apply', { ...draft, revision: reconnectPlan.revision });
+    reconnectApplying = true;
+    $('#reconnect-cancel').disabled = true;
+    port.disabled = true;
+    button.textContent = 'Waiting for exit…';
+    await api.reconnect('apply', reconnectPlan);
+    if (request !== reconnectRequest) return;
     reconnectDialog.close();
     await showView('setup');
-    toast('Relay reconnected. The exit will pick up its policy on the next poll.');
+    toast('Relay reconnected. The exit has acknowledged the new route policy.');
   } catch (failure) {
-    if (reconnectDialog.open) error.textContent = failure.message;
+    if (reconnectDialog.open && request === reconnectRequest) error.textContent = failure.message;
   } finally {
-    button.disabled = false;
-    exit.disabled = false;
+    if (reconnectApplying) {
+      reconnectApplying = false;
+      $('#reconnect-cancel').disabled = false;
+      port.disabled = $('#reconnect-port-field').hidden;
+    }
+    if (request === reconnectRequest) {
+      if (reconnectPlan) button.textContent = 'Apply';
+      button.disabled = false;
+      exit.disabled = false;
+    }
   }
 });
 $('#reconnect-exit').addEventListener('change', resetReconnect);
 $('#reconnect-port').addEventListener('input', resetReconnect);
 $('#reconnect-cancel').addEventListener('click', () => reconnectDialog.close());
+reconnectDialog.addEventListener('cancel', event => {
+  if (reconnectApplying) event.preventDefault();
+});
 reconnectDialog.addEventListener('close', resetReconnect);
 
 const routeDialog = $('#route-dialog');
 let routeEditor;
 let routeDraft;
 
-const editableRoute = route => route.hops.length > 0;
+const editableRoute = route => !setupConfig.enrollment && route.hops.length > 0;
 
 function relayExitChoices(routes) {
   const exits = routes.filter(route => route.host && !route.hops.length &&
@@ -690,6 +802,16 @@ for (const button of document.querySelectorAll('[data-route-action]')) {
 }
 $('#topology').addEventListener('click', event => {
   if (!setupConfig) return;
+  const registration = event.target.closest('[data-register-relay]');
+  if (registration) {
+    openRelayRegistration(registration.dataset.registerRelay);
+    return;
+  }
+  const upstream = event.target.closest('[data-relay-upstream]');
+  if (upstream) {
+    void changeRelayUpstream(upstream.dataset.relayUpstream);
+    return;
+  }
   const reconnect = event.target.closest('[data-reconnect-hop]');
   if (reconnect) {
     openReconnect(reconnect.dataset.reconnectHop);

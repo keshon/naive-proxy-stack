@@ -16,7 +16,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"naive-proxy-stack/internal/enrollment"
@@ -33,11 +35,13 @@ func serveIssuer(listen string, signer signerFiles, store enrollment.Store, life
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /enroll", issuerHandler(signer, store, lifetime, false, rotation))
-	mux.HandleFunc("POST /renew", issuerHandler(signer, store, lifetime, true, rotation))
+	var peerWrites sync.Mutex
+	mux.HandleFunc("POST /enroll", issuerHandler(signer, store, lifetime, false, rotation, exitPolicy, &peerWrites))
+	mux.HandleFunc("POST /renew", issuerHandler(signer, store, lifetime, true, rotation, "", nil))
 	if exitPolicy != "" {
-		mux.HandleFunc("POST /invite/{route}", relayControl(exitPolicy, store, true))
-		mux.HandleFunc("GET /peer/{route}", relayControl(exitPolicy, store, false))
+		mux.HandleFunc("POST /invite/{route}", relayControl(exitPolicy, store, "invite", &peerWrites))
+		mux.HandleFunc("POST /replace/{route}", relayControl(exitPolicy, store, "replace", &peerWrites))
+		mux.HandleFunc("GET /peer/{route}", relayControl(exitPolicy, store, "peer", &peerWrites))
 	}
 	server := http.Server{
 		Addr: listen, Handler: mux, ReadHeaderTimeout: 3 * time.Second,
@@ -46,7 +50,7 @@ func serveIssuer(listen string, signer signerFiles, store enrollment.Store, life
 	return server.ListenAndServe()
 }
 
-func relayControl(dir string, store enrollment.Store, invite bool) http.HandlerFunc {
+func relayControl(dir string, store enrollment.Store, action string, peerWrites *sync.Mutex) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		snapshot, err := nodepolicy.Installed(dir)
 		values := r.Header.Values("Authorization")
@@ -62,8 +66,20 @@ func relayControl(dir string, store enrollment.Store, invite bool) http.HandlerF
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
-		if invite {
-			token, err := store.Invite(route, time.Now())
+		if action == "invite" || action == "replace" {
+			now := time.Now()
+			var token string
+			if action == "replace" {
+				if slices.Contains(snapshot.RelayRoutes, route) {
+					http.Error(w, "The relay route is active on this exit.", http.StatusConflict)
+					return
+				}
+				peerWrites.Lock()
+				token, err = store.InviteReplacement(route, now)
+				peerWrites.Unlock()
+			} else {
+				token, err = store.Invite(route, now)
+			}
 			if err != nil {
 				http.Error(w, "Route already enrolled or invitation unavailable.", http.StatusConflict)
 				return
@@ -71,29 +87,41 @@ func relayControl(dir string, store enrollment.Store, invite bool) http.HandlerF
 			json.NewEncoder(w).Encode(map[string]string{"token": token})
 			return
 		}
+		peerWrites.Lock()
+		defer peerWrites.Unlock()
 		peer, err := store.Lookup(enrollment.Address(route))
 		if err != nil || peer.Route != route {
 			http.NotFound(w, r)
+			return
+		}
+		if peer.ReplacementPending(time.Now()) {
+			http.Error(w, "A replacement key is waiting to enroll.", http.StatusConflict)
 			return
 		}
 		json.NewEncoder(w).Encode(peer)
 	}
 }
 
-func issuerHandler(signer signerFiles, store enrollment.Store, lifetime time.Duration, renew bool, rotation string) http.HandlerFunc {
+func issuerHandler(signer signerFiles, store enrollment.Store, lifetime time.Duration, renew bool, rotation, exitPolicy string, peerWrites *sync.Mutex) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		pair, err := signer.load(time.Now())
 		if err != nil {
 			http.Error(w, "Relay signer unavailable.", http.StatusServiceUnavailable)
 			return
 		}
-		issuer := enrollment.Issuer{Store: store, CA: pair, Lifetime: lifetime}
+		issuer := enrollment.Issuer{Store: store, CA: pair, Lifetime: lifetime, PeerWrites: peerWrites}
 		if renew {
 			if rotation != "" {
 				issuer.Rotation = &enrollment.RotationExchange{Directory: rotation}
 			}
 			issuer.Renew(w, r)
 			return
+		}
+		if exitPolicy != "" {
+			issuer.AllowReplacement = func(route string) bool {
+				snapshot, err := nodepolicy.Installed(exitPolicy)
+				return err == nil && len(snapshot.RelayControl) == 64 && !slices.Contains(snapshot.RelayRoutes, route)
+			}
 		}
 		issuer.ServeHTTP(w, r)
 	}

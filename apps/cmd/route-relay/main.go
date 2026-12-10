@@ -104,16 +104,24 @@ func main() {
 
 	active := new(atomic.Pointer[tls.Config])
 	active.Store(config)
+	upstream := new(atomic.Pointer[string])
+	upstream.Store(target)
 	if *renewal != "" {
-		err = startRenewal(config, active, *route, *target, *cert, *key, *ca, *renewal, *roots, *renewInterval)
+		err = startRenewal(context.Background(), config, active, *route, upstream, *cert, *key, *ca, *renewal, *roots, *renewInterval)
 		if err != nil {
 			log.Fatal(err)
 		}
 	}
 	if *mode == "entry" || *mode == "gateway" {
-		go reloadTLS(active, *mode, *cert, *key, *ca, *reloadInterval)
+		go reloadTLS(context.Background(), active, *mode, *cert, *key, *ca, *reloadInterval)
 	}
-	relay := tcpRelay{exit: *mode != "entry", target: *target, tls: active, route: *route}
+	prepared := new(atomic.Pointer[relayPaths])
+	stopPolicy, err := startRelayPolicy(*mode, *route, *roots, active, upstream, prepared)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer stopPolicy()
+	relay := tcpRelay{exit: *mode != "entry", upstream: upstream, tls: active, route: *route, prepared: prepared}
 	if *mode == "gateway" {
 		relay.store = store
 		if *observations != "" {
@@ -174,7 +182,8 @@ func relayTLS(mode, certPath, keyPath, caPath, serverName, peerKey string) (*tls
 
 type tcpRelay struct {
 	exit         bool
-	target       string
+	upstream     *atomic.Pointer[string]
+	prepared     *atomic.Pointer[relayPaths]
 	tls          *atomic.Pointer[tls.Config]
 	route        string
 	store        enrollment.Store
@@ -210,6 +219,17 @@ func (r tcpRelay) forward(front net.Conn) {
 	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
 	defer cancel()
 	config := r.tls.Load()
+	target := *r.upstream.Load()
+	if !r.exit && r.prepared != nil {
+		paths := r.prepared.Load()
+		if paths != nil {
+			replay, name := clientHello(ctx, front)
+			front = replay
+			if candidate := (*paths)[name]; candidate != nil {
+				target, config = candidate.upstream, candidate.tls.Load()
+			}
+		}
+	}
 	var route string
 	if r.exit {
 		incoming := tls.Server(front, config)
@@ -230,10 +250,10 @@ func (r tcpRelay) forward(front net.Conn) {
 	var upstream net.Conn
 	var err error
 	if r.exit {
-		upstream, err = dialer.DialContext(ctx, "tcp", r.target)
+		upstream, err = dialer.DialContext(ctx, "tcp", target)
 	} else {
 		tlsDialer := tls.Dialer{NetDialer: &dialer, Config: config}
-		upstream, err = tlsDialer.DialContext(ctx, "tcp", r.target)
+		upstream, err = tlsDialer.DialContext(ctx, "tcp", target)
 	}
 	if err != nil {
 		return

@@ -123,7 +123,7 @@ func main() {
 			}()
 			protocols = append(protocols, exit.Protocol{Name: "anytls", Adapter: adapter})
 		}
-		source := policySource{URL: address, Token: token, Dir: *dir, Node: *node, Key: ed25519.PublicKey(key), RelayPort: uint16(*relayPort)}
+		source := nodepolicy.Source{URL: address, Token: token, Dir: *dir, Node: *node, Key: ed25519.PublicKey(key), RelayPort: uint16(*relayPort)}
 		syncPolicies(ctx, *interval, source, protocols)
 	default:
 		log.Fatal("unknown mode")

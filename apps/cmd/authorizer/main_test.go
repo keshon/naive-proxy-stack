@@ -1,13 +1,60 @@
 package main
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"naive-proxy-stack/internal/enrollment"
+	"naive-proxy-stack/internal/nodepolicy"
 )
+
+func TestRelayReadinessRequiresInstalledPolicy(t *testing.T) {
+	const route = "via-relay"
+	peers := enrollment.Store(t.TempDir())
+	err := peers.Register(route, []byte("fixture"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := enrollment.Address(route)
+	peer, err := peers.Lookup(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := t.TempDir()
+	a := authorizer{exitPolicy: state, peers: peers}
+	request := httptest.NewRequest(http.MethodGet, "/relay-ready", nil)
+	request.Header.Set("X-Naive-Ingress", "enrolled:"+address.String())
+	request.Header.Set("X-Naive-Probe-Key", peer.Key)
+	check := func(want string) {
+		t.Helper()
+		result := httptest.NewRecorder()
+		a.relayReady(result, request)
+		if result.Code != http.StatusNoContent || result.Header().Get("X-Naive-Policy-Ready") != want {
+			t.Fatalf("readiness before/after policy: status=%d, header=%q", result.Code, result.Header().Get("X-Naive-Policy-Ready"))
+		}
+	}
+	check("")
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := nodepolicy.Snapshot{Node: "exit-b", RelayRoutes: []string{route}}
+	signed, _, err := nodepolicy.UpdateSnapshot(filepath.Join(state, "candidate"), snapshot, private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = nodepolicy.Apply(state, snapshot.Node, public, signed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("true")
+}
 
 func TestAuthorizationReadsPublishedRegistry(t *testing.T) {
 	dir := t.TempDir()

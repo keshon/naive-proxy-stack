@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"naive-proxy-stack/internal/nodepolicy"
 )
@@ -124,5 +125,138 @@ func TestPanelExitRegistrationAndAutomaticPolicyPublication(t *testing.T) {
 	snapshot, err := nodepolicy.Installed(exit)
 	if err != nil || len(snapshot.RelayControl) != 64 || snapshot.RelayControl != record.RelayControl {
 		t.Fatal("exit did not install its private relay control token")
+	}
+
+	configPath := filepath.Join(state, "routes.conf")
+	config := []byte("# exit-route remote-direct exit-b remote.example.com u1\n")
+	if err = os.WriteFile(configPath, config, 0600); err != nil {
+		t.Fatal(err)
+	}
+	stage := &stagedReconnect{exitID: id, routes: []string{"entry-a"}, grants: map[string]string{"entry-a": "*"}}
+	exits.staged = stage
+	apply("3", 4)
+	record, err = exits.load(id)
+	if err != nil || record.Applied != 3 || stage.version != 4 {
+		t.Fatal("publishing prepared policy must not count as acknowledgement")
+	}
+	apply("4", 4)
+	record, err = exits.load(id)
+	if err != nil || record.Applied != 4 {
+		t.Fatal("exit did not acknowledge the staged policy")
+	}
+	active, err := os.ReadFile(configPath)
+	if err != nil || !bytes.Equal(active, config) {
+		t.Fatal("staging changed the active routes")
+	}
+	exits.staged = nil
+	apply("4", 5)
+	snapshot, err = nodepolicy.Installed(exit)
+	if err != nil || len(snapshot.RelayRoutes) != 0 {
+		t.Fatal("aborting the move kept the staged route active")
+	}
+}
+
+func TestRelayPolicyKeepsAccessRegistryPrivateAndTracksAppliedUpstream(t *testing.T) {
+	dir := t.TempDir()
+	public, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes := &exitPolicies{dir: dir, key: key, registry: filepath.Join(dir, "users")}
+	const id = "relay-server"
+	const token = "relay-only-token"
+	config := &nodepolicy.RelayConfig{Route: "via-a", Upstream: "before.example.test:17442"}
+	record := registeredExit{TokenHash: hashExitToken(token), Relay: config}
+	data, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = os.WriteFile(nodes.registration(id), data, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = os.WriteFile(nodes.registry, []byte("private fixture registry"), 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := t.TempDir()
+	poll := func(ack string) nodepolicy.Snapshot {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, "/exit-policy/"+id, nil)
+		r.SetPathValue("id", id)
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("X-Applied-Policy", ack)
+		r.Header.Set("X-Relay-Gateway-Port", "17442")
+		w := httptest.NewRecorder()
+		nodes.serve(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatalf("poll returned %d", w.Code)
+		}
+		snapshot, err := nodepolicy.Apply(local, id, public, w.Body.Bytes())
+		if err != nil || snapshot.Registry != "" || snapshot.RelayControl != "" || len(snapshot.RelayRoutes) != 0 {
+			t.Fatalf("relay policy included exit data or was invalid: %v", err)
+		}
+		return snapshot
+	}
+	first := poll("0")
+	if first.Version != 1 || first.Relay == nil || *first.Relay != *config {
+		t.Fatal("relay did not receive its initial configuration")
+	}
+	poll("1")
+	update := func(expected string) int {
+		t.Helper()
+		body := strings.NewReader(`{"expected":"` + expected + `","upstream":"after.example.test:17442"}`)
+		r := httptest.NewRequest(http.MethodPost, "/setup/relays/"+id+"/upstream", body)
+		r.SetPathValue("id", id)
+		w := httptest.NewRecorder()
+		nodes.setRelayUpstream(w, r)
+		return w.Code
+	}
+	if update("stale.example.test:17442") != http.StatusConflict || update(config.Upstream) != http.StatusNoContent {
+		t.Fatal("upstream update did not check its expected value")
+	}
+	pending, err := nodes.statuses()
+	if err != nil || len(pending) != 1 || !pending[0].Pending || pending[0].ActiveUpstream != config.Upstream {
+		t.Fatal("desired upstream was displayed as already active")
+	}
+	second := poll("1")
+	if second.Version != 2 || second.Relay.Upstream != "after.example.test:17442" {
+		t.Fatal("relay update did not get a new signed version")
+	}
+	poll("2")
+	applied, err := nodes.statuses()
+	if err != nil || len(applied) != 1 || applied[0].Pending || applied[0].ActiveUpstream != second.Relay.Upstream {
+		t.Fatal("applied upstream did not follow the acknowledgement")
+	}
+
+	record, err = nodes.load(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Relay.Prepare = &nodepolicy.RelayIdentityPlan{ID: "fixture-preparation", Token: "private-invitation", ServerName: "target.example.test"}
+	record.PreparationExpires = time.Now().Add(time.Minute)
+	data, err = json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = os.WriteFile(nodes.registration(id), data, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared := poll("2")
+	if prepared.Version != 3 || prepared.Relay.Prepare == nil || prepared.Relay.Prepare.Token != "private-invitation" {
+		t.Fatal("preparation did not reach the private relay channel")
+	}
+	list, err := nodes.statuses()
+	if err != nil || len(list) != 1 || list[0].Relay.Prepare != nil || list[0].PreparingFor != "target.example.test" {
+		t.Fatal("inventory leaked the invitation or lost the target status")
+	}
+	completed := poll("3")
+	if completed.Version != 4 || completed.Relay.Prepare != nil || completed.Relay.Upstream != second.Relay.Upstream {
+		t.Fatal("acknowledgement retained the invitation or changed the active address")
+	}
+	list, err = nodes.statuses()
+	if err != nil || len(list) != 1 || list[0].PreparedFor != "target.example.test" {
+		t.Fatal("inventory did not report the prepared destination")
 	}
 }

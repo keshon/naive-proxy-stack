@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -16,14 +17,75 @@ type setupRoute struct {
 }
 
 type stackTopology struct {
-	Exit       string            `json:"exit"`
-	Relay      string            `json:"relay"`
-	Ingress    string            `json:"ingress"`
-	Routes     []setupRoute      `json:"routes"`
-	Labels     map[string]string `json:"labels,omitempty"`
-	NodeLabels map[string]string `json:"nodeLabels,omitempty"`
-	Enrollment *relayEnrollment  `json:"enrollment,omitempty"`
-	Revision   string            `json:"-"`
+	Exit                  string            `json:"exit"`
+	Relay                 string            `json:"relay"`
+	Ingress               string            `json:"ingress"`
+	Routes                []setupRoute      `json:"routes"`
+	Labels                map[string]string `json:"labels,omitempty"`
+	NodeLabels            map[string]string `json:"nodeLabels,omitempty"`
+	Enrollment            *relayEnrollment  `json:"enrollment,omitempty"`
+	Nodes                 []setupNode       `json:"nodes"`
+	NodeRegistration      bool              `json:"nodeRegistration"`
+	NodeStatusUnavailable bool              `json:"nodeStatusUnavailable,omitempty"`
+	Revision              string            `json:"-"`
+}
+
+type setupNode struct {
+	ID      string      `json:"id"`
+	Name    string      `json:"name"`
+	Role    string      `json:"role"`
+	Address string      `json:"address,omitempty"`
+	Policy  *exitStatus `json:"policy,omitempty"`
+}
+
+func (t stackTopology) nodes(exits []exitStatus) []setupNode {
+	nodes := map[string]setupNode{
+		"device":     {ID: "device", Name: "Device", Role: "client"},
+		"exit:local": {ID: "exit:local", Name: "Stack exit", Role: "exit", Address: t.Exit + ":443"},
+	}
+	for _, status := range exits {
+		id := "exit:" + status.ID
+		if status.ID != "local" && status.Relay == nil {
+			nodes[id] = setupNode{ID: id, Name: status.ID, Role: "exit", Policy: &status}
+		}
+	}
+	for _, route := range t.Routes {
+		if route.Host != "" {
+			id := "exit:" + route.ExitID
+			node := nodes[id]
+			node.ID, node.Name, node.Role, node.Address = id, route.ExitID, "exit", route.Host+":443"
+			nodes[id] = node
+		}
+		for _, address := range route.Hops {
+			id := "relay:" + address
+			nodes[id] = setupNode{ID: id, Name: "Relay", Role: "relay", Address: address}
+		}
+	}
+	for _, status := range exits {
+		if status.Relay == nil {
+			continue
+		}
+		index := slices.IndexFunc(t.Routes, func(route setupRoute) bool {
+			return route.ID == status.Relay.Route && len(route.Hops) > 0
+		})
+		if index < 0 {
+			continue
+		}
+		id := "relay:" + t.Routes[index].Hops[0]
+		node := nodes[id]
+		node.Policy = &status
+		nodes[id] = node
+	}
+
+	list := make([]setupNode, 0, len(nodes))
+	for _, node := range nodes {
+		if name := t.NodeLabels[node.ID]; name != "" {
+			node.Name = name
+		}
+		list = append(list, node)
+	}
+	slices.SortFunc(list, func(a, b setupNode) int { return strings.Compare(a.ID, b.ID) })
+	return list
 }
 
 func (p *panel) readTopology(ctx context.Context) (stackTopology, error) {

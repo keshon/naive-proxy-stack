@@ -21,16 +21,17 @@ import (
 )
 
 type renewal struct {
-	route, target, endpoint, httpsCA, certPath string
-	active                                     *atomic.Pointer[tls.Config]
-	key                                        crypto.Signer
-	keyPEM                                     []byte
-	caPath, triggerPath                        string
-	lastTrigger                                string
-	current                                    atomic.Pointer[tls.Certificate]
+	route, endpoint, httpsCA, certPath string
+	target                             *atomic.Pointer[string]
+	active                             *atomic.Pointer[tls.Config]
+	key                                crypto.Signer
+	keyPEM                             []byte
+	caPath, triggerPath                string
+	lastTrigger                        string
+	current                            atomic.Pointer[tls.Certificate]
 }
 
-func startRenewal(config *tls.Config, active *atomic.Pointer[tls.Config], route, target, cert, key, ca, endpoint, httpsCA string, interval time.Duration) error {
+func startRenewal(ctx context.Context, config *tls.Config, active *atomic.Pointer[tls.Config], route string, target *atomic.Pointer[string], cert, key, ca, endpoint, httpsCA string, interval time.Duration) error {
 	address, err := url.Parse(endpoint)
 	if err != nil || address.Scheme != "https" || address.Host == "" || address.User != nil {
 		return errors.New("renewal requires an HTTPS endpoint")
@@ -51,19 +52,23 @@ func startRenewal(config *tls.Config, active *atomic.Pointer[tls.Config], route,
 	config.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 		return r.current.Load(), nil
 	}
-	go r.run(interval)
+	go r.run(ctx, interval)
 	return nil
 }
 
-func (r *renewal) run(interval time.Duration) {
+func (r *renewal) run(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
-	for {
+	for ctx.Err() == nil {
 		err := r.check(time.Now())
 		if err != nil {
 			log.Printf("renew relay certificate for %s: %v", r.route, err)
 		}
-		<-ticker.C
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
 }
 
@@ -155,7 +160,7 @@ func (r *renewal) probeDuringRotation(pending bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
 	defer cancel()
 	dialer := tls.Dialer{NetDialer: &net.Dialer{}, Config: r.active.Load()}
-	conn, err := dialer.DialContext(ctx, "tcp", r.target)
+	conn, err := dialer.DialContext(ctx, "tcp", *r.target.Load())
 	if err != nil {
 		return err
 	}

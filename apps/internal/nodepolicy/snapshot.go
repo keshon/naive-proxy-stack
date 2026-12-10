@@ -19,11 +19,27 @@ const MaxSnapshot = 4 << 20
 var nodeName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
 type Snapshot struct {
-	Node         string   `json:"node"`
-	Version      uint64   `json:"version"`
-	Registry     string   `json:"registry"`
-	RelayControl string   `json:"relayControl,omitempty"`
-	RelayRoutes  []string `json:"relayRoutes,omitempty"`
+	Node         string       `json:"node"`
+	Version      uint64       `json:"version"`
+	Registry     string       `json:"registry"`
+	RelayControl string       `json:"relayControl,omitempty"`
+	RelayRoutes  []string     `json:"relayRoutes,omitempty"`
+	Relay        *RelayConfig `json:"relay,omitempty"`
+}
+
+// RelayConfig is applied only by an entry enrolled for Route.
+type RelayConfig struct {
+	Route    string             `json:"route"`
+	Upstream string             `json:"upstream"`
+	Prepare  *RelayIdentityPlan `json:"prepare,omitempty"`
+}
+
+type RelayIdentityPlan struct {
+	ID         string `json:"id"`
+	URL        string `json:"url"`
+	Token      string `json:"token"`
+	Gateway    string `json:"gateway"`
+	ServerName string `json:"serverName"`
 }
 
 type signedSnapshot struct {
@@ -107,7 +123,21 @@ func sign(snapshot Snapshot, key ed25519.PrivateKey) ([]byte, error) {
 }
 
 func samePolicy(a, b Snapshot) bool {
-	return a.Registry == b.Registry && a.RelayControl == b.RelayControl && slices.Equal(a.RelayRoutes, b.RelayRoutes)
+	sameRelay := equalRelayConfig(a.Relay, b.Relay)
+	return sameRelay && a.Registry == b.Registry && a.RelayControl == b.RelayControl && slices.Equal(a.RelayRoutes, b.RelayRoutes)
+}
+
+func equalRelayConfig(a, b *RelayConfig) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	if a.Route != b.Route || a.Upstream != b.Upstream {
+		return false
+	}
+	if a.Prepare == nil || b.Prepare == nil {
+		return a.Prepare == b.Prepare
+	}
+	return *a.Prepare == *b.Prepare
 }
 
 // Installed reads the snapshot already verified by the managed exit agent.
@@ -155,6 +185,15 @@ func verify(data []byte, node string, key ed25519.PublicKey) (Snapshot, error) {
 
 func signedBytes(payload []byte) []byte {
 	return append([]byte("naive-proxy node policy v1\x00"), payload...)
+}
+
+// ReadVerified opens a saved snapshot without changing the node's high-water mark.
+func ReadVerified(path, node string, key ed25519.PublicKey) (Snapshot, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return verify(data, node, key)
 }
 
 // Restore finishes a previously interrupted apply before contacting the master.

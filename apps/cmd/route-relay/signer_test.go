@@ -49,7 +49,7 @@ func TestIssuerUsesAtomicSignerWithoutRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	handler := issuerHandler(files, store, 90*24*time.Hour, true, "")
+	handler := issuerHandler(files, store, 90*24*time.Hour, true, "", "", nil)
 	check := func(want int, root *x509.Certificate) {
 		t.Helper()
 		response := httptest.NewRecorder()

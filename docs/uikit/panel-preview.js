@@ -23,6 +23,36 @@
     { name: 'alice', enabled: true, created: '2026-01-12' },
     { name: 'demo-user', enabled: false, created: '2026-01-15' },
   ];
+  const exits = [{ id: 'remote', relayPort: 17442, applied: 7, published: 7, online: true }];
+  const relays = params.has('managed') ? [{
+    id: 'east-entry', relay: { route: 'relay', upstream: 'proxy.example.com:17442' },
+    activeUpstream: 'proxy.example.com:17442', online: true, applied: 7, published: 7,
+  }] : [];
+  const reconnectPlans = new Map();
+  function setup() {
+    const nodes = new Map([
+      ['device', { id: 'device', name: 'Device', role: 'client' }],
+      ['exit:local', { id: 'exit:local', name: 'Stack exit', role: 'exit', address: topology.exit + ':443' }],
+    ]);
+    for (const policy of exits) {
+      const id = 'exit:' + policy.id;
+      const address = routes.find(route => route.exitId === policy.id)?.host;
+      nodes.set(id, { id, role: 'exit', name: policy.id, address: address && address + ':443', policy });
+    }
+    for (const route of routes) {
+      for (const address of route.hops) {
+        const id = 'relay:' + address;
+        nodes.set(id, { id, role: 'relay', name: 'Relay', address });
+      }
+    }
+    for (const policy of relays) {
+      const route = routes.find(route => route.id === policy.relay.route);
+      const node = nodes.get('relay:' + route?.hops[0]);
+      if (node) node.policy = policy;
+    }
+    for (const node of nodes.values()) node.name = topology.nodeLabels[node.id] ?? node.name;
+    return { ...topology, nodeRegistration: true, nodes: [...nodes.values()] };
+  }
   const reply = (value, status = 200) => Response.json(value, { status });
   const empty = () => new Response(null, { status: 204 });
   const profile = name => ({ link: 'naive+https://preview:example@proxy.example.com:443#' + name });
@@ -38,25 +68,58 @@
     }
     if (path === 'logout') { signedIn = false; return empty(); }
     if (path === 'details') return state === '503' ? new Response('Preview unavailable', { status: 503 }) : reply({ users, routeAccess: true });
-    if (path === 'setup') return reply(topology);
-    if (path === 'setup/exits') return reply([{ id: 'remote', relayPort: 17442, applied: 7, published: 7 }]);
-    if (post && path.startsWith('setup/exits/')) {
-      const id = path.split('/').at(-1);
+    if (path === 'setup') return reply(setup());
+    if (post && path.startsWith('setup/relays/')) {
+      const [, , id, action] = path.split('/');
+      const record = relays.find(node => node.id === id);
+      if (action === 'upstream') {
+        if (!record || record.relay.upstream !== inputData.expected) return new Response('Refresh Setup and retry.', { status: 409 });
+        record.relay.upstream = inputData.upstream;
+        record.pending = true;
+        return empty();
+      }
+      if (record) return new Response('Node already registered.', { status: 409 });
+      relays.push({ id, relay: inputData, online: false, pending: true });
       return reply({ id, policyURL: 'https://proxy.example.com/exit-policy/' + id,
         token: '0'.repeat(64), publicKey: '1'.repeat(64) }, 201);
     }
-    if (path === 'setup/reconnect/preview' || path === 'setup/reconnect/apply') {
+    if (post && path.startsWith('setup/exits/')) {
+      const id = path.split('/').at(-1);
+      if (exits.some(exit => exit.id === id)) return new Response('Exit already registered.', { status: 409 });
+      exits.push({ id, applied: 0, published: 0 });
+      return reply({ id, policyURL: 'https://proxy.example.com/exit-policy/' + id,
+        token: '0'.repeat(64), publicKey: '1'.repeat(64) }, 201);
+    }
+    if (path.startsWith('setup/reconnect/')) {
       const affected = routes.filter(route => route.hops.includes(inputData.hop));
       const paths = affected.map(route => {
         const hops = route.hops.slice(0, route.hops.indexOf(inputData.hop) + 1);
+        for (let i = 1; inputData.transitPort && i < hops.length; i++) {
+          hops[i] = hops[i].replace(/:\d+$/, ':' + inputData.transitPort);
+        }
         return { id: route.id, label: topology.labels[route.id], hops,
           before: [...route.hops, (route.host ?? topology.exit) + ':443'], after: [...hops, host + ':443'] };
       });
+      const signature = JSON.stringify([inputData.hop, inputData.exitId, inputData.transitPort, routes]);
+      if (path.endsWith('/preview')) {
+        const revision = crypto.randomUUID();
+        reconnectPlans.set(revision, signature);
+        return reply({ revision, ready: !params.has('prepare'), host, gateway: host + ':17442', routes: paths });
+      }
+      if (reconnectPlans.get(inputData.revision) !== signature) return new Response('Review the path again.', { status: 409 });
+      if (path.endsWith('/prepare-identity')) {
+        const node = relays.find(node => node.relay.route === inputData.route);
+        if (!node?.online) return new Response('The managed entry is offline.', { status: 409 });
+        node.preparingFor = host;
+        return empty();
+      }
+      if (path.endsWith('/invite') || path.endsWith('/replace')) return reply({ token: '0'.repeat(64) });
       if (path.endsWith('/apply')) {
+        if (params.has('prepare')) return new Response('Prepare the entry before applying the route.', { status: 409 });
+        reconnectPlans.delete(inputData.revision);
         affected.forEach((route, index) => Object.assign(route, { hops: paths[index].hops, host, exitId: 'remote' }));
         return empty();
       }
-      return reply({ revision: 'preview', ready: true, host, gateway: host + ':17442', routes: paths });
     }
     if (path.endsWith('/transport-profiles')) return reply([
       ['naive+https', 443], ['trojan', 18443], ['anytls', 18444], ['hysteria2', 18445],

@@ -145,17 +145,23 @@ routes_topology() {
 }
 
 routes_reconnect() {
-    reconnect_hop=$1 reconnect_exit=$2 expected_revision=$3
+    reconnect_action=$1
+    shift
+    reconnect_hop=$1 reconnect_exit=$2 expected_revision=$3 transit_port=${4:-0}
     case "$reconnect_hop:$reconnect_exit" in *[!0-9.a-z:-]*) die 'Invalid relay or exit ID' ;; esac
+    printf '%s\n' "$transit_port" | grep -Eq '^(0|[1-9][0-9]{0,4})$' &&
+        [ "$transit_port" -le 65535 ] || die 'Invalid transit port'
     revision=$(routes_topology | sha256sum)
     [ "${revision%% *}" = "$expected_revision" ] || die 'Setup changed. Review the affected routes again.'
-    moved=$(printf '%s\n' "$relay_exits" '@routes' "$routes" | awk -v hop="$reconnect_hop" -v target="$reconnect_exit" '
+    moved=$(printf '%s\n' "$relay_exits" '@routes' "$routes" | awk -v hop="$reconnect_hop" -v target="$reconnect_exit" -v port="$transit_port" '
         $0=="@routes" {route=1; next}
         !route && NF {exit_id[$1]=$2; members[$1]=$4; next}
         route && NF {
             path=""
             for (i=2; i<=NF; i++) {
-                path=path " " $i
+                endpoint=$i
+                if (i>2 && port!=0) sub(/:[0-9]+$/, ":" port, endpoint)
+                path=path " " endpoint
                 if ($i!=hop) continue
                 if (exit_id[$1]==target) exit 1
                 print "# relay-exit " $1 " " target " @" ($1 in members ? members[$1] : "*") path
@@ -179,6 +185,10 @@ routes_reconnect() {
         END {print moved}
     ' "$route_file" > "$route_candidate"
     routes_load "$route_candidate"
+    if [ "$reconnect_action" = plan-reconnect ]; then
+        cat "$route_candidate"
+        return
+    fi
     route_exports_dirty=true
     users_generate .state/users
     mv "$route_candidate" .state/routes.conf
