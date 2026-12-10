@@ -187,7 +187,11 @@ button.port:not(:disabled):hover::before, button.port[aria-pressed="true"]::befo
 .route-path { display: flex; flex-wrap: wrap; gap: 3px 6px; list-style: none; padding: 0; margin: 0; color: var(--bm-muted); font-size: 12px; }
 .route-protocols { display: flex; flex-wrap: wrap; gap: 4px; color: var(--bm-muted); font-size: 11px; }
 .route-protocols > span { min-height: 20px; padding-inline: 6px; line-height: 1.2; }
-.route-path li { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.route-path li {
+  display: inline-flex; align-items: center; gap: 5px;
+  flex: 0 0 max-content; min-width: 0; max-width: 100%;
+}
+.route-path li > span { min-width: 0; overflow-wrap: anywhere; }
 .route-path li + li::before {
   content: ""; flex: 0 0 14px; block-size: 12px;
   background: currentColor;
