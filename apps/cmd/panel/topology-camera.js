@@ -34,12 +34,13 @@ function drawTopologyWires(layer, connections, scale, vertical = false) {
       path.setAttribute('class', style);
       wire.append(path);
     }
-    if (label) captions.push({ path: wire.firstElementChild, label });
+    if (label) captions.push({ path: wire.firstElementChild, label, lane, start, end });
     return wire;
   });
   layer.replaceChildren(...wires);
-  for (const { path, label } of captions) {
-    const point = path.getPointAtLength(path.getTotalLength() * .52);
+  for (const { path, label, lane, start, end } of captions) {
+    const point = vertical ? path.getPointAtLength(path.getTotalLength() * .5)
+      : { x: (start.x + end.x) / 2, y: lane ?? (start.y + end.y) / 2 };
     const tag = svg('g');
     tag.setAttribute('class', 'wire-tag');
     tag.setAttribute('transform', `translate(${point.x}, ${point.y - 7})`);

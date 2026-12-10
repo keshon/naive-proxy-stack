@@ -21,7 +21,7 @@ function topologyModel(config, routes) {
       const link = [ordered[index - 1], ordered[index]];
       links.set(JSON.stringify(link), link);
     }
-    return { ...route, ordered, protocols: route.host && !route.hops.length ? 'NaïveProxy, Trojan, AnyTLS, Hysteria 2' : 'NaïveProxy' };
+    return { ...route, ordered, protocols: route.host && !route.hops.length ? ['NaïveProxy', 'Trojan', 'AnyTLS', 'Hysteria 2'] : ['NaïveProxy'] };
   });
 
   const lastColumn = Math.max(0, ...paths.map(route => route.hops.length)) + 1;
@@ -39,6 +39,7 @@ function createPanelTopology(root, { escape, icon }) {
   const canvas = $('#graph-nodes');
   const wires = $('#wires');
   const camera = createTopologyCamera(root);
+  const captionMetrics = document.createElement('canvas').getContext('2d');
   const glyphs = { Client: 'device', Relay: 'relay', Exit: 'server' };
   const elements = new Map();
   const lanes = new Map();
@@ -81,7 +82,7 @@ function createPanelTopology(root, { escape, icon }) {
     const incoming = graph.links.some(([, to]) => to === node.id);
     const outgoing = graph.links.some(([from]) => from === node.id);
     const protocols = new Set(graph.paths.filter(route => route.ordered.includes(node.id))
-      .flatMap(route => route.protocols.split(', ')));
+      .flatMap(route => route.protocols));
     const element = document.createElement('div');
     element.className = 'graph-node';
     element.style.gridArea = `${row} / ${node.column + 1} / span 2`;
@@ -115,6 +116,14 @@ function createPanelTopology(root, { escape, icon }) {
     canvas.style.setProperty('--graph-columns', columnsCount);
     canvas.style.setProperty('--graph-rows', rows * 2);
 
+    const graphGap = parseFloat(getComputedStyle(canvas).getPropertyValue('--graph-gap'));
+    captionMetrics.font = getComputedStyle(wires).getPropertyValue('--wire-caption-font');
+    const entryLabels = graph.paths.filter(route => graph.nodes.get(route.ordered[1]).column === 1);
+    const labelWidth = Math.max(0, ...entryLabels.map(route => captionMetrics.measureText(route.label).width));
+    // Reserve room beside Device without widening every gap in a long chain.
+    const extraSpace = Math.max(0, Math.ceil(labelWidth + 26 - graphGap));
+    canvas.style.setProperty('--graph-label-space', extraSpace + 'px');
+
     elements.clear();
     for (const nodes of columns.values()) {
       nodes.forEach((node, index) => {
@@ -138,13 +147,15 @@ function createPanelTopology(root, { escape, icon }) {
 
   function routeItem(route) {
     const action = route.hops.length && !graph.enrolled ? 'Edit route' : 'Rename profile';
-    const hops = route.ordered.map(id => `<li${id === selected ? ' data-highlight' : ''}>${escape(describe(id))}</li>`);
+    const hops = route.ordered.map(id => `<li><span${id === selected ? ' data-highlight' : ''}>${escape(describe(id))}</span></li>`);
     return `<li>
       <div class="route-heading">
         <strong>${escape(route.label)}</strong>
         <button class="btn sm" type="button" data-route-edit="${escape(route.id)}" aria-label="${action} ${escape(route.label)}">${action}</button>
       </div>
-      <small class="graph-protocols">${escape(route.protocols)}</small>
+      <div class="route-protocols" role="group" aria-label="Protocols">
+        ${route.protocols.map(protocol => `<span>${escape(protocol)}</span>`).join('')}
+      </div>
       <ol class="route-path" aria-label="Full hop order">${hops.join('')}</ol>
     </li>`;
   }
