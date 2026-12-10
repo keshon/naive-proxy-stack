@@ -6,6 +6,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"naive-proxy-stack/internal/exit"
@@ -53,6 +54,29 @@ func syncPolicies(ctx context.Context, interval time.Duration, source nodepolicy
 		} else {
 			timer.Reset(interval)
 		}
+	}
+}
+
+// A master-host exit reads the registry written atomically by ctl and the panel.
+func syncLocalUsers(ctx context.Context, interval time.Duration, registry string, protocols []exit.Protocol) {
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		rows, err := os.ReadFile(registry)
+		if err == nil {
+			reconcile, cancel := context.WithTimeout(ctx, 10*time.Second)
+			err = exit.Apply(reconcile, nodepolicy.Snapshot{Registry: string(rows)}, protocols)
+			cancel()
+		}
+		if err != nil {
+			log.Printf("apply local exit users: %v", err)
+		}
+		timer.Reset(interval)
 	}
 }
 

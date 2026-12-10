@@ -19,12 +19,12 @@ import (
 )
 
 func main() {
-	mode := flag.String("mode", "sync", "sync, publish or serve")
+	mode := flag.String("mode", "sync", "sync, local, publish or serve")
 	node := flag.String("node", "", "stable exit node ID")
 	dir := flag.String("state", ".state", "dedicated exit state directory")
 	source := flag.String("source", "", "authenticated HTTPS policy URL")
 	keyFile := flag.String("key", "", "hex Ed25519 public key for sync or private key for publish")
-	registry := flag.String("registry", ".state/users", "registry file to sign on the master")
+	registry := flag.String("registry", ".state/users", "registry file for local engines or policy publication")
 	version := flag.Uint64("version", 0, "monotonically increasing policy version to publish")
 	listen := flag.String("listen", "127.0.0.1:8093", "policy publisher listen address")
 	cert := flag.String("tls-cert", "", "TLS certificate for publish server or AnyTLS")
@@ -48,13 +48,16 @@ func main() {
 		return
 	}
 
-	raw, err := os.ReadFile(*keyFile)
-	if err != nil {
-		log.Fatal(err)
-	}
-	key, err := hex.DecodeString(strings.TrimSpace(string(raw)))
-	if err != nil {
-		log.Fatal("invalid hex signing key")
+	var key []byte
+	if *mode == "sync" || *mode == "publish" {
+		raw, err := os.ReadFile(*keyFile)
+		if err != nil {
+			log.Fatal(err)
+		}
+		key, err = hex.DecodeString(strings.TrimSpace(string(raw)))
+		if err != nil {
+			log.Fatal("invalid hex signing key")
+		}
 	}
 	switch *mode {
 	case "publish":
@@ -73,7 +76,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-	case "sync":
+	case "sync", "local":
 		address, err := url.Parse(*source)
 		token := os.Getenv("EXIT_NODE_TOKEN")
 		if value := os.Getenv("EXIT_RELAY_PORT"); value != "" && *relayPort == 0 {
@@ -83,14 +86,23 @@ func main() {
 			}
 			*relayPort = uint(port)
 		}
-		if err != nil || address.Scheme != "https" || address.Hostname() == "" || address.User != nil ||
-			address.RawQuery != "" || address.Fragment != "" || token == "" || *interval <= 0 ||
-			len(key) != ed25519.PublicKeySize || *node == "" || *relayPort > 65535 {
+		if *interval <= 0 {
+			log.Fatal("policy polling interval must be positive")
+		}
+		if *mode == "local" && (*registry == "" || *source != "" || *relayPort != 0) {
+			log.Fatal("local mode requires a local registry and does not advertise a relay gateway")
+		}
+		if *mode == "sync" && (err != nil || address.Scheme != "https" || address.Hostname() == "" || address.User != nil ||
+			address.RawQuery != "" || address.Fragment != "" || token == "" ||
+			len(key) != ed25519.PublicKeySize || *node == "" || *relayPort > 65535) {
 			log.Fatal("sync requires a node ID, HTTPS source, bearer token, public key and positive interval")
 		}
-		err = os.MkdirAll(*dir, 0700)
-		if err != nil {
-			log.Fatal(err)
+		if *mode == "sync" {
+			if err := os.MkdirAll(*dir, 0700); err != nil {
+				log.Fatal(err)
+			}
+		} else if _, err := os.Stat(*registry); err != nil {
+			log.Fatal("local exit registry is unavailable")
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 		defer stop()
@@ -122,6 +134,10 @@ func main() {
 				<-waitAnyTLS
 			}()
 			protocols = append(protocols, exit.Protocol{Name: "anytls", Adapter: adapter})
+		}
+		if *mode == "local" {
+			syncLocalUsers(ctx, *interval, *registry, protocols)
+			return
 		}
 		source := nodepolicy.Source{URL: address, Token: token, Dir: *dir, Node: *node, Key: ed25519.PublicKey(key), RelayPort: uint16(*relayPort)}
 		syncPolicies(ctx, *interval, source, protocols)

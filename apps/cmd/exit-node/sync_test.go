@@ -169,3 +169,57 @@ func TestPolicyAckWaitsForEveryEngine(t *testing.T) {
 		}
 	}
 }
+
+type observedLocalUsers chan map[string]string
+
+func (o observedLocalUsers) Apply(ctx context.Context, users map[string]string) error {
+	select {
+	case o <- users:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestLocalExitTracksDirectAccessWithoutRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "users")
+	write := func(registry string) {
+		t.Helper()
+		if err := nodepolicy.WritePrivate(path, []byte(registry)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("direct:u1111111111111111:one:enabled:::direct\nrelay:u2222222222222222:two:enabled:::relay\n")
+	ctx, cancel := context.WithCancel(t.Context())
+	seen := make(observedLocalUsers)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		syncLocalUsers(ctx, time.Millisecond, path, []exit.Protocol{{Name: "fixture", Adapter: seen}})
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	tick := time.NewTimer(3 * time.Second)
+	defer tick.Stop()
+	select {
+	case users := <-seen:
+		if len(users) != 1 || users["u1111111111111111"] != "one" {
+			t.Fatal("local exit did not honor direct route access")
+		}
+	case <-tick.C:
+		t.Fatal("local registry was not applied")
+	}
+	write("direct:u1111111111111111:one:disabled:::direct\nrelay:u2222222222222222:two:enabled:::relay\n")
+	for {
+		select {
+		case users := <-seen:
+			if len(users) == 0 {
+				return
+			}
+		case <-tick.C:
+			t.Fatal("local exit did not revoke the user")
+		}
+	}
+}
