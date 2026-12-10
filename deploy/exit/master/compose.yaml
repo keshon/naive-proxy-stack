@@ -13,7 +13,8 @@ services:
       - -mode=local
       - -registry=/registry/users
       - -trojan-api=trojan:10085
-      - -hysteria-auth-listen=:8092
+      - -hysteria-auth-listen=127.0.0.1:8092
+      - -hysteria-control=http://127.0.0.1:9999
       - -anytls-listen=:18444
       - -anytls-egress=uot:1081
       - -tls-cert=/tls/cert.pem
@@ -22,8 +23,7 @@ services:
       - "${MASTER_STATE_DIR:?Set the master registry directory}:/registry:ro"
       - "${MASTER_CERT_DIR:?Set the issued certificate directory}:/issued:ro"
       - "${MASTER_TLS_DIR:?Set the TLS aliases directory}:/tls:ro"
-    ports: ["${MASTER_TRANSPORT_BIND:-127.0.0.1}:18444:18444/tcp"]
-    networks: [access, ingress]
+    network_mode: service:hysteria
 
   trojan:
     <<: *service
@@ -42,10 +42,12 @@ services:
     image: tobyxdd/hysteria:v2.14.0
     command: [server, -c, /managed/config.yaml]
     volumes:
-      - "../managed/hysteria.yaml:/managed/config.yaml:ro"
+      - "./hysteria.yaml:/managed/config.yaml:ro"
       - "${MASTER_CERT_DIR}:/issued:ro"
       - "${MASTER_TLS_DIR}:/tls:ro"
-    ports: ["${MASTER_TRANSPORT_BIND:-127.0.0.1}:18445:18445/udp"]
+    ports:
+      - "${MASTER_TRANSPORT_BIND:-127.0.0.1}:18444:18444/tcp"
+      - "${MASTER_TRANSPORT_BIND:-127.0.0.1}:18445:18445/udp"
     networks: [access, ingress]
 
   naive:

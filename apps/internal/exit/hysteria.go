@@ -1,25 +1,81 @@
 package exit
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"sync/atomic"
 )
 
 // Hysteria is the HTTP auth endpoint for an official Hysteria server.
 type Hysteria struct {
-	users atomic.Pointer[map[[sha256.Size]byte]string]
+	ControlURL string
+	users      atomic.Pointer[map[[sha256.Size]byte]string]
 }
 
-func (h *Hysteria) Apply(_ context.Context, users map[string]string) error {
+func (h *Hysteria) Apply(ctx context.Context, users map[string]string) error {
 	byPassword := make(map[[sha256.Size]byte]string, len(users))
 	for login, password := range users {
 		digest := sha256.Sum256([]byte(password))
+		if h.ControlURL != "" {
+			// A password replacement gives new sessions a different ID.
+			login += "-" + hex.EncodeToString(digest[:8])
+		}
 		byPassword[digest] = login
 	}
 	h.users.Store(&byPassword)
+	if h.ControlURL == "" {
+		return nil
+	}
+	allowed := make(map[string]bool, len(byPassword))
+	for _, id := range byPassword {
+		allowed[id] = true
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.ControlURL+"/online", nil)
+	if err != nil {
+		return err
+	}
+	response, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	var online map[string]int
+	if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&online) != nil {
+		return errors.New("could not read online Hysteria clients")
+	}
+	var removed []string
+	for id := range online {
+		if !allowed[id] {
+			removed = append(removed, id)
+		}
+	}
+	if len(removed) == 0 {
+		return nil
+	}
+	body, err := json.Marshal(removed)
+	if err != nil {
+		return err
+	}
+	req, err = http.NewRequestWithContext(ctx, http.MethodPost, h.ControlURL+"/kick", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	kicked, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer kicked.Body.Close()
+	if kicked.StatusCode != http.StatusOK {
+		return errors.New("could not disconnect revoked Hysteria clients")
+	}
 	return nil
 }
 

@@ -37,6 +37,7 @@ func main() {
 	trojanAPI := flag.String("trojan-api", "", "private Xray API address for a dedicated Trojan inbound")
 	trojanTag := flag.String("trojan-tag", "trojan", "Xray inbound managed by this exit")
 	xray := flag.String("xray", "xray", "path to the Xray CLI")
+	hysteriaControl := flag.String("hysteria-control", "", "Hysteria traffic API on the shared loopback")
 	hysteriaAuth := flag.String("hysteria-auth-listen", "", "private Hysteria HTTP auth listener")
 	anyTLSListen := flag.String("anytls-listen", "", "AnyTLS listener address")
 	anyTLSEgress := flag.String("anytls-egress", "", "private SOCKS address for AnyTLS egress")
@@ -117,7 +118,10 @@ func main() {
 			protocols = append(protocols, exit.Protocol{Name: "trojan", Adapter: trojan})
 		}
 		if *hysteriaAuth != "" {
-			hysteria := new(exit.Hysteria)
+			if *hysteriaControl != "" && *hysteriaControl != "http://127.0.0.1:9999" {
+				log.Fatal("Hysteria control must use the shared loopback at port 9999")
+			}
+			hysteria := &exit.Hysteria{ControlURL: *hysteriaControl}
 			stopAuth, err := startHysteriaAuth(*hysteriaAuth, hysteria)
 			if err != nil {
 				log.Fatal(err)
