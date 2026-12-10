@@ -13,7 +13,7 @@ import (
 	"naive-proxy-stack/internal/nodepolicy"
 )
 
-func syncPolicies(ctx context.Context, interval time.Duration, source nodepolicy.Source, protocols []exit.Protocol) {
+func syncPolicies(ctx context.Context, interval time.Duration, source nodepolicy.Source, route string, protocols []exit.Protocol) {
 	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
@@ -34,7 +34,7 @@ func syncPolicies(ctx context.Context, interval time.Duration, source nodepolicy
 
 		if desired.Version > 0 {
 			reconcileCtx, stop := context.WithTimeout(ctx, 10*time.Second)
-			err = exit.Apply(reconcileCtx, desired, protocols)
+			err = exit.ApplyRoute(reconcileCtx, desired, route, protocols)
 			stop()
 			if err != nil {
 				log.Printf("apply exit policy %d: %v", desired.Version, err)
@@ -58,7 +58,7 @@ func syncPolicies(ctx context.Context, interval time.Duration, source nodepolicy
 }
 
 // A master-host exit reads the registry written atomically by ctl and the panel.
-func syncLocalUsers(ctx context.Context, interval time.Duration, registry string, protocols []exit.Protocol) {
+func syncLocalUsers(ctx context.Context, interval time.Duration, registry, route string, protocols []exit.Protocol) {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {
@@ -70,7 +70,7 @@ func syncLocalUsers(ctx context.Context, interval time.Duration, registry string
 		rows, err := os.ReadFile(registry)
 		if err == nil {
 			reconcile, cancel := context.WithTimeout(ctx, 10*time.Second)
-			err = exit.Apply(reconcile, nodepolicy.Snapshot{Registry: string(rows)}, protocols)
+			err = exit.ApplyRoute(reconcile, nodepolicy.Snapshot{Registry: string(rows)}, route, protocols)
 			cancel()
 		}
 		if err != nil {

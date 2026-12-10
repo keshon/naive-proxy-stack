@@ -141,7 +141,7 @@ func TestPolicyAckWaitsForEveryEngine(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		syncPolicies(ctx, 10*time.Millisecond, source, protocols)
+		syncPolicies(ctx, 10*time.Millisecond, source, "direct", protocols)
 	}()
 	defer func() {
 		stop()
@@ -195,7 +195,7 @@ func TestLocalExitTracksDirectAccessWithoutRestart(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		syncLocalUsers(ctx, time.Millisecond, path, []exit.Protocol{{Name: "fixture", Adapter: seen}})
+		syncLocalUsers(ctx, time.Millisecond, path, "direct", []exit.Protocol{{Name: "fixture", Adapter: seen}})
 	}()
 	defer func() {
 		cancel()
@@ -222,4 +222,32 @@ func TestLocalExitTracksDirectAccessWithoutRestart(t *testing.T) {
 			t.Fatal("local exit did not revoke the user")
 		}
 	}
+}
+
+func TestRelayRouteGrantIsolatesAndRevokesEngineAccounts(t *testing.T) {
+	engines := []string{"trojan", "anytls", "hysteria2"}
+	registry := "local:u1111111111111111:one:enabled:::direct\n" +
+		"relay:u2222222222222222:two:enabled:::via-a\n" +
+		"other:u3333333333333333:three:enabled:::via-b\n"
+	channels := make([]observedLocalUsers, 0, len(engines))
+	protocols := make([]exit.Protocol, 0, len(engines))
+	for _, engine := range engines {
+		seen := make(observedLocalUsers, 1)
+		channels = append(channels, seen)
+		protocols = append(protocols, exit.Protocol{Name: engine, Adapter: seen})
+	}
+	apply := func(registry string, count int) {
+		t.Helper()
+		if err := exit.ApplyRoute(t.Context(), nodepolicy.Snapshot{Registry: registry}, "via-a", protocols); err != nil {
+			t.Fatal(err)
+		}
+		for i, seen := range channels {
+			users := <-seen
+			if len(users) != count || count > 0 && users["u2222222222222222"] != "two" {
+				t.Fatalf("%s received the wrong access grants", engines[i])
+			}
+		}
+	}
+	apply(registry, 1)
+	apply(strings.Replace(registry, "two:enabled:::via-a", "two:enabled:::via-b", 1), 0)
 }

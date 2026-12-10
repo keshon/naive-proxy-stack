@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -24,6 +25,7 @@ func main() {
 	dir := flag.String("state", ".state", "dedicated exit state directory")
 	source := flag.String("source", "", "authenticated HTTPS policy URL")
 	keyFile := flag.String("key", "", "hex Ed25519 public key for sync or private key for publish")
+	accessRoute := flag.String("access-route", "direct", "route ID whose users may connect to these engines")
 	registry := flag.String("registry", ".state/users", "registry file for local engines or policy publication")
 	version := flag.Uint64("version", 0, "monotonically increasing policy version to publish")
 	listen := flag.String("listen", "127.0.0.1:8093", "policy publisher listen address")
@@ -77,6 +79,9 @@ func main() {
 			log.Fatal(err)
 		}
 	case "sync", "local":
+		if !regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`).MatchString(*accessRoute) {
+			log.Fatal("invalid engine access route")
+		}
 		address, err := url.Parse(*source)
 		token := os.Getenv("EXIT_NODE_TOKEN")
 		if value := os.Getenv("EXIT_RELAY_PORT"); value != "" && *relayPort == 0 {
@@ -136,11 +141,11 @@ func main() {
 			protocols = append(protocols, exit.Protocol{Name: "anytls", Adapter: adapter})
 		}
 		if *mode == "local" {
-			syncLocalUsers(ctx, *interval, *registry, protocols)
+			syncLocalUsers(ctx, *interval, *registry, *accessRoute, protocols)
 			return
 		}
 		source := nodepolicy.Source{URL: address, Token: token, Dir: *dir, Node: *node, Key: ed25519.PublicKey(key), RelayPort: uint16(*relayPort)}
-		syncPolicies(ctx, *interval, source, protocols)
+		syncPolicies(ctx, *interval, source, *accessRoute, protocols)
 	default:
 		log.Fatal("unknown mode")
 	}

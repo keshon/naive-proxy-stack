@@ -22,10 +22,18 @@ type Protocol struct {
 
 // Apply visits every protocol even if one engine is temporarily unavailable.
 func Apply(ctx context.Context, policy nodepolicy.Snapshot, protocols []Protocol) error {
+	return ApplyRoute(ctx, policy, "direct", protocols)
+}
+
+// ApplyRoute reconciles the engines dedicated to one ingress route.
+func ApplyRoute(ctx context.Context, policy nodepolicy.Snapshot, route string, protocols []Protocol) error {
+	if route == "" {
+		return errors.New("an ingress route is required")
+	}
 	if len(protocols) == 0 {
 		return nil
 	}
-	users, err := directUsers(policy.Registry)
+	users, err := routeUsers(policy.Registry, route)
 	if err != nil {
 		return err
 	}
@@ -39,7 +47,7 @@ func Apply(ctx context.Context, policy nodepolicy.Snapshot, protocols []Protocol
 	return errors.Join(failures...)
 }
 
-func directUsers(registry string) (map[string]string, error) {
+func routeUsers(registry, route string) (map[string]string, error) {
 	users := make(map[string]string)
 	passwords := make(map[string]bool)
 	for _, row := range strings.Split(strings.TrimSpace(registry), "\n") {
@@ -59,7 +67,7 @@ func directUsers(registry string) (map[string]string, error) {
 		default:
 			return nil, errors.New("invalid registry record")
 		}
-		if len(fields) == 7 && fields[6] != "" && !slices.Contains(strings.Split(fields[6], ","), "direct") {
+		if len(fields) == 7 && fields[6] != "" && !slices.Contains(strings.Split(fields[6], ","), route) {
 			continue
 		}
 		login, password := fields[1], fields[2]
