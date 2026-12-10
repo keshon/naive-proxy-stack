@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"slices"
 	"strconv"
@@ -32,18 +33,31 @@ func (p *panel) registerRelay(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
 	err := decoder.Decode(&config)
 	if err != nil || decoder.Decode(new(any)) != io.EOF || !exitID.MatchString(id) || id == "local" ||
-		!routeID.MatchString(config.Route) || !validRelayUpstream(config.Upstream) {
-		http.Error(w, "Choose a node ID, route and upstream address.", http.StatusBadRequest)
+		config.Prepare != nil || config.Listener != nil {
+		http.Error(w, "Choose a valid node ID.", http.StatusBadRequest)
 		return
 	}
-	topology, err := p.readTopology(r.Context())
-	if err != nil {
-		http.Error(w, "Could not read the configured routes.", http.StatusServiceUnavailable)
-		return
-	}
-	if !slices.ContainsFunc(topology.Routes, func(route setupRoute) bool { return route.ID == config.Route && len(route.Hops) > 0 }) {
-		http.Error(w, "Choose an existing relay route.", http.StatusConflict)
-		return
+	if config.Address != "" {
+		address, err := netip.ParseAddr(config.Address)
+		if err != nil || !address.Is4() || config.Route != "" || config.Upstream != "" {
+			http.Error(w, "Enter the public IPv4 address for the managed relay.", http.StatusBadRequest)
+			return
+		}
+		config.Route = id
+	} else {
+		if !routeID.MatchString(config.Route) || !validRelayUpstream(config.Upstream) {
+			http.Error(w, "Choose a route and upstream address.", http.StatusBadRequest)
+			return
+		}
+		topology, err := p.readTopology(r.Context())
+		if err != nil {
+			http.Error(w, "Could not read the configured routes.", http.StatusServiceUnavailable)
+			return
+		}
+		if !slices.ContainsFunc(topology.Routes, func(route setupRoute) bool { return route.ID == config.Route && len(route.Hops) > 0 }) {
+			http.Error(w, "Choose an existing relay route.", http.StatusConflict)
+			return
+		}
 	}
 
 	p.exits.mu.Lock()
@@ -59,7 +73,7 @@ func (p *panel) registerRelay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if slices.ContainsFunc(nodes, func(node exitStatus) bool { return node.Relay != nil && node.Relay.Route == config.Route }) {
-		http.Error(w, "This route already has a managed entry.", http.StatusConflict)
+		http.Error(w, "This route or node ID already has a managed entry.", http.StatusConflict)
 		return
 	}
 	p.exits.issueRegistration(w, id, registeredExit{Relay: &config})
@@ -82,6 +96,10 @@ func (p *exitPolicies) setRelayUpstream(w http.ResponseWriter, r *http.Request) 
 	record, err := p.load(id)
 	if err != nil || record.Relay == nil {
 		http.NotFound(w, r)
+		return
+	}
+	if record.Relay.Address != "" {
+		http.Error(w, "This relay has no primary upstream to change.", http.StatusConflict)
 		return
 	}
 	if record.Relay.Upstream != input.Expected && record.Relay.Upstream != input.Upstream {

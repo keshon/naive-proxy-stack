@@ -197,7 +197,7 @@ func (p *exitPolicies) statusesLocked() ([]exitStatus, error) {
 		status := exitStatus{ID: id, Applied: record.Applied, Published: record.Published, Online: p.online(id)}
 		if record.Relay != nil {
 			// Setup advertises only the route and upstream. Invitations stay on the private policy channel.
-			status.Relay = &nodepolicy.RelayConfig{Route: record.Relay.Route, Upstream: record.Relay.Upstream}
+			status.Relay = &nodepolicy.RelayConfig{Route: record.Relay.Route, Upstream: record.Relay.Upstream, Address: record.Relay.Address}
 			status.ActiveUpstream = record.AppliedUpstream
 			status.PreparedFor = record.PreparedFor
 			status.ListenerPorts = record.ListenerPorts

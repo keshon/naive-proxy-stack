@@ -4,7 +4,7 @@ function topologyModel(config, routes) {
   const roleLabels = { client: 'Client', relay: 'Relay', exit: 'Exit' };
   const attached = new Set(routes.map(route => 'exit:' + route.exitId));
   const nodes = new Map(config.nodes.map(node => [node.id, {
-    ...node, type: roleLabels[node.role], column: 0, status: node.policy,
+    ...node, type: roleLabels[node.role], column: node.role === 'relay' ? 1 : 0, status: node.policy,
     unattached: node.role === 'exit' && !attached.has(node.id),
   }]));
   const links = new Map();
@@ -24,7 +24,7 @@ function topologyModel(config, routes) {
     return { ...route, ordered, protocols: route.host && !route.hops.length ? ['NaïveProxy', 'Trojan', 'AnyTLS', 'Hysteria 2'] : ['NaïveProxy'] };
   });
 
-  const lastColumn = Math.max(0, ...paths.map(route => route.hops.length)) + 1;
+  const lastColumn = Math.max(0, ...Array.from(nodes.values(), node => node.column)) + 1;
   for (const node of nodes.values()) {
     if (node.type === 'Exit') node.column = lastColumn;
   }
@@ -191,7 +191,7 @@ function createPanelTopology(root, { escape, icon, configure }) {
         </span>
       </button>
       ${node.type !== 'Client' ? `<span class="port in" data-connected="${incoming}" aria-hidden="true"></span>` : ''}
-      ${outgoing ? '<span class="port out" data-connected="true" aria-hidden="true"></span>' : ''}`;
+      ${outgoing || node.type === 'Relay' ? `<span class="port out" data-connected="${outgoing}" aria-hidden="true"></span>` : ''}`;
     element.querySelector('button').dataset.graphNode = node.id;
     return element;
   }
@@ -291,7 +291,7 @@ function createPanelTopology(root, { escape, icon, configure }) {
       if (graph.reconnect) {
         secondary = `<button type="button" data-reconnect-hop="${escape(node.address)}">Reconnect</button>` + secondary;
       }
-      if (node.status?.relay) {
+      if (node.status?.relay?.upstream) {
         secondary += `<button type="button" data-relay-upstream="${escape(node.status.id)}">Change upstream</button>`;
       } else if (graph.registration && paths.some(route => route.hops[0] === node.address)) {
         secondary += `<button type="button" data-register-relay="${escape(node.address)}">Register relay</button>`;

@@ -30,7 +30,7 @@ func startRelayPolicy(mode, route, httpsCA string, active *atomic.Pointer[tls.Co
 		return func() {}, nil
 	}
 	address, err := url.Parse(rawURL)
-	if err != nil || mode != "entry" || !enrollment.ValidRoute(route) || id == "" || token == "" || dir == "" ||
+	if err != nil || mode != "entry" && mode != "managed" || !enrollment.ValidRoute(route) || id == "" || token == "" || dir == "" ||
 		address.Scheme != "https" || address.Hostname() == "" || address.User != nil || address.RawQuery != "" || address.Fragment != "" {
 		return nil, errors.New("relay policy requires an enrolled entry, HTTPS policy URL, node ID, token and private state directory")
 	}
@@ -52,7 +52,9 @@ func startRelayPolicy(mode, route, httpsCA string, active *atomic.Pointer[tls.Co
 	}
 	source := nodepolicy.Source{URL: address, Token: token, Dir: dir, Node: id, Key: ed25519.PublicKey(key), RelayRoute: route, ListenerPorts: entries.advertisedPorts()}
 	ctx, cancel := context.WithCancel(context.Background())
-	restorePreparedRelay(ctx, source, prepared, httpsCA)
+	if prepared != nil {
+		restorePreparedRelay(ctx, source, prepared, httpsCA)
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -74,7 +76,7 @@ func runRelayPolicy(ctx context.Context, source nodepolicy.Source, active *atomi
 	var applied uint64
 	defer entries.close()
 	saved, err := nodepolicy.ReadVerified(current, source.Node, source.Key)
-	if err == nil && saved.Relay != nil && saved.Relay.Route == source.RelayRoute && validPolicyUpstream(saved.Relay.Upstream) {
+	if err == nil && saved.Relay != nil && saved.Relay.Route == source.RelayRoute && relayPolicyMatchesMode(saved.Relay, active == nil) {
 		target.Store(&saved.Relay.Upstream)
 		if err = entries.restore(ctx, saved.Relay, source.Dir, httpsCA); err == nil {
 			applied = saved.Version
@@ -94,6 +96,15 @@ func runRelayPolicy(ctx context.Context, source nodepolicy.Source, active *atomi
 		next, err := source.Fetch(ctx, client, applied)
 		if err == nil && next.Version > applied {
 			switch {
+			case !relayPolicyMatchesMode(next.Relay, active == nil):
+				err = errors.New("signed policy does not match the relay mode")
+			case active == nil && next.Relay.Listener == nil:
+				err = saveAppliedRelayPolicy(candidate, current)
+				if err == nil {
+					entries.close()
+				}
+			case active == nil && entries.matches(next.Relay.Listener):
+				err = saveAppliedRelayPolicy(candidate, current)
 			case next.Relay.Listener != nil && !entries.matches(next.Relay.Listener):
 				err = entries.apply(ctx, next.Relay, *target.Load(), candidate, current, httpsCA)
 			default:
@@ -113,6 +124,14 @@ func runRelayPolicy(ctx context.Context, source nodepolicy.Source, active *atomi
 		}
 		timer.Reset(interval)
 	}
+}
+
+func relayPolicyMatchesMode(config *nodepolicy.RelayConfig, standalone bool) bool {
+	if standalone {
+		ip := net.ParseIP(config.Address)
+		return ip != nil && ip.To4() != nil && config.Upstream == "" && config.Prepare == nil
+	}
+	return config.Address == "" && validPolicyUpstream(config.Upstream)
 }
 
 func applyRelayPolicy(ctx context.Context, snapshot nodepolicy.Snapshot, active *atomic.Pointer[tls.Config], target *atomic.Pointer[string], prepared *atomic.Pointer[relayPaths], candidate, current, httpsCA string) error {

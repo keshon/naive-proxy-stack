@@ -24,7 +24,7 @@ import (
 const connectTimeout = 8 * time.Second
 
 func main() {
-	mode := flag.String("mode", "", "entry, exit, gateway, issuer, enroll, renew-gateway, gateway-renewal, or renewal-alert-test")
+	mode := flag.String("mode", "", "entry, managed, exit, gateway, issuer, enroll, renew-gateway, gateway-renewal, or renewal-alert-test")
 	listen := flag.String("listen", "", "TCP listen address")
 	target := flag.String("target", "", "fixed TCP upstream address")
 	cert := flag.String("cert", "", "TLS certificate PEM")
@@ -81,6 +81,19 @@ func main() {
 			log.Fatal(err)
 		}
 		return
+	case "managed":
+		if *limit < 1 || os.Getenv("NODE_POLICY_URL") == "" || os.Getenv("NODE_POLICY_LISTEN_PORTS") == "" {
+			log.Fatal("managed mode requires a policy source, explicit listener ports and a positive connection limit")
+		}
+		upstream := new(atomic.Pointer[string])
+		upstream.Store(new(string))
+		stop, err := startRelayPolicy(*mode, *route, *roots, nil, upstream, nil, make(chan struct{}, *limit))
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer stop()
+		// Network I/O in the policy worker keeps the process alive.
+		select {}
 	case "enroll":
 		if err := enroll(*url, *roots, *route, *state, os.Stdin); err != nil {
 			log.Fatal(err)

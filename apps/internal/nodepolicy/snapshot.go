@@ -31,6 +31,7 @@ type Snapshot struct {
 type RelayConfig struct {
 	Route    string             `json:"route"`
 	Upstream string             `json:"upstream"`
+	Address  string             `json:"address,omitempty"`
 	Prepare  *RelayIdentityPlan `json:"prepare,omitempty"`
 	Listener *RelayListenerPlan `json:"listener,omitempty"`
 }
@@ -139,7 +140,7 @@ func equalRelayConfig(a, b *RelayConfig) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	if a.Route != b.Route || a.Upstream != b.Upstream {
+	if a.Route != b.Route || a.Upstream != b.Upstream || a.Address != b.Address {
 		return false
 	}
 	return equalOption(a.Prepare, b.Prepare) && equalOption(a.Listener, b.Listener)

@@ -128,12 +128,12 @@ func (p *panel) listenerNode(node string, endpoint netip.AddrPort, draft listene
 	if err != nil || !online || record.Relay == nil || !advertisesPort(record.ListenerPorts, endpoint.Port()) {
 		return registeredExit{}, errors.New("the selected relay has not enabled this port")
 	}
-	matches := false
+	matches := record.Relay.Address == endpoint.Addr().String()
 	for _, route := range topology.Routes {
 		if route.ID == draft.ID || slices.Contains(route.Hops, draft.Hop) {
 			return registeredExit{}, errors.New("this route ID or public entry is already in use")
 		}
-		if route.ID == record.Relay.Route && len(route.Hops) > 0 {
+		if record.Relay.Address == "" && route.ID == record.Relay.Route && len(route.Hops) > 0 {
 			entry, err := netip.ParseAddrPort(route.Hops[0])
 			matches = err == nil && entry.Addr() == endpoint.Addr()
 		}

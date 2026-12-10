@@ -65,6 +65,16 @@ func (t stackTopology) nodes(exits []exitStatus) []setupNode {
 		if status.Relay == nil {
 			continue
 		}
+		if status.Relay.Address != "" {
+			port, _, _ := strings.Cut(status.ListenerPorts, ",")
+			if port == "" {
+				port = "0"
+			}
+			address := status.Relay.Address + ":" + port
+			id := "relay:" + address
+			nodes[id] = setupNode{ID: id, Name: status.ID, Role: "relay", Address: address, Policy: &status}
+			continue
+		}
 		index := slices.IndexFunc(t.Routes, func(route setupRoute) bool {
 			return route.ID == status.Relay.Route && len(route.Hops) > 0
 		})
