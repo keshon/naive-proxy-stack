@@ -31,13 +31,18 @@ function topologyModel(config, routes) {
   return { nodes, links: [...links.values()], paths };
 }
 
-function createPanelTopology(root, { escape, icon }) {
+function createPanelTopology(root, { escape, icon, configure }) {
   const $ = selector => root.querySelector(selector);
   const surface = $('#graph-surface');
   const drawer = $('#graph-drawer');
   const fullScreenDrawer = matchMedia('(max-width: 680px)');
   const canvas = $('#graph-nodes');
   const wires = $('#wires');
+  const draftBar = document.querySelector('#graph-draft');
+  const draftList = draftBar.querySelector('#graph-draft-hops');
+  const draftStatus = draftBar.querySelector('#graph-draft-status');
+  const undoDraft = draftBar.querySelector('#graph-draft-undo');
+  const reviewDraft = draftBar.querySelector('#graph-draft-review');
   const camera = createTopologyCamera(root);
   const captionMetrics = document.createElement('canvas').getContext('2d');
   const glyphs = { Client: 'device', Relay: 'relay', Exit: 'server' };
@@ -45,6 +50,7 @@ function createPanelTopology(root, { escape, icon }) {
   const lanes = new Map();
   let graph;
   let selected = null;
+  let draft = null;
 
   for (const [id, glyph] of [['zoom-in', 'plus'], ['zoom-out', 'minus'], ['fit-graph', 'fit'], ['close-graph-node', 'close']]) {
     $(`#${id}`).innerHTML = icon(glyph);
@@ -62,6 +68,16 @@ function createPanelTopology(root, { escape, icon }) {
         lane: lane === undefined ? undefined : lane > 0 ? lane : canvas.offsetHeight + lane,
       };
     });
+    if (draft) {
+      const path = draftPath();
+      path.slice(1).forEach((to, i) => {
+        connections.push({
+          from: elements.get(path[i]).querySelector('.out'),
+          to: elements.get(to).querySelector('.in'),
+          kind: 'draft',
+        });
+      });
+    }
     drawTopologyWires(wires, connections, camera.scale);
   }
 
@@ -69,6 +85,81 @@ function createPanelTopology(root, { escape, icon }) {
     const node = graph.nodes.get(id);
     return node.type === 'Relay' && node.name === 'Relay' ? node.address : node.name;
   }
+
+  function draftPath() {
+    return ['device', ...draft.hops, ...(draft.exit ? [draft.exit] : [])];
+  }
+
+  function renderDraft(message) {
+    draftBar.hidden = !draft;
+    root.toggleAttribute('data-drafting', Boolean(draft));
+    const path = draft ? draftPath() : [];
+    const included = new Set(path);
+    for (const [id, card] of elements) {
+      const node = graph.nodes.get(id);
+      const button = card.querySelector('button');
+      card.toggleAttribute('data-draft-node', included.has(id));
+      if (draft) {
+        const available = node.type === 'Relay' || graph.draftExits.has(id);
+        button.setAttribute('aria-disabled', String(!available));
+        button.setAttribute('aria-pressed', String(included.has(id)));
+      } else {
+        button.removeAttribute('aria-disabled');
+        button.removeAttribute('aria-pressed');
+      }
+    }
+    draftList.innerHTML = path.map(id => `<li><span>${escape(describe(id))}</span></li>`).join('');
+    draftStatus.textContent = draft ? message ?? (draft.exit
+      ? 'Configure ports before saving.'
+      : draft.hops.length ? 'Select another relay or an exit.' : 'Select the first relay.') : '';
+    undoDraft.disabled = path.length < 2;
+    reviewDraft.disabled = !draft?.exit || !draft.hops.length;
+    drawWires();
+  }
+
+  function pickDraftNode(id) {
+    const node = graph.nodes.get(id);
+    if (node.type === 'Relay') {
+      if (draft.hops.includes(id)) {
+        renderDraft('This relay is already in the draft.');
+        return;
+      }
+      if (draft.hops.length === 8) {
+        renderDraft('A route supports up to eight relays.');
+        return;
+      }
+      draft.hops.push(id);
+    } else if (graph.draftExits.has(id)) {
+      if (!draft.hops.length) {
+        renderDraft('Select at least one relay first.');
+        return;
+      }
+      draft.exit = id;
+    } else {
+      return;
+    }
+    renderDraft();
+  }
+
+  function stopDraft() {
+    draft = null;
+    renderDraft();
+    document.querySelector('#compose-route').focus({ preventScroll: true });
+  }
+
+  draftBar.querySelector('#graph-draft-cancel').onclick = stopDraft;
+  undoDraft.onclick = () => {
+    if (draft.exit) draft.exit = '';
+    else draft.hops.pop();
+    renderDraft();
+    if (undoDraft.disabled) canvas.querySelector('[data-graph-node^="relay:"]')?.focus();
+  };
+  reviewDraft.onclick = () => {
+    const hops = draft.hops.map(id => graph.nodes.get(id).address);
+    const exitId = draft.exit.slice('exit:'.length);
+    stopDraft();
+    configure(hops, exitId);
+  };
 
   function policyStatus(status) {
     if (!status) return '';
@@ -253,7 +344,12 @@ function createPanelTopology(root, { escape, icon }) {
     surface.inert = Boolean(selected && fullScreenDrawer.matches);
   });
   document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || !selected || root.hidden || document.querySelector('dialog[open]')) return;
+    if (event.key !== 'Escape' || root.hidden || document.querySelector('dialog[open]')) return;
+    if (draft) {
+      stopDraft();
+      return;
+    }
+    if (!selected) return;
     const menu = actions.querySelector('details[open]');
     if (menu) {
       menu.open = false;
@@ -265,6 +361,10 @@ function createPanelTopology(root, { escape, icon }) {
   canvas.addEventListener('click', event => {
     const button = event.target.closest('[data-graph-node]');
     if (!button) return;
+    if (draft) {
+      pickDraftNode(button.dataset.graphNode);
+      return;
+    }
     if (selected === button.dataset.graphNode) close();
     else select(button.dataset.graphNode);
   });
@@ -275,10 +375,25 @@ function createPanelTopology(root, { escape, icon }) {
   }).observe(surface);
 
   return {
-    set(config, routes) {
+    startDraft(firstHop) {
+      if (!graph) return;
+      selected = null;
+      renderDrawer();
+      camera.stop();
+      draft = { hops: firstHop ? [firstHop] : [], exit: '' };
+      renderDraft();
+      const firstRelay = graph.nodes.get(firstHop) ?? [...graph.nodes.values()].find(node => node.type === 'Relay');
+      if (firstRelay) elements.get(firstRelay.id).querySelector('button').focus({ preventScroll: true });
+    },
+    set(config, routes, draftExits) {
       const opening = root.hidden;
       graph = topologyModel(config, routes);
       graph.enrolled = Boolean(config.enrollment);
+      graph.draftExits = new Set(draftExits);
+      if (draft) {
+        draft.hops = draft.hops.filter(id => graph.nodes.has(id));
+        if (!graph.draftExits.has(draft.exit)) draft.exit = '';
+      }
       graph.registration = config.nodeRegistration && !config.nodeStatusUnavailable;
       graph.reconnect = Boolean(config.enrollment && config.nodes.some(node =>
         node.policy?.relayPort && routes.some(route => route.exitId === node.policy.id && !route.hops.length)));
@@ -287,12 +402,15 @@ function createPanelTopology(root, { escape, icon }) {
       buildNodes();
       renderDrawer();
       camera.resize({ fit: opening });
-      drawWires();
+      renderDraft();
     },
     clear() {
       root.hidden = true;
       selected = null;
       graph = null;
+      draft = null;
+      draftBar.hidden = true;
+      root.removeAttribute('data-drafting');
       elements.clear();
       canvas.replaceChildren();
       wires.replaceChildren();

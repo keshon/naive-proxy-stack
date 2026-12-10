@@ -96,7 +96,11 @@ const P = {
 };
 const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
 
-const topology = createPanelTopology($('#topology'), { escape: esc, icon });
+const topology = createPanelTopology($('#topology'), {
+  escape: esc,
+  icon,
+  configure: (hops, exitId) => openRouteEditor('compose', undefined, hops, exitId),
+});
 
 let users = [], query = '', filter = 'all', busy = false;
 let signedIn = false;
@@ -350,7 +354,7 @@ $('#exit-route-form').addEventListener('submit', async event => {
 function renderTopology(config) {
   const routes = configuredRoutes(config);
   $('[data-route-action=extend]').disabled = !routes.some(route => route.hops.length);
-  topology.set(config, routes);
+  topology.set(config, routes, relayExitChoices(routes).map(route => 'exit:' + route.exitId));
 }
 
 const relayNodeDialog = $('#relay-node-dialog');
@@ -590,9 +594,9 @@ function relayExitChoices(routes) {
   return [routes[0], ...exits];
 }
 
-$('#compose-route').addEventListener('click', () => openRouteEditor('compose'));
+$('#compose-route').addEventListener('click', () => topology.startDraft());
 
-function addRouteHop() {
+function addRouteHop(address = '') {
   const list = $('#route-hops');
   const row = document.createElement('div');
   row.className = 'route-hop';
@@ -605,9 +609,10 @@ function addRouteHop() {
   for (const node of setupConfig.nodes.filter(node => node.role === 'relay')) {
     select.append(new Option(node.name + ' (' + node.address + ')', node.address));
   }
-  select.addEventListener('change', () => {
-    port.value = select.value.split(':')[1] ?? '';
-  });
+  const syncPort = () => { port.value = select.value.split(':')[1] ?? ''; };
+  select.value = address;
+  syncPort();
+  select.addEventListener('change', syncPort);
   row.querySelector('button').addEventListener('click', () => {
     clearRouteFieldError();
     row.remove();
@@ -624,7 +629,7 @@ $('#route-add-hop').addEventListener('click', () => {
   addRouteHop().focus();
 });
 
-function openRouteEditor(mode, route, firstHop) {
+function openRouteEditor(mode, route, hops = [], exitId) {
   if (!setupConfig) return;
   const routes = configuredRoutes(setupConfig);
   routeEditor = { mode, route };
@@ -660,11 +665,8 @@ function openRouteEditor(mode, route, firstHop) {
   $('#route-hops-field').hidden = mode !== 'compose';
   $('#route-hops').replaceChildren();
   if (mode === 'compose') {
-    const first = addRouteHop();
-    if (firstHop) {
-      first.value = firstHop;
-      first.dispatchEvent(new Event('change'));
-    }
+    if (exitId) $('#route-exit').value = exitId;
+    for (const address of hops.length ? hops : ['']) addRouteHop(address);
   }
   $('#route-name').value = route?.label ?? '';
   $('#route-endpoint').value = route?.hops[0] ?? '';
@@ -925,7 +927,7 @@ $('#topology').addEventListener('click', event => {
   if (!setupConfig) return;
   const compose = event.target.closest('[data-compose-hop]');
   if (compose) {
-    openRouteEditor('compose', undefined, compose.dataset.composeHop);
+    topology.startDraft('relay:' + compose.dataset.composeHop);
     return;
   }
   const registration = event.target.closest('[data-register-relay]');

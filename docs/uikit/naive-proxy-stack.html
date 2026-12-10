@@ -98,9 +98,20 @@
     <section class="panel topology-panel" aria-label="Topology">
       <div class="topology-toolbar">
         <button class="btn primary" type="button" id="add-node" aria-haspopup="dialog" disabled>Add node</button>
-        <button class="btn" type="button" id="compose-route" aria-haspopup="dialog" disabled>Add route</button>
+        <button class="btn" type="button" id="compose-route" disabled>Add route</button>
         <button class="btn" type="button" id="add-exit-route" aria-haspopup="dialog" hidden>Add direct route</button>
         <button class="btn" type="button" id="refresh-exits" hidden>Refresh node status</button>
+        <div class="graph-draft" id="graph-draft" hidden>
+          <div class="graph-draft-path">
+            <ol class="route-path" id="graph-draft-hops" aria-label="Draft path"></ol>
+            <p id="graph-draft-status" role="status"></p>
+          </div>
+          <div class="graph-draft-actions">
+            <button class="btn sm" type="button" id="graph-draft-cancel">Cancel</button>
+            <button class="btn sm" type="button" id="graph-draft-undo">Undo</button>
+            <button class="btn sm primary" type="button" id="graph-draft-review">Configure route</button>
+          </div>
+        </div>
       </div>
       <p id="setup-status" class="setup-status" role="status"></p>
       <div class="graph-panel" id="topology" data-panel-graph hidden>

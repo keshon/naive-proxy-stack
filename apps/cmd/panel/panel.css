@@ -414,6 +414,23 @@ body:has(#setup-view:not([hidden])) > .sitefoot { display: none; }
 #setup-title { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 #setup-view .topology-panel { position: relative; border: 0; border-radius: 0; padding: 0; }
 #setup-view .topology-toolbar { position: absolute; z-index: 4; inset: 9px auto auto 10px; justify-content: flex-start; }
+#setup-view .topology-toolbar:has(.graph-draft:not([hidden])) { right: 10px; }
+.topology-toolbar:has(.graph-draft:not([hidden])) > button { display: none; }
+.graph-draft {
+  min-width: 0; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center;
+  gap: 8px 16px; padding: 8px 10px; border: 1px solid var(--border);
+  border-radius: 10px; background: var(--surface);
+}
+.graph-draft-path { flex: 1 1 180px; min-width: 0; }
+.graph-draft-path p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+.graph-draft-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-inline-start: auto; }
+[data-drafting] .graph-node:has([aria-disabled="true"]):not([data-draft-node]) { opacity: .55; }
+[data-drafting] .graph-node [aria-disabled="true"] { cursor: default; }
+[data-panel-graph] .graph-node[data-draft-node] {
+  --node-fill: var(--accent-soft); --node-header: var(--accent-soft);
+  border-color: var(--accent);
+}
+[data-drafting] .wire.current { opacity: .36; }
 #setup-view .setup-status:not(:empty) { position: absolute; z-index: 4; left: 10px; bottom: 60px; padding: 4px 8px; background: var(--surface); }
 #topology .graph-header, #topology .legend, #topology .canvas-help { display: none; }
 #topology .graph-frame { position: relative; margin: 0; border: 0; border-radius: 0; }
