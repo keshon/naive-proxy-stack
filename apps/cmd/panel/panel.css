@@ -337,7 +337,7 @@ button:disabled { cursor: not-allowed; }
   --graph-gap: 54px;
   grid-template-columns: calc(158px + var(--graph-label-space, 0px)) repeat(calc(var(--graph-columns) - 1), 158px);
   grid-template-rows: repeat(var(--graph-rows), 52px);
-  gap: 0 var(--graph-gap);
+  gap: 0 var(--graph-port-gap, var(--graph-gap));
   padding: var(--graph-top, 18px) 22px var(--graph-bottom, 18px);
 }
 [data-panel-graph] .graph-node { width: 158px; }

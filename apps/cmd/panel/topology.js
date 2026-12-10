@@ -7,11 +7,29 @@ function topologyModel(config, routes) {
     ...node, type: roleLabels[node.role], column: node.role === 'relay' ? 1 : 0, status: node.policy,
     unattached: node.role === 'exit' && !attached.has(node.id),
   }]));
+  const aliases = new Map();
+  const primaryByHost = new Map();
+  for (const node of nodes.values()) {
+    if (node.type !== 'Relay' || node.status?.relay?.address) continue;
+    const host = node.address.split(':')[0];
+    if (!primaryByHost.has(host) || node.address.endsWith(':443')) primaryByHost.set(host, node);
+  }
+  for (const node of nodes.values()) {
+    const host = node.status?.relay?.address;
+    if (!host) continue;
+    const primary = primaryByHost.get(host);
+    if (!primary || routes.some(route => route.hops.includes(primary.address) && route.hops.includes(node.address))) continue;
+    aliases.set(node.id, primary.id);
+    primary.endpoints = [...(primary.endpoints ?? [primary.address]), node.address];
+    primary.managedEndpoint = node;
+    nodes.delete(node.id);
+  }
   const links = new Map();
   const paths = routes.map(route => {
     const id = 'exit:' + route.exitId;
     const relays = route.hops.map((hop, index) => {
-      const key = 'relay:' + hop;
+      const endpoint = 'relay:' + hop;
+      const key = aliases.get(endpoint) ?? endpoint;
       const node = nodes.get(key);
       node.column = Math.max(node.column, index + 1);
       return key;
@@ -28,7 +46,18 @@ function topologyModel(config, routes) {
   for (const node of nodes.values()) {
     if (node.type === 'Exit') node.column = lastColumn;
   }
-  return { nodes, links: [...links.values()], paths };
+  const firstEdges = new Map();
+  for (const path of paths) {
+    const first = path.ordered[1];
+    firstEdges.set(first, (firstEdges.get(first) ?? 0) + 1);
+  }
+  const captions = new Map();
+  for (const path of paths) {
+    const [, first, second] = path.ordered;
+    if (firstEdges.get(first) === 1) captions.set(JSON.stringify(['device', first]), path.label);
+    else if (path.ordered.length === 3) captions.set(JSON.stringify([first, second]), path.label);
+  }
+  return { nodes, links: [...links.values()], paths, captions };
 }
 
 function createPanelTopology(root, { escape, icon, configure }) {
@@ -64,7 +93,7 @@ function createPanelTopology(root, { escape, icon, configure }) {
       return {
         from: elements.get(from).querySelector('.out'),
         to: elements.get(to).querySelector('.in'),
-        label: graph.paths.find(route => route.ordered[0] === from && route.ordered[1] === to)?.label,
+        label: graph.captions.get(JSON.stringify(link)),
         lane: lane === undefined ? undefined : lane > 0 ? lane : canvas.offsetHeight + lane,
       };
     });
@@ -209,11 +238,15 @@ function createPanelTopology(root, { escape, icon, configure }) {
 
     const graphGap = parseFloat(getComputedStyle(canvas).getPropertyValue('--graph-gap'));
     captionMetrics.font = getComputedStyle(wires).getPropertyValue('--wire-caption-font');
-    const entryLabels = graph.paths.filter(route => graph.nodes.get(route.ordered[1]).column === 1);
-    const labelWidth = Math.max(0, ...entryLabels.map(route => captionMetrics.measureText(route.label).width));
+    const entryLabels = graph.links.filter(([from, to]) => from === 'device' && graph.nodes.get(to).column === 1);
+    const labelWidth = Math.max(0, ...entryLabels.map(link => captionMetrics.measureText(graph.captions.get(JSON.stringify(link)) ?? '').width));
     // Reserve room beside Device without widening every gap in a long chain.
     const extraSpace = Math.max(0, Math.ceil(labelWidth + 26 - graphGap));
     canvas.style.setProperty('--graph-label-space', extraSpace + 'px');
+    const onwardLabels = graph.links.filter(([from, to]) => from !== 'device' &&
+      graph.nodes.get(to).column === graph.nodes.get(from).column + 1);
+    const onwardWidth = Math.max(0, ...onwardLabels.map(link => captionMetrics.measureText(graph.captions.get(JSON.stringify(link)) ?? '').width));
+    canvas.style.setProperty('--graph-port-gap', Math.max(graphGap, Math.ceil(onwardWidth + 26)) + 'px');
 
     elements.clear();
     for (const nodes of columns.values()) {
@@ -265,7 +298,9 @@ function createPanelTopology(root, { escape, icon, configure }) {
     $('#graph-node-icon').innerHTML = icon(glyphs[node.type]);
     const status = policyStatus(node.status);
     const facts = [
-      ['Endpoint', node.name !== node.type && node.address],
+      [node.endpoints ? 'Endpoints' : 'Endpoint',
+        node.endpoints?.join(', ') || (node.name !== node.type && node.address)],
+      ['Managed port', node.managedEndpoint && policyStatus(node.managedEndpoint.status)],
       ['Policy', status],
       ['Active upstream', node.status?.activeUpstream],
       ['Desired upstream', node.status?.pending && node.status.relay?.upstream],
