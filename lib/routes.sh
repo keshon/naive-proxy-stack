@@ -279,6 +279,13 @@ route_remove() {
         $1=="#" && ($2=="relay-exit" || $2=="label") && $3==id {next}
         {print}' "$route_file" > "$route_candidate"
     routes_load "$route_candidate"
+    # The panel may run unprivileged while ctl is invoked as root.
+    if [ "$(id -u)" = 0 ]; then
+        owner=$(stat -c '%u:%g' .state/users) || die 'Could not read the stack state owner'
+        if [ "$owner" != 0:0 ]; then
+            chown "$owner" "$route_candidate" || die 'Could not preserve the route file owner'
+        fi
+    fi
     route_exports_dirty=true
     users_generate .state/users
     mv "$route_candidate" .state/routes.conf
