@@ -6,7 +6,7 @@ from pathlib import Path
 kit = Path(__file__).resolve().parent
 panel = kit.parent.parent / "apps" / "cmd" / "panel"
 page = (panel / "index.html").read_text(encoding="utf-8")
-page = page.replace("<head>", '<head>\n<script src="./panel-preview.js" defer></script>', 1)
+page = page.replace("<head>", '<head>\n<script src="./panel-preview.js?v=route-builder" defer></script>', 1)
 page = re.sub(r'(src|href)="\./([^"]+\.(?:css|js))"', r'\1="../../apps/cmd/panel/\2"', page)
 page = page.replace("../../apps/cmd/panel/panel-preview.js", "./panel-preview.js")
 missing = (panel / "not-found.html").read_text(encoding="utf-8").split("<body>", 1)[1].split("</body>", 1)[0]

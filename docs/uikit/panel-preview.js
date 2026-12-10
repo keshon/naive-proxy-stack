@@ -69,6 +69,14 @@
     if (path === 'logout') { signedIn = false; return empty(); }
     if (path === 'details') return state === '503' ? new Response('Preview unavailable', { status: 503 }) : reply({ users, routeAccess: true });
     if (path === 'setup') return reply(setup());
+    if (post && path === 'setup/routes' && inputData.action === 'create') {
+      const { id, label, hops, exitId } = inputData;
+      if (routes.some(route => route.id === id)) return new Response('Route already exists.', { status: 409 });
+      const exit = routes.find(route => route.exitId === exitId && !route.hops.length);
+      routes.push({ id, hops, exitId, host: exit?.host });
+      topology.labels[id] = label;
+      return empty();
+    }
     if (post && path.startsWith('setup/relays/')) {
       const [, , id, action] = path.split('/');
       const record = relays.find(node => node.id === id);

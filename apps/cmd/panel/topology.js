@@ -151,7 +151,7 @@ function createPanelTopology(root, { escape, icon }) {
     return `<li>
       <div class="route-heading">
         <strong>${escape(route.label)}</strong>
-        <button class="btn sm" type="button" data-route-edit="${escape(route.id)}" aria-label="${action} ${escape(route.label)}">${action}</button>
+        <button class="icon-btn route-edit" type="button" data-route-edit="${escape(route.id)}" aria-label="${action} ${escape(route.label)}" title="${action}">${icon('edit')}</button>
       </div>
       <div class="route-protocols" role="group" aria-label="Protocols">
         ${route.protocols.map(protocol => `<span>${escape(protocol)}</span>`).join('')}
@@ -186,17 +186,35 @@ function createPanelTopology(root, { escape, icon }) {
     $('#graph-route-count').textContent = `(${paths.length})`;
     $('#graph-routes-empty').hidden = paths.length !== 0;
     $('#graph-routes').innerHTML = paths.map(routeItem).join('');
-    const relayControls = node.status?.relay ? `<button class="btn sm" type="button" data-relay-upstream="${escape(node.status.id)}">Change upstream</button>`
-      : graph.registration && node.type === 'Relay' && paths.some(route => route.hops[0] === node.address)
-        ? `<button class="btn sm" type="button" data-register-relay="${escape(node.address)}">Register relay</button>` : '';
-    $('#graph-relay-control').innerHTML = relayControls;
-    $('#graph-relay-control').hidden = !relayControls;
     const actions = $('#graph-node-actions');
     actions.hidden = selected === 'device';
-    actions.innerHTML = actions.hidden ? '' : `
-      <button class="btn sm" type="button" data-node-rename="${escape(selected)}" data-node-name="${escape(node.name)}">Rename server</button>
-      ${node.type === 'Relay' && graph.reconnect ? `<button class="btn sm primary" type="button" data-reconnect-hop="${escape(node.address)}">Reconnect</button>` : ''}
-      ${node.unattached ? `<button class="btn sm primary" type="button" data-attach-exit="${escape(node.status.id)}">Add direct route</button>` : ''}`;
+    if (actions.hidden) {
+      actions.replaceChildren();
+      return;
+    }
+    const rename = `<button type="button" data-node-rename="${escape(selected)}" data-node-name="${escape(node.name)}">Rename server</button>`;
+    let primary = '';
+    let secondary = rename;
+    if (node.type === 'Relay') {
+      primary = `<button class="btn primary" type="button" data-compose-hop="${escape(node.address)}" aria-label="Add route from ${escape(node.name)}">Add route</button>`;
+      if (graph.reconnect) {
+        secondary = `<button type="button" data-reconnect-hop="${escape(node.address)}">Reconnect</button>` + secondary;
+      }
+      if (node.status?.relay) {
+        secondary += `<button type="button" data-relay-upstream="${escape(node.status.id)}">Change upstream</button>`;
+      } else if (graph.registration && paths.some(route => route.hops[0] === node.address)) {
+        secondary += `<button type="button" data-register-relay="${escape(node.address)}">Register relay</button>`;
+      }
+    } else if (node.unattached) {
+      primary = `<button class="btn primary" type="button" data-attach-exit="${escape(node.status.id)}">Add direct route</button>`;
+    }
+    actions.innerHTML = primary
+      ? `<details class="node-actions-menu">
+          <summary class="icon-btn header-btn" aria-label="More server actions" title="More server actions">${icon('more')}</summary>
+          <div class="node-actions-list">${secondary}</div>
+        </details>${primary}`
+      : rename;
+    if (!primary) actions.firstElementChild.className = 'btn';
   }
 
   function select(id, focus = true) {
@@ -219,11 +237,30 @@ function createPanelTopology(root, { escape, icon }) {
   }
 
   $('#close-graph-node').onclick = close;
+  const actions = $('#graph-node-actions');
+  actions.addEventListener('click', event => {
+    const menu = event.target.closest('.node-actions-list')?.parentElement;
+    if (menu && event.target.closest('button')) {
+      menu.open = false;
+      menu.querySelector('summary').focus();
+    }
+  });
+  actions.addEventListener('focusout', event => {
+    const menu = event.target.closest('.node-actions-menu');
+    if (menu && !menu.contains(event.relatedTarget)) menu.open = false;
+  });
   fullScreenDrawer.addEventListener('change', () => {
     surface.inert = Boolean(selected && fullScreenDrawer.matches);
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && selected && !root.hidden && !document.querySelector('dialog[open]')) close();
+    if (event.key !== 'Escape' || !selected || root.hidden || document.querySelector('dialog[open]')) return;
+    const menu = actions.querySelector('details[open]');
+    if (menu) {
+      menu.open = false;
+      menu.querySelector('summary').focus();
+      return;
+    }
+    close();
   });
   canvas.addEventListener('click', event => {
     const button = event.target.closest('[data-graph-node]');

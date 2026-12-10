@@ -83,7 +83,7 @@ function relayCommand({ hop, upstream, hostname, mode, network, entrypoint }) {
   return args.join(' \\\n  ') + '\n';
 }
 
-function renderRelayCommands(container, hops, hostname, buttonClass, enrollment, reconnect) {
+function renderRelayCommands(container, hops, hostname, buttonClass, enrollment, reconnect, reused) {
   const toast = container.closest('dialog').querySelector('[data-relay-toast]');
   let toastTimer;
   const showCopied = () => {
@@ -92,9 +92,9 @@ function renderRelayCommands(container, hops, hostname, buttonClass, enrollment,
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toast.hidePopover(), 1800);
   };
-  const steps = [...hops.entries()];
-  if (reconnect) steps.reverse();
+  const steps = [...hops.entries()].reverse();
   for (const [index, hop] of steps) {
+    if (index > 0 && reused?.has(hop)) continue;
     const authenticated = enrollment && index === 0;
     const upstream = hops[index + 1] ?? enrollment?.gateway ?? hostname + ':443';
     if (reconnect && !authenticated && reconnect.has(hop)) continue;

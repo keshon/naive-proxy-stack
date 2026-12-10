@@ -191,7 +191,7 @@ button.port:not(:disabled):hover::before, button.port[aria-pressed="true"]::befo
   display: inline-flex; align-items: center; gap: 5px;
   flex: 0 0 max-content; min-width: 0; max-width: 100%;
 }
-.route-path li > span { min-width: 0; overflow-wrap: anywhere; }
+.route-path li > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .route-path li + li::before {
   content: ""; flex: 0 0 14px; block-size: 12px;
   background: currentColor;
