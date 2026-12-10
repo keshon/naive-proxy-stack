@@ -210,6 +210,10 @@ type tcpRelay struct {
 }
 
 func (r tcpRelay) serve(listener net.Listener, slots chan struct{}) error {
+	return serveRelay(listener, slots, r.forward)
+}
+
+func serveRelay(listener net.Listener, slots chan struct{}, forward func(net.Conn)) error {
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
@@ -220,7 +224,7 @@ func (r tcpRelay) serve(listener net.Listener, slots chan struct{}) error {
 			go func() {
 				defer func() { <-slots }()
 				defer conn.Close()
-				r.forward(conn)
+				forward(conn)
 			}()
 		default:
 			conn.Close()

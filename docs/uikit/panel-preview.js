@@ -81,7 +81,7 @@
     }
     if (post && /^setup\/relays\/[^/]+\/listener\/(prepare|publish|discard)$/.test(path)) {
       const [, , node, , action] = path.split('/');
-      const { id, label, hop, exitId } = inputData;
+      const { id, label, hop, exitId, transit } = inputData;
       if (action === 'prepare') {
         listenerPlans.set(node, JSON.stringify(inputData));
         return new Response(null, { status: 202 });
@@ -90,7 +90,7 @@
       if (action === 'discard') { listenerPlans.delete(node); return empty(); }
       if (params.has('probe-failure')) return new Response('UoT did not return a DNS response through the new route.', { status: 409 });
       const exit = routes.find(route => route.exitId === exitId && !route.hops.length);
-      routes.push({ id, hops: [hop], exitId, host: exit?.host });
+      routes.push({ id, hops: transit ? [hop, transit.hop] : [hop], exitId, host: exit?.host });
       topology.labels[id] = label;
       return empty();
     }

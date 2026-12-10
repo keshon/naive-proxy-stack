@@ -20,10 +20,16 @@ import (
 )
 
 type listenerDraft struct {
-	ID     string `json:"id"`
-	Label  string `json:"label"`
-	ExitID string `json:"exitId"`
-	Hop    string `json:"hop"`
+	ID      string           `json:"id"`
+	Label   string           `json:"label"`
+	ExitID  string           `json:"exitId"`
+	Hop     string           `json:"hop"`
+	Transit *listenerTransit `json:"transit,omitempty"`
+}
+
+type listenerTransit struct {
+	Node string `json:"node"`
+	Hop  string `json:"hop"`
 }
 
 func advertisesPort(ports string, port uint16) bool {
@@ -59,10 +65,33 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
+	var transitRecord registeredExit
+	var transitEndpoint netip.AddrPort
+	if draft.Transit != nil {
+		transitEndpoint, err = netip.ParseAddrPort(draft.Transit.Hop)
+		if err != nil || !transitEndpoint.Addr().Is4() || transitEndpoint.Port() < 1024 ||
+			!exitID.MatchString(draft.Transit.Node) || draft.Transit.Node == node || transitEndpoint == endpoint {
+			http.Error(w, "Choose a separate managed relay and transit port.", http.StatusBadRequest)
+			return
+		}
+		transitDraft := draft
+		transitDraft.Hop = draft.Transit.Hop
+		transitRecord, err = p.listenerNode(draft.Transit.Node, transitEndpoint, transitDraft, topology)
+		if err != nil || transitRecord.Relay.Address == "" {
+			http.Error(w, "The second relay is offline or does not advertise this transit port.", http.StatusConflict)
+			return
+		}
+	}
 	if action == "discard" {
 		if err := p.exits.discardListener(node, endpoint.Port(), draft); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
+		}
+		if draft.Transit != nil {
+			if err := p.exits.discardListener(draft.Transit.Node, transitEndpoint.Port(), draft); err != nil {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
 		}
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -72,8 +101,19 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
+	gateway := net.JoinHostPort(target.host, strconv.Itoa(int(target.port)))
+	entryTarget := gateway
+	if draft.Transit != nil {
+		entryTarget = transitEndpoint.String()
+	}
 	if action == "prepare" {
-		if err := p.exits.queueListener(ctx, node, endpoint.Port(), draft, target); err != nil {
+		if draft.Transit != nil {
+			if err := p.exits.queueTransit(ctx, draft.Transit.Node, transitEndpoint.Port(), draft, gateway); err != nil {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+		}
+		if err := p.exits.queueListener(ctx, node, endpoint.Port(), draft, target, entryTarget); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
@@ -82,12 +122,21 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 	}
 	listener := record.Relay.Listener
 	if listener == nil || listener.Route != draft.ID || listener.Port != endpoint.Port() ||
-		record.ListenerExit != draft.ExitID || listener.Identity.ServerName != target.host {
+		record.ListenerExit != draft.ExitID || listener.Identity.ServerName != target.host ||
+		listener.Identity.Gateway != entryTarget {
 		http.Error(w, "Prepare this entry on the relay first.", http.StatusConflict)
 		return
 	}
-	if record.PublishedListener != listener.Identity.ID || record.Published == 0 || record.Applied != record.Published {
-		http.Error(w, "The relay has not acknowledged the new port yet. Retry once it is ready.", http.StatusConflict)
+	if draft.Transit != nil {
+		transit := transitRecord.Relay.Listener
+		if transit == nil || transit.Route != draft.ID || transit.Port != transitEndpoint.Port() ||
+			transitRecord.ListenerExit != draft.ExitID || transit.ForwardTo != gateway || !listenerApplied(transitRecord) {
+			http.Error(w, "The second relay has not acknowledged the transit port yet.", http.StatusConflict)
+			return
+		}
+	}
+	if !listenerApplied(record) {
+		http.Error(w, "The entry relay has not acknowledged the new port yet. Check the downstream relay and retry.", http.StatusConflict)
 		return
 	}
 	if err := p.verifyManagedEntry(ctx, target, draft.ID, draft.Hop, false); err != nil {
@@ -117,7 +166,16 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	p.writeRoute(w, []string{"route", "create-to", draft.ID, draft.Label, draft.ExitID, draft.Hop})
+	args := []string{"route", "create-to", draft.ID, draft.Label, draft.ExitID, draft.Hop}
+	if draft.Transit != nil {
+		args = append(args, draft.Transit.Hop)
+	}
+	p.writeRoute(w, args)
+}
+
+func listenerApplied(record registeredExit) bool {
+	return record.Relay.Listener != nil && record.PublishedListener == record.Relay.Listener.Identity.ID &&
+		record.Published > 0 && record.Applied == record.Published
 }
 
 func (p *panel) listenerNode(node string, endpoint netip.AddrPort, draft listenerDraft, topology stackTopology) (registeredExit, error) {
@@ -164,7 +222,7 @@ func (p *exitPolicies) listenerOwnerLocked(route string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if listener := record.Relay.Listener; listener != nil && listener.Route == route {
+		if listener := record.Relay.Listener; listener != nil && listener.Route == route && listener.ForwardTo == "" {
 			return node.ID, nil
 		}
 	}
@@ -203,14 +261,13 @@ func (p *exitPolicies) discardListener(node string, port uint16, draft listenerD
 	return nil
 }
 
-func (p *exitPolicies) queueListener(ctx context.Context, node string, port uint16, draft listenerDraft, target relayExit) error {
+func (p *exitPolicies) queueListener(ctx context.Context, node string, port uint16, draft listenerDraft, target relayExit, gateway string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	record, err := p.load(node)
 	if err != nil || record.Relay == nil || !p.online(node) || !advertisesPort(record.ListenerPorts, port) {
 		return errors.New("the selected relay has not enabled this port")
 	}
-	gateway := net.JoinHostPort(target.host, strconv.Itoa(int(target.port)))
 	if pending := record.Relay.Listener; pending != nil {
 		if pending.Route == draft.ID && pending.Port == port && record.ListenerExit == draft.ExitID && pending.Identity.Gateway == gateway {
 			return nil
@@ -252,4 +309,58 @@ func (p *exitPolicies) queueListener(ctx context.Context, node string, port uint
 		return errors.New("could not save the relay listener")
 	}
 	return nil
+}
+
+func (p *exitPolicies) queueTransit(ctx context.Context, node string, port uint16, draft listenerDraft, gateway string) error {
+	p.mu.Lock()
+	record, err := p.load(node)
+	if err != nil || record.Relay == nil || record.Relay.Address == "" || !p.online(node) ||
+		!advertisesPort(record.ListenerPorts, port) {
+		p.mu.Unlock()
+		return errors.New("the transit relay is not ready")
+	}
+	if pending := record.Relay.Listener; pending != nil {
+		if pending.Route != draft.ID || pending.Port != port || pending.ForwardTo != gateway || record.ListenerExit != draft.ExitID {
+			p.mu.Unlock()
+			return errors.New("the second relay already has a different listener")
+		}
+	} else {
+		var generation [16]byte
+		if _, err := rand.Read(generation[:]); err != nil {
+			p.mu.Unlock()
+			return errors.New("could not create the transit generation")
+		}
+		record.ListenerExit = draft.ExitID
+		record.Relay.Listener = &nodepolicy.RelayListenerPlan{
+			Route: draft.ID, Port: port, ForwardTo: gateway,
+			Identity: nodepolicy.RelayIdentityPlan{ID: hex.EncodeToString(generation[:])},
+		}
+		data, err := json.Marshal(record)
+		if err != nil || nodepolicy.WritePrivate(p.registration(node), data) != nil {
+			p.mu.Unlock()
+			return errors.New("could not save the transit listener")
+		}
+	}
+	generation := record.Relay.Listener.Identity.ID
+	p.mu.Unlock()
+
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	wait, cancel := context.WithTimeout(ctx, 32*time.Second)
+	defer cancel()
+	for {
+		select {
+		case <-wait.Done():
+			return errors.New("the second relay has not acknowledged the transit port")
+		case <-ticker.C:
+			p.mu.Lock()
+			record, err := p.load(node)
+			ready := err == nil && p.online(node) && record.Relay != nil && listenerApplied(record) &&
+				record.Relay.Listener.Identity.ID == generation
+			p.mu.Unlock()
+			if ready {
+				return nil
+			}
+		}
+	}
 }

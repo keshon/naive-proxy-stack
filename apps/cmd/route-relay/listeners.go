@@ -95,6 +95,17 @@ func (l *relayListeners) open(ctx context.Context, config *nodepolicy.RelayConfi
 	if !enrollment.ValidRoute(plan.Route) || plan.Route == config.Route {
 		return nil, errors.New("managed listener requires a different route ID")
 	}
+	if plan.ForwardTo != "" {
+		if config.Address == "" || !validPolicyUpstream(plan.ForwardTo) || plan.Identity.ID == "" ||
+			plan.Identity.URL != "" || plan.Identity.Token != "" || plan.Identity.Gateway != "" || plan.Identity.ServerName != "" {
+			return nil, errors.New("invalid transit listener policy")
+		}
+		socket, err := net.Listen("tcp", ":"+strconv.Itoa(int(plan.Port)))
+		if err != nil {
+			return nil, fmt.Errorf("open transit listener: %w", err)
+		}
+		return &managedEntry{plan: plan, socket: socket}, nil
+	}
 	endpoint, err := url.Parse(plan.Identity.URL)
 	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() != plan.Identity.ServerName || endpoint.User != nil {
 		return nil, errors.New("invalid listener enrollment endpoint")
@@ -122,11 +133,17 @@ func (l *relayListeners) open(ctx context.Context, config *nodepolicy.RelayConfi
 func (l *relayListeners) activate(entry *managedEntry) {
 	l.close()
 	l.current = entry
-	upstream := new(atomic.Pointer[string])
-	upstream.Store(&entry.path.upstream)
-	relay := tcpRelay{route: entry.plan.Route, upstream: upstream, tls: entry.path.tls}
+	var forward func(net.Conn)
+	if entry.plan.ForwardTo == "" {
+		upstream := new(atomic.Pointer[string])
+		upstream.Store(&entry.path.upstream)
+		relay := tcpRelay{route: entry.plan.Route, upstream: upstream, tls: entry.path.tls}
+		forward = relay.forward
+	} else {
+		forward = func(front net.Conn) { forwardTransit(front, entry.plan.ForwardTo) }
+	}
 	go func() {
-		if err := relay.serve(entry.socket, l.slots); err != nil && !errors.Is(err, net.ErrClosed) {
+		if err := serveRelay(entry.socket, l.slots, forward); err != nil && !errors.Is(err, net.ErrClosed) {
 			log.Printf("managed relay listener on %d: %v", entry.plan.Port, err)
 		}
 	}()
@@ -141,5 +158,22 @@ func (l *relayListeners) close() {
 
 func (e *managedEntry) close() {
 	e.socket.Close()
-	e.path.cancel()
+	if e.path != nil {
+		e.path.cancel()
+	}
+}
+
+func forwardTransit(front net.Conn, target string) {
+	upstream, err := net.DialTimeout("tcp", target, connectTimeout)
+	if err != nil {
+		return
+	}
+	defer upstream.Close()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		copyStream(upstream, front)
+	}()
+	copyStream(front, upstream)
+	<-done
 }

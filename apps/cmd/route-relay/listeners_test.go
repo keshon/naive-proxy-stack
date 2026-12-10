@@ -218,3 +218,59 @@ func managedEntryFixture(t *testing.T, dir string) (string, *httptest.Server, *h
 	}()
 	return listener.Addr().String(), issuer, origin, roots
 }
+
+func TestManagedTransitPreservesEndToEndTLS(t *testing.T) {
+	origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, "transit")
+	}))
+	defer origin.Close()
+	reserved, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := reserved.Addr().(*net.TCPAddr).Port
+	reserved.Close()
+	entries, err := managedListeners(strconv.Itoa(port), make(chan struct{}, 10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer entries.close()
+	config := &nodepolicy.RelayConfig{Route: "transit-node", Address: "127.0.0.1",
+		Listener: &nodepolicy.RelayListenerPlan{
+			Route: "chain", Port: uint16(port), ForwardTo: origin.Listener.Addr().String(),
+			Identity: nodepolicy.RelayIdentityPlan{ID: "test-transit-generation"},
+		},
+	}
+	dir := t.TempDir()
+	candidate := filepath.Join(dir, "pending.json")
+	current := filepath.Join(dir, "active.json")
+	if err := os.WriteFile(candidate, []byte("verified transit fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := entries.apply(t.Context(), config, "", candidate, current, ""); err != nil {
+		t.Fatal(err)
+	}
+	dialer := net.Dialer{Timeout: time.Second}
+	roots := x509.NewCertPool()
+	roots.AddCert(origin.Certificate())
+	conn, err := tls.DialWithDialer(&dialer, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)),
+		&tls.Config{RootCAs: roots, ServerName: "example.com", MinVersion: tls.VersionTLS12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	entries.close()
+	if _, err := io.WriteString(conn, "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	if err != nil || string(body) != "transit" {
+		t.Fatalf("transit did not forward TLS traffic: %q, %v", body, err)
+	}
+}

@@ -845,11 +845,17 @@ function reviewRoute() {
     enrollment.gateway = exitHost + ':' + managed.relayPort;
     enrollment.gatewayName = exitHost;
   }
-  const [entryHost, entryPort] = (hops[0] ?? '').split(':');
-  const managedEntry = mode === 'compose' && hops.length === 1 && exitId !== 'local'
-    ? setupConfig.nodes.find(node => node.role === 'relay' && node.policy?.online &&
-        node.address.split(':')[0] === entryHost && node.policy.listenerPorts?.split(',').includes(entryPort))
-    : null;
+  const managedNodes = mode === 'compose' && hops.length <= 2 && exitId !== 'local'
+    ? hops.map(hop => {
+        const [host, port] = hop.split(':');
+        return setupConfig.nodes.find(node => node.role === 'relay' && node.policy?.online &&
+          node.address.split(':')[0] === host && node.policy.listenerPorts?.split(',').includes(port));
+      })
+    : [];
+  const managedEntry = managedNodes.length && managedNodes.every(Boolean) &&
+    (managedNodes.length === 1 || managedNodes[1].policy.relay?.address) &&
+    (managedNodes.length === 1 || managedNodes[0].policy.id !== managedNodes[1].policy.id)
+    ? managedNodes[0] : null;
   const exitName = nodeLabel(setupConfig, 'exit:' + exitId, exitHost);
   const path = ['Device', ...hops, exitName];
   $('#route-description').hidden = true;
@@ -878,7 +884,7 @@ function reviewRoute() {
   $('#route-review').hidden = false;
   $('#route-back').hidden = false;
   if (managedEntry) {
-    routeDraft.managed = { node: managedEntry.policy.id, prepared: false };
+    routeDraft.managed = { node: managedEntry.policy.id, transit: managedNodes[1]?.policy.id, prepared: false };
     $('#discard-managed-listener').addEventListener('click', async event => {
       const button = event.currentTarget;
       const submit = $('#route-submit');
@@ -901,7 +907,9 @@ function reviewRoute() {
 }
 
 function listenerPayload(draft) {
-  return { id: draft.id, label: draft.label, exitId: draft.exitId, hop: draft.hops[0] };
+  const payload = { id: draft.id, label: draft.label, exitId: draft.exitId, hop: draft.hops[0] };
+  if (draft.managed.transit) payload.transit = { node: draft.managed.transit, hop: draft.hops[1] };
+  return payload;
 }
 
 $('#route-form').addEventListener('submit', async event => {
@@ -922,8 +930,10 @@ $('#route-form').addEventListener('submit', async event => {
         await api.managedListener(draft.managed.node, 'prepare', payload);
         draft.managed.prepared = true;
         $('#discard-managed-listener').hidden = false;
-        $('#managed-listener-status').textContent = 'Preparation queued. Verify once the relay has applied the port.';
         button.textContent = 'Verify and publish';
+        $('#managed-listener-status').textContent = draft.managed.transit
+          ? 'Transit acknowledged. Verify once the entry relay is ready.'
+          : 'Preparation queued. Verify once the relay has applied the port.';
         return;
       }
       $('#discard-managed-listener').disabled = true;

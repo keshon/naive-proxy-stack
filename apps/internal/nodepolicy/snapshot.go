@@ -38,9 +38,10 @@ type RelayConfig struct {
 
 // RelayListenerPlan provisions a distinct entry and identity on an available port.
 type RelayListenerPlan struct {
-	Route    string            `json:"route"`
-	Port     uint16            `json:"port"`
-	Identity RelayIdentityPlan `json:"identity"`
+	Route     string            `json:"route"`
+	Port      uint16            `json:"port"`
+	Identity  RelayIdentityPlan `json:"identity"`
+	ForwardTo string            `json:"forwardTo,omitempty"`
 }
 
 type RelayIdentityPlan struct {
