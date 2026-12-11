@@ -369,4 +369,19 @@ func TestManagedListenersKeepBothRoutesWhenAddingAndRemovingThird(t *testing.T) 
 			t.Fatalf("existing connection did not forward TLS traffic: %q, %v", body, err)
 		}
 	}
+	entries.close()
+	delete(entries.ports, plans[1].Port)
+	config := &nodepolicy.RelayConfig{Route: "relay-node", Address: "127.0.0.1", Listeners: plans[:2]}
+	if err := entries.restore(t.Context(), config, dir, ""); err == nil {
+		t.Fatal("restore did not report the unavailable port")
+	}
+	connect(0)
+	if entries.matches(plans[:2]) {
+		t.Fatal("partial restore must not acknowledge the entire policy")
+	}
+	entries.ports[plans[1].Port] = true
+	if err := entries.apply(t.Context(), config, "", candidate, current, ""); err != nil {
+		t.Fatal(err)
+	}
+	connect(1)
 }

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"naive-proxy-stack/internal/enrollment"
 	"naive-proxy-stack/internal/nodepolicy"
 )
 
@@ -365,5 +366,62 @@ func TestManagedListenerStageOnlyGrantsProbeAccount(t *testing.T) {
 	unstaged := poll()
 	if strings.Contains(unstaged.Registry, probe.login) || slices.Contains(unstaged.RelayRoutes, "new-route") {
 		t.Fatal("probe access survived releasing staging")
+	}
+}
+
+func TestManagedListenerRenewsExpiredInvitationAndReleasesIdentity(t *testing.T) {
+	dir := t.TempDir()
+	store := enrollment.Store(filepath.Join(dir, "enrollment"))
+	now := time.Now()
+	oldToken, err := store.Invite("test-route", now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exits := &exitPolicies{dir: dir, seen: map[string]time.Time{"relay-node": now}}
+	record := registeredExit{MultiListener: true, ListenerPorts: "29451", Relay: &nodepolicy.RelayConfig{}}
+	record.addListener(nodepolicy.RelayListenerPlan{
+		Route: "test-route", Port: 29451,
+		Identity: nodepolicy.RelayIdentityPlan{ID: "existing-generation", Gateway: "exit.example:8443", Token: oldToken},
+	}, "local")
+	data, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := nodepolicy.WritePrivate(exits.registration("relay-node"), data); err != nil {
+		t.Fatal(err)
+	}
+	local := &relayEnrollment{store: store}
+	target := relayExit{local: local}
+	draft := listenerDraft{ID: "test-route", ExitID: "local"}
+	if err := exits.queueListener(t.Context(), "relay-node", 29451, draft, target, "exit.example:8443"); err != nil {
+		t.Fatal(err)
+	}
+	current, err := exits.load("relay-node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, _ := current.listenerAt(29451)
+	if listener == nil || listener.Identity.ID != "existing-generation" || listener.Identity.Token == oldToken {
+		t.Fatal("renewing an invitation must keep the listener generation and change its token")
+	}
+	if _, err := store.Claim(listener.Identity.Token, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	key := []byte("public key fixture")
+	if err := store.Register(draft.ID, key); err != nil {
+		t.Fatal(err)
+	}
+	app := &panel{exits: exits, enrollment: local}
+	for range 2 {
+		if err := app.releaseRouteListeners(t.Context(), "relay-node", draft.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current, err = exits.load("relay-node")
+	if err != nil || len(current.Relay.ListenerPlans()) != 0 || store.Check(draft.ID, key) {
+		t.Fatalf("release retained a reservation or peer: %v", err)
+	}
+	if _, err := store.Invite(draft.ID, time.Now()); err != nil {
+		t.Fatalf("retired route ID cannot be reused: %v", err)
 	}
 }

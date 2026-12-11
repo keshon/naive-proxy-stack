@@ -16,6 +16,7 @@ jobs:
         run: |
           for script in ctl lib/users.sh tests/run.sh; do sh -n "$script"; done
           sh tests/run.sh
+          node tests/relay_installer.cjs
       - uses: actions/setup-go@v5
         with:
           go-version-file: apps/go.mod

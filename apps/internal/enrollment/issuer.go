@@ -71,6 +71,10 @@ func (i Issuer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if i.PeerWrites != nil {
+		i.PeerWrites.Lock()
+		defer i.PeerWrites.Unlock()
+	}
 	now := time.Now()
 	invite, err := i.Store.Claim(request.Token, now)
 	if err != nil {
@@ -81,10 +85,6 @@ func (i Issuer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, "Unable to enroll this route.", http.StatusConflict)
 		return
-	}
-	if i.PeerWrites != nil {
-		i.PeerWrites.Lock()
-		defer i.PeerWrites.Unlock()
 	}
 	if invite.Replaces != "" {
 		if i.PeerWrites == nil || i.AllowReplacement == nil || !i.AllowReplacement(invite.Route) {

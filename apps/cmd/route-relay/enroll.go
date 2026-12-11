@@ -41,6 +41,7 @@ func serveIssuer(listen string, signer signerFiles, store enrollment.Store, life
 	if exitPolicy != "" {
 		mux.HandleFunc("POST /invite/{route}", relayControl(exitPolicy, store, "invite", &peerWrites))
 		mux.HandleFunc("POST /replace/{route}", relayControl(exitPolicy, store, "replace", &peerWrites))
+		mux.HandleFunc("POST /retire/{route}", relayControl(exitPolicy, store, "retire", &peerWrites))
 		mux.HandleFunc("GET /peer/{route}", relayControl(exitPolicy, store, "peer", &peerWrites))
 	}
 	server := http.Server{
@@ -66,6 +67,21 @@ func relayControl(dir string, store enrollment.Store, action string, peerWrites 
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
+		if action == "retire" {
+			if slices.Contains(snapshot.RelayRoutes, route) {
+				http.Error(w, "The relay route is active on this exit.", http.StatusConflict)
+				return
+			}
+			peerWrites.Lock()
+			err := store.Retire(route)
+			peerWrites.Unlock()
+			if err != nil {
+				http.Error(w, "Could not retire the relay identity.", http.StatusServiceUnavailable)
+				return
+			}
+			w.Write([]byte("{}"))
+			return
+		}
 		if action == "invite" || action == "replace" {
 			now := time.Now()
 			var token string

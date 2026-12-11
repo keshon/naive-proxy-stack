@@ -249,6 +249,12 @@ if [ "$action" = subscription-feed ]; then
     exit 0
 fi
 
+if [ "$action" = route ] && [ "${2:-}" = remove ] &&
+    [ "${STACK_PANEL:-off}" = on ] && [ "${CTL_LOCAL_ROUTE_REMOVE:-}" != 1 ]; then
+    nodes_command remove-route "$3"
+    exit $?
+fi
+
 case "$action" in
     setup|generate|client|validate|up|user|users|route)
         [ ! -L .state ] || die '.state must not be a symlink'

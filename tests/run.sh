@@ -262,4 +262,17 @@ sh ctl user subscription renamed > "$work/subscription-after-remove"
 cmp "$work/subscription-before" "$work/subscription-after-remove" || fail 'Removing a relay changed a subscription URL'
 sh ctl user link renamed chain | grep -Fq '@192.0.2.51:443?sni=exit.example.com' || fail 'Removing a relay changed another path'
 
+cat > "$work/bin/curl" <<'SH'
+#!/bin/sh
+case "$*" in
+    *'/session') exit 0 ;;
+    *'{"action":"remove","id":"chain"}'*'/setup/routes')
+        printf '%s\n' removed-via-controller ;;
+    *) exit 1 ;;
+esac
+SH
+chmod +x "$work/bin/curl"
+STACK_PANEL=on sh ctl route remove chain > "$work/remove-via-panel"
+grep -Fxq removed-via-controller "$work/remove-via-panel" || fail 'Panel-enabled ctl bypassed the route controller'
+
 printf 'PASS: generation, migration, users, rollback, lifecycle and external mode\n'

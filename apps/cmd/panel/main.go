@@ -440,6 +440,9 @@ func (p *panel) ctlCommand(ctx context.Context, args ...string) *exec.Cmd {
 	}
 	cmd.WaitDelay = commandGrace
 	cmd.Dir = p.root
+	if len(args) == 3 && args[0] == "route" && args[1] == "remove" {
+		cmd.Env = append(os.Environ(), "CTL_LOCAL_ROUTE_REMOVE=1")
+	}
 	return cmd
 }
 

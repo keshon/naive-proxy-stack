@@ -54,11 +54,12 @@ type RelayListenerPlan struct {
 }
 
 type RelayIdentityPlan struct {
-	ID         string `json:"id"`
-	URL        string `json:"url"`
-	Token      string `json:"token"`
-	Gateway    string `json:"gateway"`
-	ServerName string `json:"serverName"`
+	ID           string `json:"id"`
+	URL          string `json:"url"`
+	Token        string `json:"token"`
+	TokenExpires int64  `json:"tokenExpires,omitempty"`
+	Gateway      string `json:"gateway"`
+	ServerName   string `json:"serverName"`
 }
 
 type signedSnapshot struct {

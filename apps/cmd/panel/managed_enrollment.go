@@ -64,6 +64,39 @@ func (x relayExit) invite(ctx context.Context, route string) (string, error) {
 	return response.Token, err
 }
 
+func (x relayExit) hasPeer(ctx context.Context, route string) (bool, error) {
+	var peer enrollment.Peer
+	var err error
+	if x.local != nil {
+		peer, err = x.local.store.Lookup(enrollment.Address(route))
+	} else {
+		err = x.control(ctx, http.MethodGet, "peer", route, &peer)
+	}
+	return err == nil && peer.Route == route, err
+}
+
+// retireListenerIdentity runs under the policy lock. A remote exit must
+// have applied the route removal before its issuer will retire the key.
+func (p *panel) retireListenerIdentity(ctx context.Context, id, route string) error {
+	if id == "local" {
+		if p.enrollment == nil {
+			return errors.New("local relay enrollment is unavailable")
+		}
+		return p.enrollment.store.Retire(route)
+	}
+	routes, err := readExitRoutes(p.exits.registry)
+	if err != nil {
+		return err
+	}
+	host := routes[id].Host
+	record, err := p.exits.load(id)
+	if err != nil || !validExitHostname(host) || record.RelayControl == "" {
+		return errors.New("remote relay enrollment is unavailable")
+	}
+	target := relayExit{host: host, controlToken: record.RelayControl}
+	return target.control(ctx, http.MethodPost, "retire", route, &struct{}{})
+}
+
 func (p *panel) relayExit(id string) (relayExit, error) {
 	if p.exits == nil || !exitID.MatchString(id) || id == "local" {
 		return relayExit{}, errors.New("choose a registered exit with an active relay gateway")

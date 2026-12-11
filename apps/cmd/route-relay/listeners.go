@@ -86,12 +86,22 @@ func (l *relayListeners) apply(ctx context.Context, config *nodepolicy.RelayConf
 }
 
 func (l *relayListeners) restore(ctx context.Context, config *nodepolicy.RelayConfig, dir, httpsCA string) error {
-	entries, err := l.stage(ctx, config, dir, httpsCA, false)
-	if err != nil {
-		return err
+	entries := make(map[uint16]*managedEntry)
+	var failures error
+	for _, plan := range config.ListenerPlans() {
+		if entries[plan.Port] != nil {
+			failures = errors.Join(failures, fmt.Errorf("duplicate listener port %d", plan.Port))
+			continue
+		}
+		entry, err := l.open(ctx, config, plan, dir, httpsCA, false)
+		if err != nil {
+			failures = errors.Join(failures, fmt.Errorf("restore port %d: %w", plan.Port, err))
+			continue
+		}
+		entries[plan.Port] = entry
 	}
 	l.activate(entries)
-	return nil
+	return failures
 }
 
 func (l *relayListeners) stage(ctx context.Context, config *nodepolicy.RelayConfig, dir, httpsCA string, enrollIdentity bool) (map[uint16]*managedEntry, error) {

@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode"
 
+	"naive-proxy-stack/internal/enrollment"
 	"naive-proxy-stack/internal/nodepolicy"
 )
 
@@ -357,8 +358,8 @@ func (p *exitPolicies) discardListener(node string, port uint16, draft listenerD
 }
 
 // releaseRouteListeners runs under the policy lock after the route is removed.
-func (p *exitPolicies) releaseRouteListeners(node, route string) error {
-	record, err := p.load(node)
+func (p *panel) releaseRouteListeners(ctx context.Context, node, route string) error {
+	record, err := p.exits.load(node)
 	if err != nil {
 		return err
 	}
@@ -369,12 +370,19 @@ func (p *exitPolicies) releaseRouteListeners(node, route string) error {
 	if index < 0 {
 		return nil
 	}
-	record.clearListener(plans[index].Port)
+	plan := plans[index]
+	_, exitID := record.listenerAt(plan.Port)
+	if plan.ForwardTo == "" {
+		if err := p.retireListenerIdentity(ctx, exitID, route); err != nil {
+			return err
+		}
+	}
+	record.clearListener(plan.Port)
 	data, err := json.Marshal(record)
 	if err != nil {
 		return err
 	}
-	return nodepolicy.WritePrivate(p.registration(node), data)
+	return nodepolicy.WritePrivate(p.exits.registration(node), data)
 }
 
 func (p *exitPolicies) queueListener(ctx context.Context, node string, port uint16, draft listenerDraft, target relayExit, gateway string) error {
@@ -386,7 +394,23 @@ func (p *exitPolicies) queueListener(ctx context.Context, node string, port uint
 	}
 	if pending, listenerExit := record.listenerAt(port); pending != nil {
 		if pending.Route == draft.ID && listenerExit == draft.ExitID && pending.Identity.Gateway == gateway {
-			return nil
+			if listenerApplied(record, pending) || time.Now().Unix() < pending.Identity.TokenExpires {
+				return nil
+			}
+			token, err := target.invite(ctx, draft.ID)
+			if err != nil {
+				if enrolled, _ := target.hasPeer(ctx, draft.ID); enrolled {
+					return nil
+				}
+				return errors.New("could not renew the relay invitation")
+			}
+			pending.Identity.Token = token
+			pending.Identity.TokenExpires = time.Now().Add(enrollment.InvitationLifetime).Unix()
+			data, err := json.Marshal(record)
+			if err != nil {
+				return err
+			}
+			return nodepolicy.WritePrivate(p.registration(node), data)
 		}
 		return errors.New("this relay port is already in use")
 	}
@@ -415,7 +439,7 @@ func (p *exitPolicies) queueListener(ctx context.Context, node string, port uint
 		Route: draft.ID, Port: port,
 		Identity: nodepolicy.RelayIdentityPlan{
 			ID: hex.EncodeToString(generation[:]), URL: target.enrollmentURL(),
-			Token: token, Gateway: gateway, ServerName: target.gatewayName(),
+			Token: token, TokenExpires: time.Now().Add(enrollment.InvitationLifetime).Unix(), Gateway: gateway, ServerName: target.gatewayName(),
 		},
 	}, draft.ExitID)
 	data, err := json.Marshal(record)

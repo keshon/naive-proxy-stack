@@ -22,6 +22,8 @@ func ValidRoute(route string) bool {
 	return route != "direct" && route != "routes" && routePattern.MatchString(route)
 }
 
+const InvitationLifetime = 10 * time.Minute
+
 type Store string
 
 type Invitation struct {
@@ -57,7 +59,7 @@ func (s Store) Invite(route string, now time.Time) (string, error) {
 	if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
-	return s.invite(Invitation{Route: route, Expires: now.Add(10 * time.Minute)})
+	return s.invite(Invitation{Route: route, Expires: now.Add(InvitationLifetime)})
 }
 
 // InviteReplacement requires the issuer to serialize peer writes.
@@ -141,6 +143,49 @@ func (s Store) Register(route string, publicKey []byte) error {
 		return errors.New("invalid relay route")
 	}
 	return publish(s.peerPath(Address(route)), Peer{Route: route, Key: digest(publicKey)})
+}
+
+// Retire removes outstanding invitations and the enrolled identity for a route.
+func (s Store) Retire(route string) error {
+	if !ValidRoute(route) {
+		return errors.New("invalid relay route")
+	}
+	dir := filepath.Join(string(s), "tokens")
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		data, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		var invite Invitation
+		if err := json.Unmarshal(data, &invite); err != nil {
+			return err
+		}
+		if invite.Route == route {
+			if err := removeRecord(path); err != nil {
+				return err
+			}
+		}
+	}
+	return removeRecord(s.peerPath(Address(route)))
+}
+
+func removeRecord(path string) error {
+	err := os.Remove(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 func (s Store) Lookup(address netip.Addr) (Peer, error) {

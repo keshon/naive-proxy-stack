@@ -221,3 +221,10 @@ route and updates subscriptions only after all three checks pass. Use
 **Discard prepared entry** to release an unpublished port. For a published
 route, remove any explicit user grants first, then use **Remove route**.
 The agent releases that route's listener after its next policy poll.
+
+
+On a stack with the panel enabled, `sh ctl route remove ID` calls the same
+local controller as Setup. If an exit has yet to apply the policy without
+that route, retry removal once the exit catches up. The route is already
+absent from subscriptions while the controller waits to retire its relay
+identity and release the port.

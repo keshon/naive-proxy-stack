@@ -195,7 +195,7 @@ func (p *panel) removeSetupRoute(w http.ResponseWriter, id string) {
 		if node.Relay == nil {
 			continue
 		}
-		err = p.exits.releaseRouteListeners(node.ID, id)
+		err = p.releaseRouteListeners(ctx, node.ID, id)
 		if err != nil {
 			http.Error(w, "Route removed but a relay reservation could not be released. Retry removal.", http.StatusServiceUnavailable)
 			return

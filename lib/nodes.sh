@@ -3,6 +3,10 @@ nodes_command() (
     shift
     if [ "$operation" = list ]; then
         endpoint=setup
+    elif [ "$operation" = remove-route ]; then
+        printf '%s\n' "$1" | grep -Eq '^[a-z][a-z0-9-]{0,31}$' || die 'Invalid route ID'
+        endpoint=setup/routes
+        body=$(printf '{"action":"remove","id":"%s"}' "$1")
     elif [ "$operation" = register-relay ] || [ "$operation" = upstream ]; then
         id=$1
         printf '%s\n' "$id" | grep -Eq '^[a-z][a-z0-9-]{0,62}$' || die 'Invalid node ID'
