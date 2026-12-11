@@ -27,19 +27,19 @@ ECHO_PORT = 5353
 SING_BOX = "ghcr.io/sagernet/sing-box:v1.14.5"
 
 
-def relay(directory, name, networks, upstream):
-    config = directory / f"{name}.conf"
-    servers = []
+def relay(networks, upstream):
+    template = ROOT / "relay/transports.nginx.conf.template"
+    environment = {
+        "NGINX_ENVSUBST_OUTPUT_DIR": "/etc/nginx",
+        "NGINX_ENVSUBST_FILTER": "^RELAY_",
+    }
     for protocol, port in PORTS.items():
-        host = upstream[protocol]
-        udp = protocol == "hysteria2"
-        listen = f"{port} udp reuseport" if udp else str(port)
-        servers.append(f"server {{ listen {listen}; proxy_pass {host}:{port}; }}")
-    config.write_text("events {}\nstream {\n" + "\n".join(servers) + "\n}\n")
+        name = "HYSTERIA" if protocol == "hysteria2" else protocol.upper()
+        environment[f"RELAY_{name}_UPSTREAM"] = f"{upstream[protocol]}:{port}"
     return {
         "image": "nginx:stable-alpine",
-        "entrypoint": ["nginx", "-g", "daemon off;"],
-        "volumes": [f"{config}:/etc/nginx/nginx.conf:ro"],
+        "environment": environment,
+        "volumes": [f"{template}:/etc/nginx/templates/nginx.conf.template:ro"],
         "ports": [f"127.0.0.1::{port}/{'udp' if protocol == 'hysteria2' else 'tcp'}"
                   for protocol, port in PORTS.items()],
         "depends_on": sorted(set(upstream.values())),
@@ -64,9 +64,8 @@ def overlay(directory, state, owner):
             "user": owner,
             "networks": ["direct-entry", "relay-uplink"],
         },
-        "relay-a": relay(directory, "relay-a", ["two-relay-entry", "transit"],
-                         dict.fromkeys(PORTS, "relay-b")),
-        "relay-b": relay(directory, "relay-b", ["one-relay-entry", "transit", "relay-uplink"], final),
+        "relay-a": relay(["two-relay-entry", "transit"], dict.fromkeys(PORTS, "relay-b")),
+        "relay-b": relay(["one-relay-entry", "transit", "relay-uplink"], final),
         "origin": {
             "image": "caddy:2.11.9-alpine",
             "volumes": [f"{origin_config}:/etc/caddy/Caddyfile:ro",
