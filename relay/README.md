@@ -64,11 +64,28 @@ docker compose --env-file relay-west.env -p relay-west -f transport.compose.yaml
 docker compose --env-file relay-west.env -p relay-west -f transport.compose.yaml up -d
 ```
 
-Configure the additional client profiles with the first relay's address and
-ports, the exit's TLS hostname, and a user granted access to the route.
-Setup and subscriptions currently publish the existing NaïveProxy relay
-profile. The fixed listeners and three additional profiles are configured
-manually.
+The [WireGuard deployment guide](wireguard.md) covers private links and
+startup after reboot. Keep the existing authenticated NaïveProxy listener
+when adding the other three protocols to an established route.
+
+Use the first relay's public address and ports, the exit's TLS hostname and
+an account granted access to the route. Verify HTTPS and UDP for all four
+protocols. Remove the route grant from one test account and verify that
+the old profiles fail while a control account and the neighboring route
+still work.
+
+On the master, publish the three verified ports for the existing route ID.
+The URL of each subscription stays the same. A route edit or reconnect
+clears the additional profiles until the new path is verified.
+
+```sh
+revision=$(sh ctl topology | sha256sum | cut -d' ' -f1)
+sh ctl route publish-transports route-id "$revision" 29443 29444 29445
+```
+
+To roll back the export, run `sh ctl route unpublish-transports route-id
+REVISION` with the current topology revision before stopping the
+additional listeners.
 
 On the managed exit, start a separate Compose project for the route. Set
 `MASTER_ENGINE_MODE=route-engines`, `MASTER_POLICY_NODE` to the registered

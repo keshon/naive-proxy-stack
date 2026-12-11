@@ -222,7 +222,10 @@ grep -Fq '@192.0.2.40:443?sni=exit.example.com' "$work/remote-link" || fail 'Rem
 cmp "$work/remote-link" clients/mom/share-link-route-remote-relay.txt || fail 'Remote relay exports differ'
 reject user link renamed remote-relay
 relay_subscription=$(sh ctl user subscription mom)
-printf '%s\n' '# relay-transports remote-relay 29443 29444 29445' >> .state/routes.conf
+revision=$(sh ctl topology | sha256sum | cut -d' ' -f1)
+reject route publish-transports remote-relay stale 29443 29444 29445
+reject route publish-transports remote-relay "$revision" 29443 29443 29445
+sh ctl route publish-transports remote-relay "$revision" 29443 29444 29445
 sh ctl user link mom remote-relay > "$work/remote-transports"
 [ "$(wc -l < "$work/remote-transports")" -eq 4 ] || fail 'Verified relay did not export four profiles'
 grep -Eq '^trojan://.*@192\.0\.2\.40:29443\?sni=exit\.example\.com' "$work/remote-transports" ||

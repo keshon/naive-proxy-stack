@@ -296,6 +296,37 @@ route_label_fragment() {
     printf '%s' "$label" | od -An -v -tx1 | awk '{for (i=1;i<=NF;i++) printf "%%%s", toupper($i)}'
 }
 
+route_publish_transports() {
+    operation=$1
+    id=$2
+    expected_revision=$3
+    shift 3
+    case "$id" in ''|[!a-z]*|*[!a-z0-9-]*) die 'Invalid route ID' ;; esac
+    case "$expected_revision" in ''|*[!a-f0-9]*) die 'Invalid route revision' ;; esac
+    revision=$(routes_topology | sha256sum)
+    [ "${revision%% *}" = "$expected_revision" ] || die 'Setup changed. Verify the current route again.'
+    printf '%s\n' "$relay_exits" | awk -v id="$id" '$1==id {found=1} END {exit !found}' ||
+        die 'Choose a relay route to a managed exit'
+
+    route_candidate=$(mktemp "$ROOT/.state/routes.XXXXXX")
+    awk -v id="$id" '!($1=="#" && $2=="relay-transports" && $3==id)' "$route_file" > "$route_candidate"
+    if [ "$operation" = publish-transports ]; then
+        for port do
+            case "$port" in ''|*[!0-9]*) die 'Invalid transport port' ;; esac
+        done
+        printf '# relay-transports %s %s %s %s\n' "$id" "$1" "$2" "$3" >> "$route_candidate"
+    fi
+    routes_load "$route_candidate"
+    if [ "$(id -u)" = 0 ]; then
+        chown --reference="$ROOT/.state/routes.conf" "$route_candidate" || die 'Could not preserve the route file owner'
+    fi
+    route_exports_dirty=true
+    users_generate .state/users
+    mv "$route_candidate" .state/routes.conf
+    route_candidate=
+    route_exports_dirty=false
+}
+
 route_remove() {
     id=$1
     case "$id" in ''|[!a-z]*|*[!a-z0-9-]*|direct|relay|routes) die 'Choose a named relay route' ;; esac
