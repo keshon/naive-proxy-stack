@@ -126,6 +126,13 @@ EOF
     route_links
 }
 
+replace_user_registry() {
+    if [ "$(id -u)" = 0 ]; then
+        chown --reference=.state/users "$1" || die 'Could not preserve the registry owner'
+    fi
+    mv "$1" .state/users
+}
+
 subscription_host() {
     if [ "${EXIT_LAB:-off}:${EXIT_LAB_PUBLIC:-off}" = on:off ]; then printf '%s:18446' "$NAIVE_DOMAIN"; return; fi
     printf '%s' "$NAIVE_DOMAIN"
@@ -152,7 +159,7 @@ subscription_command() {
         $1 == user {if (NF == 3) $4="enabled"; $6=token}
         {print}' - .state/users > "$candidate"
     users_validate "$candidate"
-    mv "$candidate" .state/users
+    replace_user_registry "$candidate"
     candidate=
     if [ -n "$replacement" ]; then
         printf 'https://%s/subscriptions/%s\n' "$(subscription_host)" "$replacement"
@@ -382,7 +389,7 @@ EOF
     esac
     users_validate "$candidate"
     users_generate "$candidate"
-    mv "$candidate" .state/users
+    replace_user_registry "$candidate"
     candidate=
     case "$user_action" in
         add) printf 'Added %s. Private exports: clients/%s/\n' "$user_name" "$user_name" ;;

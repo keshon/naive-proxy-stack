@@ -39,7 +39,8 @@ function topologyModel(config, routes) {
       const link = [ordered[index - 1], ordered[index]];
       links.set(JSON.stringify(link), link);
     }
-    return { ...route, ordered, protocols: route.host && !route.hops.length ? ['NaïveProxy', 'Trojan', 'AnyTLS', 'Hysteria 2'] : ['NaïveProxy'] };
+    const hasExtraProtocols = route.transports || (route.host && !route.hops.length);
+    return { ...route, ordered, protocols: hasExtraProtocols ? ['NaïveProxy', 'Trojan', 'AnyTLS', 'Hysteria 2'] : ['NaïveProxy'] };
   });
 
   const lastColumn = Math.max(0, ...Array.from(nodes.values(), node => node.column)) + 1;

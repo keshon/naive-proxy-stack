@@ -50,6 +50,13 @@ routes_load() {
                 if (length(value)>192 || value ~ /[[:cntrl:]]/) exit 1
                 next
             }
+            /^# relay-transports / {
+                id=$3
+                if (NF!=6 || id !~ /^[a-z][a-z0-9-]*$/ || length(id)>32 || transport_rows[id]++) exit 1
+                for (i=4; i<=6; i++)
+                    if ($i !~ /^[1-9][0-9]*$/ || length($i)>5 || $i<1024 || $i>65535 || transport_ports[id,$i]++) exit 1
+                next
+            }
             (/^#/ && !/^# relay-exit /) || NF==0 {next}
             {
                 id=$1; start=2
@@ -89,6 +96,8 @@ routes_load() {
             END {
                 for (id in relay_exits)
                     if (!(id in rows) || !(relay_exits[id] in exits)) exit 1
+                for (id in transport_rows)
+                    if (!(id in relay_exits)) exit 1
                 for (id in last) {
                     hop=last[id]
                     target="exit:" ((id in relay_exits) ? relay_exits[id] : "local")
@@ -108,6 +117,7 @@ routes_load() {
             }
         ' "$route_file"
     ) || die 'Invalid routes.conf: check route IDs, endpoints, loops and shared relay next hops'
+    relay_transports=$(awk '/^# relay-transports / {print $3, $4, $5, $6}' "$route_file")
     relay_endpoint=$(printf '%s\n' "$routes" | awk '$1=="relay" {print $2; exit}')
     route_labels=$(awk '
         { sub(/\r$/, ""); sub(/^[[:space:]]+/, "") }
@@ -141,6 +151,7 @@ routes_topology() {
     fi
     if [ -n "$exit_routes" ]; then printf '%s\n' "$exit_routes" | awk '{printf "@exit-route\t%s\t%s\t%s\n",$1,$2,$3}'; fi
     if [ -n "$relay_exits" ]; then printf '%s\n' "$relay_exits" | awk '{printf "@relay-exit\t%s\t%s\t%s\n",$1,$2,$3}'; fi
+    if [ -n "$relay_transports" ]; then printf '%s\n' "$relay_transports" | awk '{printf "@relay-transports\t%s\n",$1}'; fi
     if [ -n "$node_labels" ]; then printf '%s\n' "$node_labels" | awk '{print "@node-label\t" $0}'; fi
 }
 
@@ -180,6 +191,7 @@ routes_reconnect() {
             }
         }
         $1=="#" && $2=="relay-exit" && ($3 in affected) {next}
+        $1=="#" && $2=="relay-transports" && ($3 in affected) {next}
         $1!="#" && ($1 in affected) {next}
         {print}
         END {print moved}
@@ -233,6 +245,17 @@ relay_route_link() {
     if [ -n "$relay_link_spec" ]; then
         exit_route_granted "${relay_link_spec#* }" || return 2
         share_link "$1" "$2" "${relay_link_spec%% *}"
+        relay_ports=$(printf '%s\n' "$relay_transports" | awk -v id="$1" '$1==id {print $2, $3, $4; exit}')
+        if [ -n "$relay_ports" ]; then
+            relay_fragment=$(route_label_fragment "$1")
+            relay_host=${2%:*}
+            relay_sni=${relay_link_spec%% *}
+            read -r relay_trojan_port relay_anytls_port relay_hysteria_port <<EOF
+$relay_ports
+EOF
+            transport_links "$relay_host" "${relay_fragment:-$1}" "$relay_sni" \
+                "$relay_trojan_port" "$relay_anytls_port" "$relay_hysteria_port"
+        fi
     else
         share_link "$1" "$2"
     fi
@@ -252,9 +275,9 @@ exit_route_links() {
 }
 
 transport_links() {
-    printf 'trojan://%s@%s:18443?sni=%s#%s%%20Trojan\n' "$secret" "$1" "$1" "$2"
-    printf 'anytls://%s@%s:18444?sni=%s#%s%%20AnyTLS\n' "$secret" "$1" "$1" "$2"
-    printf 'hysteria2://%s@%s:18445?sni=%s#%s%%20Hysteria%%202\n' "$secret" "$1" "$1" "$2"
+    printf 'trojan://%s@%s:%s?sni=%s#%s%%20Trojan\n' "$secret" "$1" "${4:-18443}" "${3:-$1}" "$2"
+    printf 'anytls://%s@%s:%s?sni=%s#%s%%20AnyTLS\n' "$secret" "$1" "${5:-18444}" "${3:-$1}" "$2"
+    printf 'hysteria2://%s@%s:%s?sni=%s#%s%%20Hysteria%%202\n' "$secret" "$1" "${6:-18445}" "${3:-$1}" "$2"
 }
 
 route_exists() {
@@ -283,7 +306,7 @@ route_remove() {
     fi
     route_candidate=$(mktemp "$ROOT/.state/routes.XXXXXX")
     awk -v id="$id" '$1==id {next}
-        $1=="#" && ($2=="relay-exit" || $2=="label") && $3==id {next}
+        $1=="#" && ($2=="relay-exit" || $2=="label" || $2=="relay-transports") && $3==id {next}
         {print}' "$route_file" > "$route_candidate"
     routes_load "$route_candidate"
     # The panel may run unprivileged while ctl is invoked as root.
@@ -371,6 +394,7 @@ route_command() {
     for hop do row="$row $hop"; done
     awk -v id="$id" -v op="$op" -v row="$row" '
         $1=="#" && $2=="label" && $3==id {next}
+        op=="edit" && $1=="#" && $2=="relay-transports" && $3==id {next}
         op=="edit" && $1=="#" && $2=="relay-exit" && $3==id {
             sub("^[^ ]+ ", "", row)
             print "# relay-exit " id " " $4 " " ($5 ~ /^@/ ? $5 " " : "") row

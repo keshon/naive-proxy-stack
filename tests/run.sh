@@ -221,11 +221,23 @@ sh ctl user link mom remote-relay > "$work/remote-link"
 grep -Fq '@192.0.2.40:443?sni=exit.example.com' "$work/remote-link" || fail 'Remote relay uses the wrong exit hostname'
 cmp "$work/remote-link" clients/mom/share-link-route-remote-relay.txt || fail 'Remote relay exports differ'
 reject user link renamed remote-relay
+relay_subscription=$(sh ctl user subscription mom)
+printf '%s\n' '# relay-transports remote-relay 29443 29444 29445' >> .state/routes.conf
+sh ctl user link mom remote-relay > "$work/remote-transports"
+[ "$(wc -l < "$work/remote-transports")" -eq 4 ] || fail 'Verified relay did not export four profiles'
+grep -Eq '^trojan://.*@192\.0\.2\.40:29443\?sni=exit\.example\.com' "$work/remote-transports" ||
+    fail 'Relay transport used the wrong entry or TLS hostname'
+[ "$(sh ctl user subscription mom)" = "$relay_subscription" ] || fail 'Adding relay profiles changed the subscription URL'
+printf '%s\n' "${relay_subscription##*/}" | sh ctl subscription-feed > "$work/relay-feed"
+grep -Eq '^hysteria2://.*@192\.0\.2\.40:29445\?sni=exit\.example\.com' "$work/relay-feed" ||
+    fail 'Verified relay was omitted from the existing subscription'
+reject user link renamed remote-relay
 reject route create-to missing 'Missing exit' other 192.0.2.41
 reject route create local-chain 'Conflicting upstreams' 192.0.2.41 192.0.2.40
 sh ctl route edit remote-relay 'Remote relay' 192.0.2.42
 sh ctl user link mom remote-relay > "$work/remote-link"
 grep -Fq '@192.0.2.42:443?sni=exit.example.com' "$work/remote-link" || fail 'Edit lost the managed exit assignment'
+[ "$(wc -l < "$work/remote-link")" -eq 1 ] || fail 'Route edit retained verified transports for the old path'
 sh ctl topology | grep -Eq '^@relay-exit[[:space:]]+remote-relay[[:space:]]+remote[[:space:]]+exit.example.com$' ||
     fail 'Topology omitted remote relay assignment'
 

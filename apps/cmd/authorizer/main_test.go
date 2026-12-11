@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"net/http"
@@ -11,8 +12,87 @@ import (
 	"testing"
 
 	"naive-proxy-stack/internal/enrollment"
+	"naive-proxy-stack/internal/exit"
 	"naive-proxy-stack/internal/nodepolicy"
 )
+
+type capturedRouteAccounts struct {
+	users map[string]string
+}
+
+func (a *capturedRouteAccounts) Apply(_ context.Context, users map[string]string) error {
+	a.users = users
+	return nil
+}
+
+func TestOneRouteGrantControlsNaiveAndDedicatedEngines(t *testing.T) {
+	const pilot, neighbor = "chain-pilot", "neighbor"
+	dir := t.TempDir()
+	peers := enrollment.Store(t.TempDir())
+	for _, route := range []string{pilot, neighbor} {
+		err := peers.Register(route, []byte(route))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probeLogin, probePassword := "u"+strings.Repeat("a", 16), strings.Repeat("1", 64)
+	controlLogin, controlPassword := "u"+strings.Repeat("b", 16), strings.Repeat("2", 64)
+	a := authorizer{peers: peers, exitPolicy: dir}
+	accounts := []*capturedRouteAccounts{{}, {}, {}}
+	protocols := []exit.Protocol{
+		{Name: "trojan", Adapter: accounts[0]},
+		{Name: "anytls", Adapter: accounts[1]},
+		{Name: "hysteria2", Adapter: accounts[2]},
+	}
+	checkNaive := func(route, login, password string, expected int) {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodGet, "/authorize", nil)
+		request.SetBasicAuth(login, password)
+		request.Header.Set("X-Naive-Ingress", "enrolled:"+enrollment.Address(route).String())
+		result := httptest.NewRecorder()
+		a.ServeHTTP(result, request)
+		if result.Code != expected {
+			t.Fatalf("NaiveProxy via %s returned %d, want %d", route, result.Code, expected)
+		}
+	}
+	checkPolicy := func(grants string, wantPilot bool) {
+		t.Helper()
+		registry := "probe:" + probeLogin + ":" + probePassword + ":enabled:::" + grants + "\n" +
+			"control:" + controlLogin + ":" + controlPassword + ":enabled:::" + pilot + "\n"
+		policy := nodepolicy.Snapshot{Node: "test-exit", Registry: registry, RelayRoutes: []string{pilot, neighbor}}
+		signed, _, err := nodepolicy.UpdateSnapshot(filepath.Join(dir, "candidate"), policy, private)
+		if err != nil {
+			t.Fatal(err)
+		}
+		installed, err := nodepolicy.Apply(dir, policy.Node, public, signed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = exit.ApplyRoute(t.Context(), installed, pilot, protocols)
+		if err != nil {
+			t.Fatal(err)
+		}
+		status := http.StatusForbidden
+		if wantPilot {
+			status = http.StatusNoContent
+		}
+		checkNaive(pilot, probeLogin, probePassword, status)
+		checkNaive(pilot, controlLogin, controlPassword, http.StatusNoContent)
+		checkNaive(neighbor, probeLogin, probePassword, http.StatusNoContent)
+		for i, adapter := range accounts {
+			if (adapter.users[probeLogin] == probePassword) != wantPilot ||
+				adapter.users[controlLogin] != controlPassword {
+				t.Fatalf("%s received the wrong pilot grants", protocols[i].Name)
+			}
+		}
+	}
+	checkPolicy(pilot+","+neighbor, true)
+	checkPolicy(neighbor, false)
+}
 
 func TestRelayReadinessRequiresInstalledPolicy(t *testing.T) {
 	const route = "via-relay"
