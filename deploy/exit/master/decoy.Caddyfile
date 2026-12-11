@@ -1,5 +1,0 @@
-:8080 {
-	reverse_proxy https://{$NAIVE_DOMAIN} {
-		header_up Host {$NAIVE_DOMAIN}
-	}
-}

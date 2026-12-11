@@ -10,11 +10,10 @@ import (
 )
 
 type setupRoute struct {
-	ID         string   `json:"id"`
-	Hops       []string `json:"hops"`
-	ExitID     string   `json:"exitId"`
-	Host       string   `json:"host,omitempty"`
-	Transports bool     `json:"transports,omitempty"`
+	ID     string   `json:"id"`
+	Hops   []string `json:"hops"`
+	ExitID string   `json:"exitId"`
+	Host   string   `json:"host,omitempty"`
 }
 
 type stackTopology struct {
@@ -114,13 +113,7 @@ func (p *panel) readTopology(ctx context.Context) (stackTopology, error) {
 	labels := make(map[string]string)
 	nodeLabels := make(map[string]string)
 	relayExits := make(map[string][2]string)
-	relayTransports := make(map[string]bool)
 	for _, line := range lines[1:] {
-		id, hasTransports := strings.CutPrefix(line, "@relay-transports\t")
-		if hasTransports {
-			relayTransports[id] = true
-			continue
-		}
 		if strings.HasPrefix(line, "@relay-exit\t") {
 			record := strings.Split(line, "\t")
 			if len(record) != 4 {
@@ -160,7 +153,6 @@ func (p *panel) readTopology(ctx context.Context) (stackTopology, error) {
 		routes = append(routes, setupRoute{ID: parts[0], Hops: parts[1:], ExitID: "local"})
 	}
 	for i := range routes {
-		routes[i].Transports = relayTransports[routes[i].ID]
 		if target, ok := relayExits[routes[i].ID]; ok {
 			routes[i].ExitID, routes[i].Host = target[0], target[1]
 		}

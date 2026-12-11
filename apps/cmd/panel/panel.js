@@ -845,7 +845,7 @@ function reviewRoute() {
     enrollment.gateway = exitHost + ':' + managed.relayPort;
     enrollment.gatewayName = exitHost;
   }
-  const managedNodes = mode === 'compose' && hops.length <= 2 && exitId !== 'local'
+  const managedNodes = mode === 'compose' && exitId !== 'local'
     ? hops.map(hop => {
         const [host, port] = hop.split(':');
         return setupConfig.nodes.find(node => node.role === 'relay' && node.policy?.online &&
@@ -853,8 +853,8 @@ function reviewRoute() {
       })
     : [];
   const managedEntry = managedNodes.length && managedNodes.every(Boolean) &&
-    (managedNodes.length === 1 || managedNodes[1].policy.relay?.address) &&
-    (managedNodes.length === 1 || managedNodes[0].policy.id !== managedNodes[1].policy.id)
+    managedNodes.slice(1).every(node => node.policy.relay?.address) &&
+    new Set(managedNodes.map(node => node.policy.id)).size === managedNodes.length
     ? managedNodes[0] : null;
   const exitName = nodeLabel(setupConfig, 'exit:' + exitId, exitHost);
   const path = ['Device', ...hops, exitName];
@@ -884,7 +884,8 @@ function reviewRoute() {
   $('#route-review').hidden = false;
   $('#route-back').hidden = false;
   if (managedEntry) {
-    routeDraft.managed = { node: managedEntry.policy.id, transit: managedNodes[1]?.policy.id, prepared: false };
+    const transits = managedNodes.slice(1).map((node, index) => ({ node: node.policy.id, hop: hops[index + 1] }));
+    routeDraft.managed = { node: managedEntry.policy.id, transits, prepared: false };
     $('#discard-managed-listener').addEventListener('click', async event => {
       const button = event.currentTarget;
       const submit = $('#route-submit');
@@ -908,7 +909,7 @@ function reviewRoute() {
 
 function listenerPayload(draft) {
   const payload = { id: draft.id, label: draft.label, exitId: draft.exitId, hop: draft.hops[0] };
-  if (draft.managed.transit) payload.transit = { node: draft.managed.transit, hop: draft.hops[1] };
+  if (draft.managed.transits.length) payload.transits = draft.managed.transits;
   return payload;
 }
 
@@ -927,12 +928,12 @@ $('#route-form').addEventListener('submit', async event => {
     if (draft.managed) {
       const payload = listenerPayload(draft);
       if (!draft.managed.prepared) {
+        $('#discard-managed-listener').hidden = false;
         await api.managedListener(draft.managed.node, 'prepare', payload);
         draft.managed.prepared = true;
-        $('#discard-managed-listener').hidden = false;
         button.textContent = 'Verify and publish';
-        $('#managed-listener-status').textContent = draft.managed.transit
-          ? 'Transit acknowledged. Verify once the entry relay is ready.'
+        $('#managed-listener-status').textContent = draft.managed.transits.length
+          ? 'Transit relays acknowledged. Verify once the entry relay is ready.'
           : 'Preparation queued. Verify once the relay has applied the port.';
         return;
       }
@@ -1228,7 +1229,6 @@ async function pickProfile(user, subscription = false) {
     ]);
     if (request !== profileRequest || !dialog.open || !signedIn) return;
 
-    const protocolNames = { 'naive+https': 'NaïveProxy', trojan: 'Trojan', anytls: 'AnyTLS', hysteria2: 'Hysteria 2' };
     const profiles = configuredRoutes(config)
       .filter(({ id, host }) => !host && (!user.routes || user.routes.includes(id)))
       .map(({ id, label, hops }) => ({
@@ -1237,12 +1237,12 @@ async function pickProfile(user, subscription = false) {
       }));
     const remoteRoutes = new Map(configuredRoutes(config).filter(route => route.host && !route.hops.length).map(route => [route.host, route]));
     const remoteEntries = new Map(configuredRoutes(config).filter(route => route.host && route.hops.length).map(route => [route.hops[0], route]));
-    for (const { protocol, endpoint, link } of transports) {
+    for (const { endpoint, link } of transports) {
       const url = new URL(link);
-      const remote = remoteRoutes.get(url.hostname) ?? (protocol === 'naive+https' ? remoteEntries.get(url.hostname + ':' + (url.port || '443')) : null);
-      if (!remote && protocol === 'naive+https') continue;
+      const remote = remoteRoutes.get(url.hostname) ?? remoteEntries.get(url.hostname + ':' + (url.port || '443'));
+      if (!remote) continue;
       profiles.push({
-        protocol: protocolNames[protocol], label: remote?.label ?? routeLabel('direct', config.labels),
+        protocol: 'NaïveProxy', label: remote.label,
         endpoint, getLink: () => Promise.resolve({ link }),
       });
     }

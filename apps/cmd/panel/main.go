@@ -358,7 +358,7 @@ func (p *panel) transportProfiles(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		switch link.Scheme {
-		case "naive+https", "trojan", "anytls", "hysteria2":
+		case "naive+https":
 			profiles = append(profiles, profile{link.Scheme, link.Host, strings.TrimSpace(line)})
 		}
 	}

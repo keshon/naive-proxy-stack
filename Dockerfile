@@ -46,33 +46,18 @@ COPY ctl ./ctl
 COPY lib ./lib
 ENTRYPOINT ["/usr/local/bin/naive-panel"]
 
-FROM golang:1.26-alpine AS exit-lab-builder
-WORKDIR /src
-COPY apps/go.mod ./
-COPY apps/cmd/exit-lab ./cmd/exit-lab
-RUN CGO_ENABLED=0 go build -trimpath -o /exit-lab ./cmd/exit-lab
-
-FROM alpine:3.24 AS exit-lab
-COPY --from=exit-lab-builder /exit-lab /usr/local/bin/exit-lab
-ENTRYPOINT ["/usr/local/bin/exit-lab"]
-
 FROM golang:1.26-alpine AS exit-node-builder
 WORKDIR /src
-COPY apps/go.mod apps/go.sum ./
+COPY apps/go.mod ./
 COPY apps/cmd/exit-node ./cmd/exit-node
 COPY apps/internal/nodepolicy ./internal/nodepolicy
-COPY apps/internal/exit ./internal/exit
 RUN CGO_ENABLED=0 go build -trimpath -o /exit-node ./cmd/exit-node
 
 FROM alpine:3.24 AS exit-node
 RUN apk add --no-cache ca-certificates
 COPY --from=exit-node-builder /exit-node /usr/local/bin/exit-node
-COPY LICENSE NOTICE licenses/GPL-3.0.txt licenses/sing-anytls.txt /usr/local/share/licenses/exit-node/
+COPY LICENSE NOTICE /usr/local/share/licenses/exit-node/
 ENTRYPOINT ["/usr/local/bin/exit-node"]
-
-FROM ghcr.io/xtls/xray-core:26.11.9 AS xray
-FROM exit-node AS managed-exit
-COPY --from=xray /usr/local/bin/xray /usr/local/bin/xray
 
 FROM caddy:${CADDY_VERSION}-alpine
 COPY --from=builder /usr/bin/caddy /usr/bin/caddy

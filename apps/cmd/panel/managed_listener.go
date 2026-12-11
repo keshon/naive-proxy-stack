@@ -20,11 +20,12 @@ import (
 )
 
 type listenerDraft struct {
-	ID      string           `json:"id"`
-	Label   string           `json:"label"`
-	ExitID  string           `json:"exitId"`
-	Hop     string           `json:"hop"`
-	Transit *listenerTransit `json:"transit,omitempty"`
+	ID       string            `json:"id"`
+	Label    string            `json:"label"`
+	ExitID   string            `json:"exitId"`
+	Hop      string            `json:"hop"`
+	Transit  *listenerTransit  `json:"transit,omitempty"`
+	Transits []listenerTransit `json:"transits,omitempty"`
 }
 
 type listenerTransit struct {
@@ -53,7 +54,11 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Choose a relay port, route name and registered exit.", http.StatusBadRequest)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	timeout := 45 * time.Second
+	if action == "prepare" && len(draft.Transits) > 1 {
+		timeout += time.Duration(min(len(draft.Transits), 7)-1) * 32 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 	topology, err := p.readTopology(ctx)
 	if err != nil {
@@ -65,30 +70,51 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	var transitRecord registeredExit
-	var transitEndpoint netip.AddrPort
+	transits := draft.Transits
 	if draft.Transit != nil {
-		transitEndpoint, err = netip.ParseAddrPort(draft.Transit.Hop)
-		if err != nil || !transitEndpoint.Addr().Is4() || transitEndpoint.Port() < 1024 ||
-			!exitID.MatchString(draft.Transit.Node) || draft.Transit.Node == node || transitEndpoint == endpoint {
-			http.Error(w, "Choose a separate managed relay and transit port.", http.StatusBadRequest)
+		if len(transits) > 0 {
+			http.Error(w, "Use one transit list.", http.StatusBadRequest)
 			return
 		}
+		transits = []listenerTransit{*draft.Transit}
+	}
+	if len(transits) > 7 {
+		http.Error(w, "A route can use up to eight relays.", http.StatusBadRequest)
+		return
+	}
+	type transitHop struct {
+		node     string
+		endpoint netip.AddrPort
+		record   registeredExit
+	}
+	hops := make([]transitHop, 0, len(transits))
+	seenNodes := map[string]bool{node: true}
+	seenAddresses := map[netip.Addr]bool{endpoint.Addr(): true}
+	for _, transit := range transits {
+		address, err := netip.ParseAddrPort(transit.Hop)
+		if err != nil || !address.Addr().Is4() || address.Port() < 1024 ||
+			!exitID.MatchString(transit.Node) || seenNodes[transit.Node] || seenAddresses[address.Addr()] {
+			http.Error(w, "Choose a different managed relay for each hop.", http.StatusBadRequest)
+			return
+		}
+		seenNodes[transit.Node] = true
+		seenAddresses[address.Addr()] = true
 		transitDraft := draft
-		transitDraft.Hop = draft.Transit.Hop
-		transitRecord, err = p.listenerNode(draft.Transit.Node, transitEndpoint, transitDraft, topology)
+		transitDraft.Hop = transit.Hop
+		transitRecord, err := p.listenerNode(transit.Node, address, transitDraft, topology)
 		if err != nil || transitRecord.Relay.Address == "" {
-			http.Error(w, "The second relay is offline or does not advertise this transit port.", http.StatusConflict)
+			http.Error(w, "Transit relay "+transit.Node+" is offline or does not advertise this port.", http.StatusConflict)
 			return
 		}
+		hops = append(hops, transitHop{node: transit.Node, endpoint: address, record: transitRecord})
 	}
 	if action == "discard" {
 		if err := p.exits.discardListener(node, endpoint.Port(), draft); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
-		if draft.Transit != nil {
-			if err := p.exits.discardListener(draft.Transit.Node, transitEndpoint.Port(), draft); err != nil {
+		for _, hop := range hops {
+			if err := p.exits.discardListener(hop.node, hop.endpoint.Port(), draft); err != nil {
 				http.Error(w, err.Error(), http.StatusConflict)
 				return
 			}
@@ -103,15 +129,19 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 	}
 	gateway := net.JoinHostPort(target.host, strconv.Itoa(int(target.port)))
 	entryTarget := gateway
-	if draft.Transit != nil {
-		entryTarget = transitEndpoint.String()
+	if len(hops) > 0 {
+		entryTarget = hops[0].endpoint.String()
 	}
 	if action == "prepare" {
-		if draft.Transit != nil {
-			if err := p.exits.queueTransit(ctx, draft.Transit.Node, transitEndpoint.Port(), draft, gateway); err != nil {
+		downstream := gateway
+		for i := len(hops) - 1; i >= 0; i-- {
+			hop := hops[i]
+			err := p.exits.queueTransit(ctx, hop.node, hop.endpoint.Port(), draft, downstream)
+			if err != nil {
 				http.Error(w, err.Error(), http.StatusConflict)
 				return
 			}
+			downstream = hop.endpoint.String()
 		}
 		if err := p.exits.queueListener(ctx, node, endpoint.Port(), draft, target, entryTarget); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
@@ -127,13 +157,16 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Prepare this entry on the relay first.", http.StatusConflict)
 		return
 	}
-	if draft.Transit != nil {
-		transit := transitRecord.Relay.Listener
-		if transit == nil || transit.Route != draft.ID || transit.Port != transitEndpoint.Port() ||
-			transitRecord.ListenerExit != draft.ExitID || transit.ForwardTo != gateway || !listenerApplied(transitRecord) {
-			http.Error(w, "The second relay has not acknowledged the transit port yet.", http.StatusConflict)
+	downstream := gateway
+	for i := len(hops) - 1; i >= 0; i-- {
+		hop := hops[i]
+		transit := hop.record.Relay.Listener
+		if transit == nil || transit.Route != draft.ID || transit.Port != hop.endpoint.Port() ||
+			hop.record.ListenerExit != draft.ExitID || transit.ForwardTo != downstream || !listenerApplied(hop.record) {
+			http.Error(w, "Transit relay "+hop.node+" has not acknowledged this path.", http.StatusConflict)
 			return
 		}
+		downstream = hop.endpoint.String()
 	}
 	if !listenerApplied(record) {
 		http.Error(w, "The entry relay has not acknowledged the new port yet. Check the downstream relay and retry.", http.StatusConflict)
@@ -167,8 +200,8 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	args := []string{"route", "create-to", draft.ID, draft.Label, draft.ExitID, draft.Hop}
-	if draft.Transit != nil {
-		args = append(args, draft.Transit.Hop)
+	for _, hop := range hops {
+		args = append(args, hop.endpoint.String())
 	}
 	p.writeRoute(w, args)
 }
@@ -245,10 +278,13 @@ func (p *exitPolicies) discardListener(node string, port uint16, draft listenerD
 		}
 	}
 	record, err := p.load(node)
-	if err != nil || record.Relay == nil || record.Relay.Listener == nil {
+	if err != nil || record.Relay == nil {
 		return errors.New("there is no prepared entry on this relay")
 	}
 	listener := record.Relay.Listener
+	if listener == nil {
+		return nil
+	}
 	if listener.Route != draft.ID || listener.Port != port || record.ListenerExit != draft.ExitID {
 		return errors.New("the prepared entry has changed")
 	}
@@ -322,7 +358,7 @@ func (p *exitPolicies) queueTransit(ctx context.Context, node string, port uint1
 	if pending := record.Relay.Listener; pending != nil {
 		if pending.Route != draft.ID || pending.Port != port || pending.ForwardTo != gateway || record.ListenerExit != draft.ExitID {
 			p.mu.Unlock()
-			return errors.New("the second relay already has a different listener")
+			return errors.New("the transit relay already has a different listener")
 		}
 	} else {
 		var generation [16]byte
@@ -351,7 +387,7 @@ func (p *exitPolicies) queueTransit(ctx context.Context, node string, port uint1
 	for {
 		select {
 		case <-wait.Done():
-			return errors.New("the second relay has not acknowledged the transit port")
+			return errors.New("the transit relay has not acknowledged its port")
 		case <-ticker.C:
 			p.mu.Lock()
 			record, err := p.load(node)

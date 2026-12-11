@@ -15,8 +15,6 @@ usage() {
         '  topology  Print configured exit, relay and ingress mode.' \
         '  route create|edit ID LABEL HOP...  Save a named relay path.' \
         '  route create-to ID LABEL NODE HOP...  Save a relay path to a managed exit.' \
-        '  route publish-transports ID REVISION TROJAN_PORT ANYTLS_PORT HYSTERIA_PORT  Export verified profiles.' \
-        '  route unpublish-transports ID REVISION  Remove the additional profiles.' \
         '  route remove ID    Remove a named relay route from profiles.' \
         '  node list                                 Read nodes and routes from the local controller.' \
         '  node review HOP EXIT [TRANSIT_PORT]        Preview reconnect and print its revision.' \
@@ -95,8 +93,6 @@ case "$action" in
             create|edit) [ "$#" -ge 5 ] || die 'Usage: sh ctl route create|edit ID LABEL HOP...' ;;
             create-to) [ "$#" -ge 6 ] || die 'Usage: sh ctl route create-to ID LABEL NODE HOP...' ;;
             commit-reconnect|plan-reconnect) [ "$#" -eq 6 ] || die 'Invalid reconnect operation' ;;
-            publish-transports) [ "$#" -eq 7 ] || die 'Usage: sh ctl route publish-transports ID REVISION TROJAN_PORT ANYTLS_PORT HYSTERIA_PORT' ;;
-            unpublish-transports) [ "$#" -eq 4 ] || die 'Usage: sh ctl route unpublish-transports ID REVISION' ;;
             remove) [ "$#" -eq 3 ] || die 'Usage: sh ctl route remove ID' ;;
             rename|node-label) [ "$#" -eq 4 ] || die 'Usage: sh ctl route rename|node-label ID LABEL' ;;
             exit) [ "$#" -eq 7 ] || die 'Usage: sh ctl route exit ID LABEL NODE HOST LOGINS' ;;
@@ -128,7 +124,7 @@ load_env() {
         case "$line" in *=*) ;; *) die '.env requires KEY=value lines' ;; esac
         key=${line%%=*}; value=${line#*=}
         case "$key" in
-            NAIVE_DOMAIN|ACME_EMAIL|TRAEFIK_MODE|PROXY_NETWORK|HTTP_ENTRYPOINT|HTTPS_ENTRYPOINT|TRAEFIK_IMAGE|TZ|EXIT_LAB|EXIT_LAB_PUBLIC|RELAY_ADDRESS|ROUTE_ACCESS|STACK_UID|STACK_GID|STACK_PANEL|STACK_ENROLLMENT|STACK_TRANSPORTS|MASTER_STATE_DIR|MASTER_CERT_DIR|MASTER_TLS_DIR|MASTER_TRANSPORT_BIND|ENROLLMENT_BIND|ENROLLMENT_PORT|ENROLLMENT_URL|ENROLLMENT_GATEWAY|ENROLLMENT_GATEWAY_NAME|ENROLLMENT_IMAGE|ENROLLMENT_IMAGE_ARCHIVE|ENROLLMENT_IMAGE_SHA256) ;;
+            NAIVE_DOMAIN|ACME_EMAIL|TRAEFIK_MODE|PROXY_NETWORK|HTTP_ENTRYPOINT|HTTPS_ENTRYPOINT|TRAEFIK_IMAGE|TZ|RELAY_ADDRESS|ROUTE_ACCESS|STACK_UID|STACK_GID|STACK_PANEL|STACK_ENROLLMENT|ENROLLMENT_BIND|ENROLLMENT_PORT|ENROLLMENT_URL|ENROLLMENT_GATEWAY|ENROLLMENT_GATEWAY_NAME|ENROLLMENT_IMAGE|ENROLLMENT_IMAGE_ARCHIVE|ENROLLMENT_IMAGE_SHA256) ;;
             *) die "Unknown .env setting: $key" ;;
         esac
         # Deliberately no sourcing, expansion, quoted strings or inline comments.
@@ -267,7 +263,6 @@ case "$action" in
             shift
             case "$1" in
                 commit-reconnect|plan-reconnect) routes_reconnect "$@"; exit 0 ;;
-                publish-transports|unpublish-transports) route_publish_transports "$@"; exit 0 ;;
                 remove) route_remove "$2"; exit 0 ;;
             esac
             route_command "$@"

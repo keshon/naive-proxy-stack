@@ -5,8 +5,3 @@ Copyright (c) 2025 Innokentiy Sokolov; MIT License.
 
 Caddy, Traefik and klzgrad/forwardproxy are downloaded or built separately.
 Their respective licenses apply to those components.
-
-The combined exit-node executable links SagerNet sing-anytls and is
-distributed under GPL-3.0-or-later. See licenses/GPL-3.0.txt and
-licenses/sing-anytls.txt. The source of this repository remains available
-under the MIT terms in LICENSE, and dependencies retain their licenses.

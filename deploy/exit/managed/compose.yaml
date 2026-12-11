@@ -9,31 +9,22 @@ x-runtime: &runtime
 services:
   exit-node:
     <<: *runtime
-    image: naive-managed-exit:local
+    image: naive-exit-node:local
     build:
       context: ../../..
-      target: managed-exit
+      target: exit-node
     command:
       - -mode=sync
       - -node=${EXIT_NODE_ID:?}
       - -source=${EXIT_NODE_POLICY_URL:?}
       - -key=/policy/public.key
       - -state=/state
-      - -trojan-api=trojan:10085
-      - -hysteria-auth-listen=:8092
-      - -anytls-listen=:18444
-      - -anytls-egress=uot:1081
-      - -tls-cert=/tls/cert.pem
-      - -tls-key=/tls/key.pem
     env_file: ["${EXIT_NODE_ENV_FILE:-.env.node}"]
     volumes:
       - state:/state
       - "${EXIT_PUBLIC_KEY:?}:/policy/public.key:ro"
-      - "${EXIT_TLS_DIR:?}:/tls:ro"
-    ports:
-      - "${EXIT_BIND:-127.0.0.1}:${EXIT_ANYTLS_PORT:-18444}:18444/tcp"
+
     networks: [access, internet]
-    depends_on: [trojan, uot]
 
   naive:
     <<: *runtime
@@ -62,31 +53,6 @@ services:
     volumes: [state:/state:ro]
     networks: [access]
 
-  trojan:
-    <<: *runtime
-    image: ghcr.io/xtls/xray-core:26.11.9
-    user: "0:0"
-    command: [run, -c, /managed/config.json]
-    volumes:
-      - ./trojan.json:/managed/config.json:ro
-      - "${EXIT_TLS_DIR:?}:/tls:ro"
-    ports:
-      - "${EXIT_BIND:-127.0.0.1}:${EXIT_TROJAN_PORT:-18443}:18443/tcp"
-    networks: [access, ingress]
-    depends_on: [uot]
-
-  hysteria:
-    <<: *runtime
-    image: tobyxdd/hysteria:v2.14.0
-    command: [server, -c, /managed/config.yaml]
-    volumes:
-      - ./hysteria.yaml:/managed/config.yaml:ro
-      - "${EXIT_TLS_DIR:?}:/tls:ro"
-    ports:
-      - "${EXIT_BIND:-127.0.0.1}:${EXIT_HYSTERIA_PORT:-18445}:18445/udp"
-    networks: [access, ingress]
-    depends_on: [uot]
-
   uot:
     <<: *runtime
     image: ghcr.io/sagernet/sing-box:v1.14.5
@@ -98,7 +64,6 @@ services:
 networks:
   access:
     internal: true
-  ingress: {}
   internet: {}
 
 volumes:

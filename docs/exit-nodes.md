@@ -59,7 +59,7 @@ URLs and subscriptions keep their IDs.
 Direct routes use the default protocol ports. Relay routes to managed exits
 carry NaïveProxy HTTPS and UDP over TCP.
 
-## Headless exit with four client protocols
+## Headless NaïveProxy exit
 
 Use [the managed exit Compose file](../deploy/exit/managed/compose.yaml) on a
 dedicated exit host. Register it from **Setup → Add node → Exit** on the
@@ -74,10 +74,8 @@ named state volume. The installer refuses to overwrite a different
 registration.
 
 Place the exit hostname's TLS certificate chain and key in the configured
-TLS directory as `cert.pem` and `key.pem`. By default the client listeners
-bind to loopback. Set `EXIT_BIND` to the exit's serving IP for a public
-deployment. The defaults are NaïveProxy on TCP 443, Trojan on TCP 18443,
-AnyTLS on TCP 18444 and Hysteria 2 on UDP 18445.
+TLS directory as `cert.pem` and `key.pem`. The NaïveProxy listener binds to loopback on TCP 443 by default. Set
+`EXIT_BIND` to the exit's serving IP for a public deployment.
 
 From the checkout:
 
@@ -87,10 +85,9 @@ docker compose --env-file /srv/proxy-exit/.env.node \
 ```
 
 The `state` volume holds the last signed policy. Keep it across upgrades.
-The exit agent manages Xray's Trojan users, serves Hysteria's HTTP auth,
-and hosts the AnyTLS listener. The Caddy authorizer reads the same local
-registry. A private sing-box listener handles egress for the additional
-transports. View the applied policy version on the master.
+The exit agent installs the signed registry for Caddy authorization.
+A private sing-box listener handles UDP over TCP. View the applied policy
+version on the master.
 
 ## Send a relay route to a managed exit
 
@@ -210,33 +207,13 @@ ports when starting its container. With standalone Docker, use the same
 port inside and outside the container. Run the existing entry and the
 additional listener in the same managed relay process.
 
-In Setup, compose a one-relay route to a registered exit and select an
-advertised port. Choose **Prepare on relay**, then **Verify and publish**
-after the relay applies the port. The panel checks the public entry, sends
+In Setup, compose a route to a registered exit and select an advertised port
+on each relay. A managed route can use up to eight distinct relays. Transit
+nodes need a managed registration with a public IPv4 address. Each managed
+relay process can reserve one additional port at a time.
+
+Choose **Prepare on relay**, then **Verify and publish** after the relays
+apply their ports. The panel checks the public entry, sends
 an HTTPS request and verifies a DNS response over UoT. It publishes the
 route and updates subscriptions only after all three checks pass. Use
 **Discard prepared entry** to release an unpublished port.
-
-### Additional protocols on the master exit
-
-The master can run Trojan (TCP 18443), AnyTLS (TCP 18444) and Hysteria 2
-(UDP 18445) beside the existing NaïveProxy stack. They read the same
-registry and honor the Direct route grant. The Hysteria control API uses
-loopback in the shared network namespace.
-
-Set `MASTER_STATE_DIR` to the stack's absolute `.state` directory and
-`MASTER_CERT_DIR` to the directory containing the issued master TLS
-certificate and private key. Set `MASTER_TLS_DIR` to a private directory
-containing `cert.pem` and `key.pem`. If Caddy manages the files, create
-aliases to their names under `/issued/` so the containers read the
-current files through the directory mount.
-
-```sh
-docker compose --env-file .env -p naive-master-transports   -f deploy/exit/master/compose.yaml up -d --build
-```
-
-The bind address defaults to loopback. Set `MASTER_TRANSPORT_BIND` to the
-public address to make the ports reachable. Enable `STACK_TRANSPORTS=on`
-after verifying the new listeners. The panel then includes the three
-additional Direct profiles in subscriptions. Relay profiles continue to
-use NaïveProxy.

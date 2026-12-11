@@ -147,7 +147,7 @@
       }
     }
     if (path.endsWith('/transport-profiles')) return reply([
-      ['naive+https', 443], ['trojan', 18443], ['anytls', 18444], ['hysteria2', 18445],
+      ['naive+https', 443],
     ].map(([protocol, port]) => ({ protocol, endpoint: host + ':' + port,
       link: protocol + '://preview:example@' + host + ':' + port + '#Remote' })));
     if (/^users\/[^/]+\/link\//.test(path)) return reply(profile(path.split('/').at(-1)));
