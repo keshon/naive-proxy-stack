@@ -47,7 +47,7 @@ def relay(directory, name, networks, upstream):
     }
 
 
-def overlay(directory, state):
+def overlay(directory, state, owner):
     # A has no route to the exit network, and B has no route to the origins.
     final = {protocol: "naive" if protocol == "naive" else "exit" for protocol in PORTS}
     origin_config = directory / "origin.Caddyfile"
@@ -58,9 +58,10 @@ def overlay(directory, state):
     udp_ip = "198.18.35.11"
     services = {
         "naive": {"networks": ["direct-entry", "relay-uplink"]},
+        "panel": {"user": owner},
+        "policy": {"user": owner},
         "exit": {
-            "user": "0:0",
-            "cap_add": ["DAC_OVERRIDE"],
+            "user": owner,
             "networks": ["direct-entry", "relay-uplink"],
         },
         "relay-a": relay(directory, "relay-a", ["two-relay-entry", "transit"],
@@ -264,7 +265,7 @@ def main():
         state = directory / "state"
         command("go", "-C", str(ROOT / "apps"), "run", "./cmd/exit-lab", str(state))
         overlay_file = directory / "compose.json"
-        config, udp_ip = overlay(directory, state)
+        config, udp_ip = overlay(directory, state, f"{os.getuid()}:{os.getgid()}")
         overlay_file.write_text(json.dumps(config))
         compose = ["docker", "compose", "-p", project, "-f",
                    str(ROOT / "deploy/exit-lab/compose.yaml"), "-f", str(overlay_file)]
