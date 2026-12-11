@@ -58,7 +58,11 @@ def overlay(directory, state):
     udp_ip = "198.18.35.11"
     services = {
         "naive": {"networks": ["direct-entry", "relay-uplink"]},
-        "exit": {"networks": ["direct-entry", "relay-uplink"]},
+        "exit": {
+            "user": "0:0",
+            "cap_add": ["DAC_OVERRIDE"],
+            "networks": ["direct-entry", "relay-uplink"],
+        },
         "relay-a": relay(directory, "relay-a", ["two-relay-entry", "transit"],
                          dict.fromkeys(PORTS, "relay-b")),
         "relay-b": relay(directory, "relay-b", ["one-relay-entry", "transit", "relay-uplink"], final),
@@ -88,13 +92,18 @@ def overlay(directory, state):
             "two-relay-entry": {},
             "transit": {"internal": True},
             "relay-uplink": {"internal": True},
-            "egress": {"internal": True, "ipam": {"config": [{"subnet": "198.18.35.0/24"}]}},
+            "egress": {"ipam": {"config": [{"subnet": "198.18.35.0/24"}]}},
         },
     }, udp_ip
 
 
 def command(*args, timeout=300, **kwargs):
-    return subprocess.run(args, check=True, text=True, timeout=timeout, **kwargs)
+    try:
+        return subprocess.run(args, check=True, text=True, timeout=timeout, **kwargs)
+    except subprocess.CalledProcessError as error:
+        if error.stderr:
+            error.add_note(error.stderr.strip())
+        raise
 
 
 def wait_for(description, check, timeout=30):
