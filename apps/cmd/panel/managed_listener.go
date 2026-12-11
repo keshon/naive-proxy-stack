@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -122,12 +121,12 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	target, err := p.relayExit(draft.ExitID)
+	target, err := p.managedListenerExit(draft.ExitID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	gateway := net.JoinHostPort(target.host, strconv.Itoa(int(target.port)))
+	gateway := target.gateway()
 	entryTarget := gateway
 	if len(hops) > 0 {
 		entryTarget = hops[0].endpoint.String()
@@ -152,7 +151,7 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 	}
 	listener := record.Relay.Listener
 	if listener == nil || listener.Route != draft.ID || listener.Port != endpoint.Port() ||
-		record.ListenerExit != draft.ExitID || listener.Identity.ServerName != target.host ||
+		record.ListenerExit != draft.ExitID || listener.Identity.ServerName != target.gatewayName() ||
 		listener.Identity.Gateway != entryTarget {
 		http.Error(w, "Prepare this entry on the relay first.", http.StatusConflict)
 		return
@@ -185,13 +184,18 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		exitID: draft.ExitID, routes: []string{draft.ID},
 		grants: map[string]string{draft.ID: ""}, probeRegistry: probe.registry,
 	}
-	release, err := p.exits.stagePolicy(ctx, stage)
+	var release func()
+	if target.local != nil {
+		release, err = p.stageLocalRouteProbe(draft.ID, probe)
+	} else {
+		release, err = p.exits.stagePolicy(ctx, stage)
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
 	defer release()
-	if err := p.verifyManagedEntry(ctx, target, draft.ID, draft.Hop, true); err != nil {
+	if err := p.verifyManagedEntry(ctx, target, draft.ID, draft.Hop, target.local == nil); err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
@@ -199,7 +203,11 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	args := []string{"route", "create-to", draft.ID, draft.Label, draft.ExitID, draft.Hop}
+	args := []string{"route", "create", draft.ID, draft.Label}
+	if target.local == nil {
+		args = []string{"route", "create-to", draft.ID, draft.Label, draft.ExitID}
+	}
+	args = append(args, draft.Hop)
 	for _, hop := range hops {
 		args = append(args, hop.endpoint.String())
 	}
@@ -320,9 +328,8 @@ func (p *exitPolicies) queueListener(ctx context.Context, node string, port uint
 	if record.Relay.Prepare != nil || record.Applied != record.Published {
 		return errors.New("wait for the relay to apply its pending configuration")
 	}
-	var invitation struct{ Token string }
-	err = target.control(ctx, http.MethodPost, "invite", draft.ID, &invitation)
-	if err != nil || !archiveDigest.MatchString(invitation.Token) {
+	token, err := target.invite(ctx, draft.ID)
+	if err != nil || !archiveDigest.MatchString(token) {
 		return errors.New("the selected exit could not issue a relay invitation")
 	}
 	var generation [16]byte
@@ -333,8 +340,8 @@ func (p *exitPolicies) queueListener(ctx context.Context, node string, port uint
 	record.Relay.Listener = &nodepolicy.RelayListenerPlan{
 		Route: draft.ID, Port: port,
 		Identity: nodepolicy.RelayIdentityPlan{
-			ID: hex.EncodeToString(generation[:]), URL: "https://" + target.host + "/relay-enroll",
-			Token: invitation.Token, Gateway: gateway, ServerName: target.host,
+			ID: hex.EncodeToString(generation[:]), URL: target.enrollmentURL(),
+			Token: token, Gateway: gateway, ServerName: target.gatewayName(),
 		},
 	}
 	data, err := json.Marshal(record)

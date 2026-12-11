@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
+	"net/url"
+	"strconv"
 	"time"
 
 	"naive-proxy-stack/internal/enrollment"
@@ -14,6 +17,51 @@ type relayExit struct {
 	host         string
 	port         uint16
 	controlToken string
+	local        *relayEnrollment
+}
+
+func (p *panel) managedListenerExit(id string) (relayExit, error) {
+	if id != "local" {
+		return p.relayExit(id)
+	}
+	if p.enrollment == nil {
+		return relayExit{}, errors.New("the stack exit has no relay gateway")
+	}
+	address, err := url.Parse(p.enrollment.URL)
+	if err != nil || address.Hostname() == "" {
+		return relayExit{}, errors.New("the stack exit has no enrollment hostname")
+	}
+	return relayExit{host: address.Hostname(), local: p.enrollment}, nil
+}
+
+func (x relayExit) gateway() string {
+	if x.local != nil {
+		return x.local.Gateway
+	}
+	return net.JoinHostPort(x.host, strconv.Itoa(int(x.port)))
+}
+
+func (x relayExit) gatewayName() string {
+	if x.local != nil {
+		return x.local.GatewayName
+	}
+	return x.host
+}
+
+func (x relayExit) enrollmentURL() string {
+	if x.local != nil {
+		return x.local.URL
+	}
+	return "https://" + x.host + "/relay-enroll"
+}
+
+func (x relayExit) invite(ctx context.Context, route string) (string, error) {
+	if x.local != nil {
+		return x.local.store.Invite(route, time.Now())
+	}
+	var response struct{ Token string }
+	err := x.control(ctx, http.MethodPost, "invite", route, &response)
+	return response.Token, err
 }
 
 func (p *panel) relayExit(id string) (relayExit, error) {
@@ -44,7 +92,12 @@ func (p *panel) relayExit(id string) (relayExit, error) {
 
 func (p *panel) verifyManagedEntry(ctx context.Context, target relayExit, route, hop string, policyRequired bool) error {
 	var peer enrollment.Peer
-	err := target.control(ctx, http.MethodGet, "peer", route, &peer)
+	var err error
+	if target.local != nil {
+		peer, err = target.local.store.Lookup(enrollment.Address(route))
+	} else {
+		err = target.control(ctx, http.MethodGet, "peer", route, &peer)
+	}
 	if err != nil || peer.Route != route || !archiveDigest.MatchString(peer.Key) {
 		return errors.New("enroll the entry on the selected exit first")
 	}

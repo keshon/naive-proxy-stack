@@ -14,13 +14,47 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"time"
+
+	"naive-proxy-stack/internal/nodepolicy"
 )
 
 type routeProbe struct {
 	login    string
 	password string
 	registry string
+}
+
+func (p *panel) stageLocalRouteProbe(route string, probe routeProbe) (func(), error) {
+	dir := filepath.Join(p.root, ".state", "relay-probes")
+	err := os.MkdirAll(dir, 0700)
+	if err != nil {
+		return nil, errors.New("could not create the local probe directory")
+	}
+	path := filepath.Join(dir, route)
+	p.exits.mu.Lock()
+	defer p.exits.mu.Unlock()
+	info, err := os.Stat(path)
+	if err == nil && time.Since(info.ModTime()) > time.Minute {
+		err = os.Remove(path)
+		if err != nil {
+			return nil, errors.New("could not clear the expired route probe")
+		}
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return nil, errors.New("a probe for this route is already in progress")
+	}
+	err = file.Close()
+	if err == nil {
+		err = nodepolicy.WritePrivate(path, []byte(probe.registry))
+	}
+	if err != nil {
+		os.Remove(path)
+		return nil, errors.New("could not publish the temporary probe account")
+	}
+	return func() { os.Remove(path) }, nil
 }
 
 func newRouteProbe(route string) (routeProbe, error) {

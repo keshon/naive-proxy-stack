@@ -127,11 +127,19 @@ func (a authorizer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	enrolled := strings.HasPrefix(route, "enrolled:")
 	if enrolled {
 		peer, ok := a.enrolledPeer(route)
-		if !ok || (a.exitPolicy == "" && !a.publishedRoute(peer.Route)) {
+		if !ok {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
 		route = peer.Route
+		if a.exitPolicy == "" && !a.publishedRoute(route) {
+			if a.authorizeRouteProbe(route, credentials) {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 	}
 	allowed, err := a.authorize(credentials, route, enrolled)
 	if err != nil {
@@ -143,6 +151,28 @@ func (a authorizer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a authorizer) authorizeRouteProbe(route string, credentials []byte) bool {
+	if !enrollment.ValidRoute(route) {
+		return false
+	}
+	file, err := os.Open(filepath.Join(filepath.Dir(a.registry), "relay-probes", route))
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	age := time.Since(info.ModTime())
+	if age < 0 || age > time.Minute {
+		return false
+	}
+	allowed, err := authorizeRegistry(file, credentials, route)
+	return err == nil && allowed
 }
 
 func (a authorizer) health(w http.ResponseWriter, _ *http.Request) {

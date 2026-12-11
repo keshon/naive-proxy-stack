@@ -845,7 +845,7 @@ function reviewRoute() {
     enrollment.gateway = exitHost + ':' + managed.relayPort;
     enrollment.gatewayName = exitHost;
   }
-  const managedNodes = mode === 'compose' && exitId !== 'local'
+  const managedNodes = mode === 'compose' && setupConfig.enrollment
     ? hops.map(hop => {
         const [host, port] = hop.split(':');
         return setupConfig.nodes.find(node => node.role === 'relay' && node.policy?.online &&
