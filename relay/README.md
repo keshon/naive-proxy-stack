@@ -31,6 +31,45 @@ listener. Keep each relay's TLS routing configured for the exit hostname.
 Only the final endpoint terminates TLS. Use one upstream per listener and
 document the path in the exit's [named routes](../docs/running.md#named-routes).
 
+## Fixed multi-protocol routes
+
+Run [transport.compose.yaml](transport.compose.yaml) on each relay in a fixed
+chain. Each listener forwards TLS or QUIC to the configured next hop. The
+client still uses the exit hostname for TLS. For an intermediate relay, set
+`RELAY_TRANSPORT_BIND` to its private link address. On the first relay, set
+it to the client-facing address. It defaults to loopback.
+
+| Protocol | Default port | Next hop setting |
+|---|---|---|
+| NaïveProxy | 18446/TCP | `RELAY_NAIVE_UPSTREAM` |
+| Trojan | 18443/TCP | `RELAY_TROJAN_UPSTREAM` |
+| AnyTLS | 18444/TCP | `RELAY_ANYTLS_UPSTREAM` |
+| Hysteria 2 | 18445/UDP | `RELAY_HYSTERIA_UPSTREAM` |
+
+Set each upstream to a `host:port` reachable from the relay container. Use
+private links between nodes. For Trojan, AnyTLS and Hysteria 2, the last hop
+points to the route's [dedicated engines](../docs/exit-nodes.md#multi-protocol-relay-pilot)
+on the exit's private address. For NaïveProxy, send the original client
+stream to the authenticated entry listener for that route. The enrollment
+gateway expects the outer mutual TLS connection from the authenticated entry.
+
+The `RELAY_NAIVE_PORT`, `RELAY_TROJAN_PORT`, `RELAY_ANYTLS_PORT` and
+`RELAY_HYSTERIA_PORT` settings change the published ports. Use a separate
+Compose project and a free set of ports for each route hosted on a relay.
+With the upstream and bind settings in `relay-west.env`, run from this
+directory.
+
+```sh
+docker compose --env-file relay-west.env -p relay-west -f transport.compose.yaml config --quiet
+docker compose --env-file relay-west.env -p relay-west -f transport.compose.yaml up -d
+```
+
+Configure the additional client profiles with the first relay's address and
+ports, the exit's TLS hostname, and a user granted access to the route.
+Setup and subscriptions currently publish the existing NaïveProxy relay
+profile. The fixed listeners and three additional profiles are configured
+manually.
+
 ## Authenticated transport
 
 The opt-in `route-relay` Docker build target wraps the client's existing
