@@ -49,6 +49,7 @@ const api = {
   transportProfiles: name => request(userPath(name) + '/transport-profiles', {}),
   registerExit: (id, users) => request('setup/exits/' + encodeURIComponent(id), { users }),
   registerRelay: (id, route, upstream) => request('setup/relays/' + encodeURIComponent(id), { route, upstream }),
+  registerManagedRelay: (id, address) => request('setup/relays/' + encodeURIComponent(id), { address }),
   setRelayUpstream: (id, expected, upstream) => request('setup/relays/' + encodeURIComponent(id) + '/upstream', { expected, upstream }),
   saveRoute: draft => request('setup/routes', draft),
   managedListener: (node, action, draft) => request('setup/relays/' + encodeURIComponent(node) + '/listener/' + action, draft),
@@ -197,6 +198,7 @@ function applySetup(config) {
   registeredExits = config.nodes.flatMap(node => node.role === 'exit' && node.policy ? [node.policy] : []);
   availableExits = config.nodes.filter(node => node.role === 'exit' && node.policy && !node.address).map(node => node.policy);
   $('#add-exit').hidden = !config.nodeRegistration;
+  $('#add-managed-relay').hidden = !config.nodeRegistration || !config.enrollment;
   $('#add-exit').disabled = Boolean(config.nodeStatusUnavailable);
   $('#refresh-exits').hidden = !config.nodeRegistration;
   $('#add-exit-route').hidden = availableExits.length === 0;
@@ -362,14 +364,20 @@ const relayNodeDialog = $('#relay-node-dialog');
 let registeringRoute;
 let relayDialogRevision = 0;
 
-function openRelayRegistration(address) {
-  const route = configuredRoutes(setupConfig).find(candidate => candidate.hops[0] === address);
-  if (!route) return;
-  registeringRoute = route.id;
+function openRelayRegistration(address, standalone = false) {
+  const route = standalone ? null : configuredRoutes(setupConfig).find(candidate => candidate.hops[0] === address);
+  if (!standalone && !route) return;
+  registeringRoute = route?.id;
   relayDialogRevision++;
-  $('#relay-node-route').textContent = route.label + ' at ' + address;
-  $('#relay-node-id').value = route.id + '-entry';
-  $('#relay-node-upstream').value = route.hops[1] ?? '';
+  $('#relay-node-route').textContent = standalone ? 'Choose the address and free TCP ports for this server.' : route.label + ' at ' + address;
+  $('#relay-node-id').value = route ? route.id + '-entry' : '';
+  const upstream = $('#relay-node-upstream');
+  upstream.value = route?.hops[1] ?? '';
+  upstream.disabled = standalone;
+  upstream.closest('label').hidden = standalone;
+  $('#managed-relay-fields').hidden = !standalone;
+  $('#managed-relay-address').required = standalone;
+  $('#managed-relay-address').value = '';
   $('#relay-node-fields').hidden = false;
   $('#relay-node-install').hidden = true;
   $('#relay-node-register').hidden = false;
@@ -377,6 +385,12 @@ function openRelayRegistration(address) {
   $('#relay-node-error').textContent = '';
   relayNodeDialog.showModal();
 }
+
+$('#add-managed-relay').addEventListener('click', () => {
+  if (!setupConfig?.enrollment) return;
+  addNodeDialog.close();
+  openRelayRegistration('', true);
+});
 
 $('#relay-node-form').addEventListener('submit', async event => {
   event.preventDefault();
@@ -386,9 +400,26 @@ $('#relay-node-form').addEventListener('submit', async event => {
   error.textContent = '';
   button.disabled = true;
   try {
-    const node = await api.registerRelay($('#relay-node-id').value.trim(), registeringRoute, $('#relay-node-upstream').value.trim());
+    const id = $('#relay-node-id').value.trim();
+    const standalone = !registeringRoute;
+    const first = Number($('#managed-relay-first-port').value);
+    const last = Number($('#managed-relay-last-port').value);
+    if (standalone && (!Number.isInteger(first) || !Number.isInteger(last) ||
+        first < 1024 || last > 65535 || last < first || last - first >= 32)) {
+      error.textContent = 'Choose a range of up to 32 TCP ports between 1024 and 65535.';
+      return;
+    }
+    const node = standalone
+      ? await api.registerManagedRelay(id, $('#managed-relay-address').value.trim())
+      : await api.registerRelay(id, registeringRoute, $('#relay-node-upstream').value.trim());
     if (generation !== relayDialogRevision || !relayNodeDialog.open) return;
-    $('#relay-node-settings').textContent = [
+    $('#relay-node-install-help').textContent = standalone
+      ? 'Run the command as root on the relay server. The token is shown once.'
+      : 'Save the public key in the entry’s key volume and pass these settings to its container. The token is shown once.';
+    $('#relay-node-copy').textContent = standalone ? 'Copy install command' : 'Copy settings';
+    $('#relay-node-settings').textContent = standalone
+      ? managedRelayCommand(node, setupConfig.enrollment, first, last)
+      : [
       `NODE_POLICY_ID=${node.id}`,
       `NODE_POLICY_URL=${node.policyURL}`,
       `NODE_POLICY_TOKEN=${node.token}`,
@@ -397,7 +428,7 @@ $('#relay-node-form').addEventListener('submit', async event => {
       '',
       'node-policy.key',
       node.publicKey,
-    ].join('\n');
+      ].join('\n');
     $('#relay-node-fields').hidden = true;
     $('#relay-node-install').hidden = false;
     button.hidden = true;
@@ -1014,6 +1045,16 @@ $('#topology').addEventListener('click', event => {
   const node = event.target.closest('[data-node-rename]');
   if (node) {
     void renameNode(node.dataset.nodeRename, node.dataset.nodeName);
+    return;
+  }
+  const remove = event.target.closest('[data-route-remove]');
+  if (remove) {
+    const route = configuredRoutes(setupConfig).find(item => item.id === remove.dataset.routeRemove);
+    if (route && window.confirm('Remove route “' + route.label + '”?')) {
+      void api.saveRoute({ action: 'remove', id: route.id })
+        .then(() => refreshNodes())
+        .catch(error => toast(error.message));
+    }
     return;
   }
   const button = event.target.closest('[data-route-edit]');

@@ -33,13 +33,13 @@ func (p *panel) registerRelay(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
 	err := decoder.Decode(&config)
 	if err != nil || decoder.Decode(new(any)) != io.EOF || !exitID.MatchString(id) || id == "local" ||
-		config.Prepare != nil || config.Listener != nil {
+		config.Prepare != nil || len(config.ListenerPlans()) != 0 {
 		http.Error(w, "Choose a valid node ID.", http.StatusBadRequest)
 		return
 	}
 	if config.Address != "" {
 		address, err := netip.ParseAddr(config.Address)
-		if err != nil || !address.Is4() || config.Route != "" || config.Upstream != "" {
+		if err != nil || !address.Is4() || !routeID.MatchString(id) || config.Route != "" || config.Upstream != "" {
 			http.Error(w, "Enter the public IPv4 address for the managed relay.", http.StatusBadRequest)
 			return
 		}

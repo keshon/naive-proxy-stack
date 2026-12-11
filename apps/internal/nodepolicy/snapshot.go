@@ -29,11 +29,20 @@ type Snapshot struct {
 
 // RelayConfig is applied only by an entry enrolled for Route.
 type RelayConfig struct {
-	Route    string             `json:"route"`
-	Upstream string             `json:"upstream"`
-	Address  string             `json:"address,omitempty"`
-	Prepare  *RelayIdentityPlan `json:"prepare,omitempty"`
-	Listener *RelayListenerPlan `json:"listener,omitempty"`
+	Route     string              `json:"route"`
+	Upstream  string              `json:"upstream"`
+	Address   string              `json:"address,omitempty"`
+	Prepare   *RelayIdentityPlan  `json:"prepare,omitempty"`
+	Listener  *RelayListenerPlan  `json:"listener,omitempty"`
+	Listeners []RelayListenerPlan `json:"listeners,omitempty"`
+}
+
+// ListenerPlans reads both generations of the policy format.
+func (c RelayConfig) ListenerPlans() []RelayListenerPlan {
+	if c.Listener == nil {
+		return c.Listeners
+	}
+	return append([]RelayListenerPlan{*c.Listener}, c.Listeners...)
 }
 
 // RelayListenerPlan provisions a distinct entry and identity on an available port.
@@ -144,7 +153,8 @@ func equalRelayConfig(a, b *RelayConfig) bool {
 	if a.Route != b.Route || a.Upstream != b.Upstream || a.Address != b.Address {
 		return false
 	}
-	return equalOption(a.Prepare, b.Prepare) && equalOption(a.Listener, b.Listener)
+	return equalOption(a.Prepare, b.Prepare) && equalOption(a.Listener, b.Listener) &&
+		slices.Equal(a.Listeners, b.Listeners)
 }
 
 func equalOption[T comparable](a, b *T) bool {

@@ -201,19 +201,23 @@ Apply. The relay has no access to the Traefik configuration.
 
 ### Publish a route through an additional managed port
 
-The relay must advertise the port through `NODE_POLICY_LISTEN_PORTS`.
-Set a comma-separated list of TCP ports on the relay and publish those
-ports when starting its container. With standalone Docker, use the same
-port inside and outside the container. Run the existing entry and the
-additional listener in the same managed relay process.
+For a new relay server, open **Setup → Add node → Managed relay**, enter its
+public IPv4 address and reserve up to 32 contiguous TCP ports. Run **Copy
+install command** on the relay as root with Docker available. Open the range
+in the host firewall and any provider firewall. The installer stores the
+registration under `/opt/dockers/naive-node-<id>` and publishes that range
+on one container. Keep its state directory and registration files private.
 
 In Setup, compose a route to a registered exit and select an advertised port
 on each relay. A managed route can use up to eight distinct relays. Transit
-nodes need a managed registration with a public IPv4 address. Each managed
-relay process can reserve one additional port at a time.
+nodes need a managed registration with a public IPv4 address. Each updated
+managed agent can serve several routes on separate ports. Older agents
+continue serving their single configured listener.
 
 Choose **Prepare on relay**, then **Verify and publish** after the relays
 apply their ports. The panel checks the public entry, sends
 an HTTPS request and verifies a DNS response over UoT. It publishes the
 route and updates subscriptions only after all three checks pass. Use
-**Discard prepared entry** to release an unpublished port.
+**Discard prepared entry** to release an unpublished port. For a published
+route, remove any explicit user grants first, then use **Remove route**.
+The agent releases that route's listener after its next policy poll.

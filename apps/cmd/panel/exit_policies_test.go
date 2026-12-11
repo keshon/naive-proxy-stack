@@ -200,7 +200,9 @@ func TestRelayPolicyKeepsAccessRegistryPrivateAndTracksAppliedUpstream(t *testin
 		return snapshot
 	}
 	first := poll("0")
-	if first.Version != 1 || first.Relay == nil || *first.Relay != *config {
+	if first.Version != 1 || first.Relay == nil || first.Relay.Route != config.Route ||
+		first.Relay.Upstream != config.Upstream || first.Relay.Address != "" ||
+		first.Relay.Prepare != nil || len(first.Relay.ListenerPlans()) != 0 {
 		t.Fatal("relay did not receive its initial configuration")
 	}
 	poll("1")

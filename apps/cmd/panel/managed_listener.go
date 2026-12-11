@@ -149,9 +149,9 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
-	listener := record.Relay.Listener
+	listener, listenerExit := record.listenerAt(endpoint.Port())
 	if listener == nil || listener.Route != draft.ID || listener.Port != endpoint.Port() ||
-		record.ListenerExit != draft.ExitID || listener.Identity.ServerName != target.gatewayName() ||
+		listenerExit != draft.ExitID || listener.Identity.ServerName != target.gatewayName() ||
 		listener.Identity.Gateway != entryTarget {
 		http.Error(w, "Prepare this entry on the relay first.", http.StatusConflict)
 		return
@@ -159,15 +159,15 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 	downstream := gateway
 	for i := len(hops) - 1; i >= 0; i-- {
 		hop := hops[i]
-		transit := hop.record.Relay.Listener
+		transit, transitExit := hop.record.listenerAt(hop.endpoint.Port())
 		if transit == nil || transit.Route != draft.ID || transit.Port != hop.endpoint.Port() ||
-			hop.record.ListenerExit != draft.ExitID || transit.ForwardTo != downstream || !listenerApplied(hop.record) {
+			transitExit != draft.ExitID || transit.ForwardTo != downstream || !listenerApplied(hop.record, transit) {
 			http.Error(w, "Transit relay "+hop.node+" has not acknowledged this path.", http.StatusConflict)
 			return
 		}
 		downstream = hop.endpoint.String()
 	}
-	if !listenerApplied(record) {
+	if !listenerApplied(record, listener) {
 		http.Error(w, "The entry relay has not acknowledged the new port yet. Check the downstream relay and retry.", http.StatusConflict)
 		return
 	}
@@ -214,9 +214,59 @@ func (p *panel) manageListener(w http.ResponseWriter, r *http.Request) {
 	p.writeRoute(w, args)
 }
 
-func listenerApplied(record registeredExit) bool {
-	return record.Relay.Listener != nil && record.PublishedListener == record.Relay.Listener.Identity.ID &&
-		record.Published > 0 && record.Applied == record.Published
+func (r registeredExit) listenerAt(port uint16) (*nodepolicy.RelayListenerPlan, string) {
+	if primary := r.Relay.Listener; primary != nil && primary.Port == port {
+		return primary, r.ListenerExit
+	}
+	for i := range r.Relay.Listeners {
+		if r.Relay.Listeners[i].Port == port {
+			return &r.Relay.Listeners[i], r.ListenerExits[port]
+		}
+	}
+	return nil, ""
+}
+
+func (r registeredExit) listenerAvailable(route string) bool {
+	plans := r.Relay.ListenerPlans()
+	if !r.MultiListener && len(plans) > 0 {
+		return false
+	}
+	return !slices.ContainsFunc(plans, func(plan nodepolicy.RelayListenerPlan) bool {
+		return plan.Route == route
+	})
+}
+
+func (r *registeredExit) addListener(plan nodepolicy.RelayListenerPlan, exitID string) {
+	if !r.MultiListener {
+		r.Relay.Listener, r.ListenerExit = &plan, exitID
+		return
+	}
+	if r.ListenerExits == nil {
+		r.ListenerExits = make(map[uint16]string)
+	}
+	r.ListenerExits[plan.Port] = exitID
+	r.Relay.Listeners = append(r.Relay.Listeners, plan)
+}
+
+func (r *registeredExit) clearListener(port uint16) {
+	if primary := r.Relay.Listener; primary != nil && primary.Port == port {
+		r.Relay.Listener, r.ListenerExit = nil, ""
+		return
+	}
+	r.Relay.Listeners = slices.DeleteFunc(r.Relay.Listeners, func(plan nodepolicy.RelayListenerPlan) bool {
+		return plan.Port == port
+	})
+	delete(r.ListenerExits, port)
+}
+
+func listenerApplied(record registeredExit, listener *nodepolicy.RelayListenerPlan) bool {
+	if listener == nil || record.Published == 0 || record.Applied != record.Published {
+		return false
+	}
+	if primary := record.Relay.Listener; primary != nil && primary.Port == listener.Port {
+		return record.PublishedListener == listener.Identity.ID
+	}
+	return record.PublishedListeners[listener.Port] == listener.Identity.ID
 }
 
 func (p *panel) listenerNode(node string, endpoint netip.AddrPort, draft listenerDraft, topology stackTopology) (registeredExit, error) {
@@ -263,8 +313,10 @@ func (p *exitPolicies) listenerOwnerLocked(route string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if listener := record.Relay.Listener; listener != nil && listener.Route == route && listener.ForwardTo == "" {
-			return node.ID, nil
+		for _, listener := range record.Relay.ListenerPlans() {
+			if listener.Route == route && listener.ForwardTo == "" {
+				return node.ID, nil
+			}
 		}
 	}
 	return "", nil
@@ -289,20 +341,40 @@ func (p *exitPolicies) discardListener(node string, port uint16, draft listenerD
 	if err != nil || record.Relay == nil {
 		return errors.New("there is no prepared entry on this relay")
 	}
-	listener := record.Relay.Listener
+	listener, listenerExit := record.listenerAt(port)
 	if listener == nil {
 		return nil
 	}
-	if listener.Route != draft.ID || listener.Port != port || record.ListenerExit != draft.ExitID {
+	if listener.Route != draft.ID || listenerExit != draft.ExitID {
 		return errors.New("the prepared entry has changed")
 	}
-	record.Relay.Listener = nil
-	record.ListenerExit = ""
+	record.clearListener(port)
 	data, err := json.Marshal(record)
 	if err != nil || nodepolicy.WritePrivate(p.registration(node), data) != nil {
 		return errors.New("could not discard the prepared entry")
 	}
 	return nil
+}
+
+// releaseRouteListeners runs under the policy lock after the route is removed.
+func (p *exitPolicies) releaseRouteListeners(node, route string) error {
+	record, err := p.load(node)
+	if err != nil {
+		return err
+	}
+	plans := record.Relay.ListenerPlans()
+	index := slices.IndexFunc(plans, func(plan nodepolicy.RelayListenerPlan) bool {
+		return plan.Route == route
+	})
+	if index < 0 {
+		return nil
+	}
+	record.clearListener(plans[index].Port)
+	data, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	return nodepolicy.WritePrivate(p.registration(node), data)
 }
 
 func (p *exitPolicies) queueListener(ctx context.Context, node string, port uint16, draft listenerDraft, target relayExit, gateway string) error {
@@ -312,11 +384,14 @@ func (p *exitPolicies) queueListener(ctx context.Context, node string, port uint
 	if err != nil || record.Relay == nil || !p.online(node) || !advertisesPort(record.ListenerPorts, port) {
 		return errors.New("the selected relay has not enabled this port")
 	}
-	if pending := record.Relay.Listener; pending != nil {
-		if pending.Route == draft.ID && pending.Port == port && record.ListenerExit == draft.ExitID && pending.Identity.Gateway == gateway {
+	if pending, listenerExit := record.listenerAt(port); pending != nil {
+		if pending.Route == draft.ID && listenerExit == draft.ExitID && pending.Identity.Gateway == gateway {
 			return nil
 		}
-		return errors.New("this relay already has an additional managed entry")
+		return errors.New("this relay port is already in use")
+	}
+	if !record.listenerAvailable(draft.ID) {
+		return errors.New("this relay cannot add another listener for this route")
 	}
 	owner, err := p.listenerOwnerLocked(draft.ID)
 	if err != nil {
@@ -336,14 +411,13 @@ func (p *exitPolicies) queueListener(ctx context.Context, node string, port uint
 	if _, err := rand.Read(generation[:]); err != nil {
 		return errors.New("could not create the listener generation")
 	}
-	record.ListenerExit = draft.ExitID
-	record.Relay.Listener = &nodepolicy.RelayListenerPlan{
+	record.addListener(nodepolicy.RelayListenerPlan{
 		Route: draft.ID, Port: port,
 		Identity: nodepolicy.RelayIdentityPlan{
 			ID: hex.EncodeToString(generation[:]), URL: target.enrollmentURL(),
 			Token: token, Gateway: gateway, ServerName: target.gatewayName(),
 		},
-	}
+	}, draft.ExitID)
 	data, err := json.Marshal(record)
 	if err != nil {
 		return errors.New("could not encode the relay listener")
@@ -362,29 +436,34 @@ func (p *exitPolicies) queueTransit(ctx context.Context, node string, port uint1
 		p.mu.Unlock()
 		return errors.New("the transit relay is not ready")
 	}
-	if pending := record.Relay.Listener; pending != nil {
-		if pending.Route != draft.ID || pending.Port != port || pending.ForwardTo != gateway || record.ListenerExit != draft.ExitID {
+	pending, listenerExit := record.listenerAt(port)
+	if pending != nil {
+		if pending.Route != draft.ID || pending.ForwardTo != gateway || listenerExit != draft.ExitID {
 			p.mu.Unlock()
 			return errors.New("the transit relay already has a different listener")
 		}
 	} else {
+		if !record.listenerAvailable(draft.ID) {
+			p.mu.Unlock()
+			return errors.New("this relay cannot add another listener for this route")
+		}
 		var generation [16]byte
 		if _, err := rand.Read(generation[:]); err != nil {
 			p.mu.Unlock()
 			return errors.New("could not create the transit generation")
 		}
-		record.ListenerExit = draft.ExitID
-		record.Relay.Listener = &nodepolicy.RelayListenerPlan{
+		record.addListener(nodepolicy.RelayListenerPlan{
 			Route: draft.ID, Port: port, ForwardTo: gateway,
 			Identity: nodepolicy.RelayIdentityPlan{ID: hex.EncodeToString(generation[:])},
-		}
+		}, draft.ExitID)
 		data, err := json.Marshal(record)
 		if err != nil || nodepolicy.WritePrivate(p.registration(node), data) != nil {
 			p.mu.Unlock()
 			return errors.New("could not save the transit listener")
 		}
 	}
-	generation := record.Relay.Listener.Identity.ID
+	listener, _ := record.listenerAt(port)
+	generation := listener.Identity.ID
 	p.mu.Unlock()
 
 	ticker := time.NewTicker(500 * time.Millisecond)
@@ -398,8 +477,11 @@ func (p *exitPolicies) queueTransit(ctx context.Context, node string, port uint1
 		case <-ticker.C:
 			p.mu.Lock()
 			record, err := p.load(node)
-			ready := err == nil && p.online(node) && record.Relay != nil && listenerApplied(record) &&
-				record.Relay.Listener.Identity.ID == generation
+			ready := false
+			if err == nil && p.online(node) && record.Relay != nil {
+				listener, _ := record.listenerAt(port)
+				ready = listenerApplied(record, listener) && listener.Identity.ID == generation
+			}
 			p.mu.Unlock()
 			if ready {
 				return nil

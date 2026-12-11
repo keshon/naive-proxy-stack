@@ -205,6 +205,9 @@
   <form method="dialog">
     <h2 id="add-node-title">Add node</h2>
     <div class="node-choices">
+      <button class="btn profile-option" type="button" id="add-managed-relay">
+        <span><strong>Managed relay</strong><small>Install one agent for multiple routes.</small></span>
+      </button>
       <button class="btn profile-option" type="button" data-route-action="add">
         <span><strong>Relay for a new route</strong><small>Connect a relay to an exit.</small></span>
       </button>
@@ -269,10 +272,15 @@
     <div id="relay-node-fields" class="route-form-fields">
       <label>Node ID<input id="relay-node-id" required autocomplete="off" maxlength="63" pattern="[a-z][a-z0-9-]*"></label>
       <label>Current upstream<input id="relay-node-upstream" required placeholder="exit.example.com:17442" autocomplete="off"></label>
+      <div id="managed-relay-fields" class="route-form-fields" hidden>
+        <label>Public IPv4 address<input id="managed-relay-address" autocomplete="off" placeholder="192.0.2.10"></label>
+        <label>First TCP port<input id="managed-relay-first-port" type="number" min="1024" max="65535" value="29443"></label>
+        <label>Last TCP port<input id="managed-relay-last-port" type="number" min="1024" max="65535" value="29450"></label>
+      </div>
     </div>
     <div id="relay-node-install" class="route-review" hidden>
       <section>
-        <p>Save the public key in the entry's key volume and pass these settings to its container. The token is shown once.</p>
+        <p id="relay-node-install-help">The token is shown once.</p>
         <pre id="relay-node-settings" tabindex="0"></pre>
         <button class="btn" type="button" id="relay-node-copy">Copy settings</button>
       </section>

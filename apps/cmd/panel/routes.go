@@ -60,6 +60,10 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid route data.", http.StatusBadRequest)
 		return
 	}
+	if input.Action == "remove" {
+		p.removeSetupRoute(w, input.ID)
+		return
+	}
 
 	label := strings.TrimSpace(input.Label)
 	validAction := input.Action == "exit" || input.Action == "create" || input.Action == "edit" || input.Action == "rename"
@@ -156,6 +160,50 @@ func (p *panel) saveRoute(w http.ResponseWriter, r *http.Request) {
 	p.writeRoute(w, args)
 }
 
+func (p *panel) removeSetupRoute(w http.ResponseWriter, id string) {
+	if !routeID.MatchString(id) || id == "direct" || id == "relay" || id == "routes" {
+		http.Error(w, "Choose a named relay route.", http.StatusBadRequest)
+		return
+	}
+	if p.exits == nil {
+		p.writeRoute(w, []string{"route", "remove", id})
+		return
+	}
+
+	p.exits.mu.Lock()
+	defer p.exits.mu.Unlock()
+	if p.exits.staged != nil && slices.Contains(p.exits.staged.routes, id) {
+		http.Error(w, "Wait for the current route checks to finish.", http.StatusConflict)
+		return
+	}
+	nodes, err := p.exits.statusesLocked()
+	if err != nil {
+		http.Error(w, "Could not read the node registry.", http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
+	cmd := p.ctlCommand(ctx, "route", "remove", id)
+	_, err = cmd.Output()
+	var exit *exec.ExitError
+	if err != nil && (!errors.As(err, &exit) || strings.TrimSpace(string(exit.Stderr)) != "Error: Unknown relay route") {
+		writeRouteFailure(w, err)
+		return
+	}
+
+	for _, node := range nodes {
+		if node.Relay == nil {
+			continue
+		}
+		err = p.exits.releaseRouteListeners(node.ID, id)
+		if err != nil {
+			http.Error(w, "Route removed but a relay reservation could not be released. Retry removal.", http.StatusServiceUnavailable)
+			return
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (p *panel) saveManagedRelay(w http.ResponseWriter, ctx context.Context, action, id, label, exitID string, hops []string) {
 	if p.enrollment == nil || (action != "create" && action != "edit") || len(hops) == 0 || action == "create" && id == "relay" {
 		http.Error(w, "Choose an enrolled relay route and a managed exit.", http.StatusBadRequest)
@@ -203,7 +251,10 @@ func (p *panel) writeRoute(w http.ResponseWriter, args []string) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	writeRouteFailure(w, err)
+}
 
+func writeRouteFailure(w http.ResponseWriter, err error) {
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		message := strings.TrimSpace(string(exit.Stderr))

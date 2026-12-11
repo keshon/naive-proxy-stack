@@ -68,7 +68,7 @@ func TestManagedEntryOpensRestoresAndDrains(t *testing.T) {
 	}
 	cfg := verified.Relay
 	err = entries.apply(t.Context(), cfg, cfg.Upstream, candidate, current, roots)
-	if err == nil || entries.current != nil {
+	if err == nil || len(entries.current) != 0 {
 		t.Fatal("occupied port was applied")
 	}
 	if _, err := os.Stat(current); !os.IsNotExist(err) {
@@ -273,5 +273,100 @@ func TestManagedTransitPreservesEndToEndTLS(t *testing.T) {
 	body, err := io.ReadAll(response.Body)
 	if err != nil || string(body) != "transit" {
 		t.Fatalf("transit did not forward TLS traffic: %q, %v", body, err)
+	}
+}
+
+func TestManagedListenersKeepBothRoutesWhenAddingAndRemovingThird(t *testing.T) {
+	origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, "transit")
+	}))
+	defer origin.Close()
+
+	ports := make([]string, 0, 3)
+	plans := make([]nodepolicy.RelayListenerPlan, 0, 3)
+	var reservations []net.Listener
+	for _, route := range []string{"first", "second", "third"} {
+		listener, err := net.Listen("tcp", ":0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer listener.Close()
+		reservations = append(reservations, listener)
+		port := listener.Addr().(*net.TCPAddr).Port
+		ports = append(ports, strconv.Itoa(port))
+		plans = append(plans, nodepolicy.RelayListenerPlan{
+			Route: route, Port: uint16(port), ForwardTo: origin.Listener.Addr().String(),
+			Identity: nodepolicy.RelayIdentityPlan{ID: route},
+		})
+	}
+	for _, listener := range reservations {
+		listener.Close()
+	}
+	entries, err := managedListeners(ports[0]+","+ports[1]+","+ports[2], make(chan struct{}, 10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer entries.close()
+	dir := t.TempDir()
+	candidate := filepath.Join(dir, "pending.json")
+	current := filepath.Join(dir, "active.json")
+	err = os.WriteFile(candidate, []byte("verified listener fixture"), 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply := func(plans []nodepolicy.RelayListenerPlan) {
+		t.Helper()
+		config := &nodepolicy.RelayConfig{Route: "relay-node", Address: "127.0.0.1", Listeners: plans}
+		err := entries.apply(t.Context(), config, "", candidate, current, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply(plans[:2])
+	first, second := entries.current[plans[0].Port], entries.current[plans[1].Port]
+	dialer := net.Dialer{Timeout: time.Second}
+	roots := x509.NewCertPool()
+	roots.AddCert(origin.Certificate())
+	connect := func(index int) *tls.Conn {
+		t.Helper()
+		address := net.JoinHostPort("127.0.0.1", ports[index])
+		conn, err := tls.DialWithDialer(&dialer, "tcp", address,
+			&tls.Config{RootCAs: roots, ServerName: "example.com", MinVersion: tls.VersionTLS12})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		err = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return conn
+	}
+	a, b := connect(0), connect(1)
+	apply(plans)
+	c := connect(2)
+	apply(plans[:2])
+	if entries.current[plans[0].Port] != first || entries.current[plans[1].Port] != second {
+		t.Fatal("adding or removing a listener replaced an existing socket")
+	}
+	conn, err := dialer.Dial("tcp", net.JoinHostPort("127.0.0.1", ports[2]))
+	if err == nil {
+		conn.Close()
+		t.Fatal("the removed port still accepts new connections")
+	}
+	for _, stream := range []*tls.Conn{a, b, c} {
+		_, err = io.WriteString(stream, "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := http.ReadResponse(bufio.NewReader(stream), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(response.Body)
+		response.Body.Close()
+		if err != nil || string(body) != "transit" {
+			t.Fatalf("existing connection did not forward TLS traffic: %q, %v", body, err)
+		}
 	}
 }

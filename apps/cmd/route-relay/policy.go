@@ -50,7 +50,10 @@ func startRelayPolicy(mode, route, httpsCA string, active *atomic.Pointer[tls.Co
 	if err != nil {
 		return nil, err
 	}
-	source := nodepolicy.Source{URL: address, Token: token, Dir: dir, Node: id, Key: ed25519.PublicKey(key), RelayRoute: route, ListenerPorts: entries.advertisedPorts()}
+	source := nodepolicy.Source{
+		URL: address, Token: token, Dir: dir, Node: id, Key: ed25519.PublicKey(key),
+		RelayRoute: route, ListenerPorts: entries.advertisedPorts(), MultiListener: mode == "managed",
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	if prepared != nil {
 		restorePreparedRelay(ctx, source, prepared, httpsCA)
@@ -95,21 +98,17 @@ func runRelayPolicy(ctx context.Context, source nodepolicy.Source, active *atomi
 		}
 		next, err := source.Fetch(ctx, client, applied)
 		if err == nil && next.Version > applied {
+			plans := next.Relay.ListenerPlans()
 			switch {
 			case !relayPolicyMatchesMode(next.Relay, active == nil):
 				err = errors.New("signed policy does not match the relay mode")
-			case active == nil && next.Relay.Listener == nil:
+			case active == nil && entries.matches(plans):
 				err = saveAppliedRelayPolicy(candidate, current)
-				if err == nil {
-					entries.close()
-				}
-			case active == nil && entries.matches(next.Relay.Listener):
-				err = saveAppliedRelayPolicy(candidate, current)
-			case next.Relay.Listener != nil && !entries.matches(next.Relay.Listener):
+			case active == nil || len(plans) > 0 && !entries.matches(plans):
 				err = entries.apply(ctx, next.Relay, *target.Load(), candidate, current, httpsCA)
 			default:
 				err = applyRelayPolicy(ctx, next, active, target, prepared, candidate, current, httpsCA)
-				if err == nil && next.Relay.Listener == nil {
+				if err == nil && len(plans) == 0 {
 					entries.close()
 				}
 			}

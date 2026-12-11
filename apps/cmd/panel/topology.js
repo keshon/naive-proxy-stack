@@ -275,7 +275,10 @@ function createPanelTopology(root, { escape, icon, configure }) {
     return `<li>
       <div class="route-heading">
         <strong>${escape(route.label)}</strong>
-        <button class="icon-btn route-edit" type="button" data-route-edit="${escape(route.id)}" aria-label="${action} ${escape(route.label)}" title="${action}">${icon('edit')}</button>
+        <div class="route-heading-actions">
+          <button class="icon-btn route-edit" type="button" data-route-edit="${escape(route.id)}" aria-label="${action} ${escape(route.label)}" title="${action}">${icon('edit')}</button>
+          ${route.hops.length && route.id !== 'relay' ? `<button class="icon-btn route-edit" type="button" data-route-remove="${escape(route.id)}" aria-label="Remove route ${escape(route.label)}" title="Remove route">${icon('trash')}</button>` : ''}
+        </div>
       </div>
       <div class="route-protocols" role="group" aria-label="Protocols">
         ${route.protocols.map(protocol => `<span>${escape(protocol)}</span>`).join('')}

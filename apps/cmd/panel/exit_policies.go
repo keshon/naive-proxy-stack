@@ -62,6 +62,9 @@ type registeredExit struct {
 	ListenerPorts        string
 	ListenerExit         string
 	PublishedListener    string
+	MultiListener        bool
+	ListenerExits        map[uint16]string
+	PublishedListeners   map[uint16]string
 }
 
 func configureExitPolicies(root, keyPath, publicHost string) (*exitPolicies, error) {
@@ -258,13 +261,22 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid listener port list.", http.StatusBadRequest)
 			return
 		}
-		if listener := record.Relay.Listener; listener != nil && !advertisesPort(ports, listener.Port) {
-			http.Error(w, "The relay has not enabled the requested listener port.", http.StatusConflict)
+		multi := r.Header.Get("X-Relay-Multi-Listener") == "1"
+		plans := record.Relay.ListenerPlans()
+		if !multi && len(record.Relay.Listeners) > 0 {
+			http.Error(w, "The relay must support multiple listeners.", http.StatusConflict)
 			return
 		}
+		for _, listener := range plans {
+			if !advertisesPort(ports, listener.Port) {
+				http.Error(w, "The relay has not enabled the requested listener port.", http.StatusConflict)
+				return
+			}
+		}
 		ack, _ := strconv.ParseUint(r.Header.Get("X-Applied-Policy"), 10, 64)
-		portsChanged := record.ListenerPorts != ports
+		capabilitiesChanged := record.ListenerPorts != ports || record.MultiListener != multi
 		record.ListenerPorts = ports
+		record.MultiListener = multi
 		plan := record.Relay.Prepare
 		if plan != nil && record.PublishedPreparation == plan.ID && ack == record.Published && ack > 0 {
 			record.PreparedFor = plan.ServerName
@@ -272,7 +284,7 @@ func (p *exitPolicies) serve(w http.ResponseWriter, r *http.Request) {
 		} else if plan != nil && !time.Now().Before(record.PreparationExpires) {
 			record.Relay.Prepare = nil
 		}
-		if portsChanged || plan != nil && record.Relay.Prepare == nil {
+		if capabilitiesChanged || plan != nil && record.Relay.Prepare == nil {
 			data, err := json.Marshal(record)
 			if err != nil || nodepolicy.WritePrivate(p.registration(id), data) != nil {
 				http.Error(w, "Could not save the relay preparation result.", http.StatusServiceUnavailable)
@@ -349,6 +361,14 @@ func (p *exitPolicies) publish(w http.ResponseWriter, r *http.Request, record re
 		}
 		if record.PublishedListener != listener {
 			record.PublishedListener = listener
+			changed = true
+		}
+		published := make(map[uint16]string, len(snapshot.Relay.Listeners))
+		for _, plan := range snapshot.Relay.Listeners {
+			published[plan.Port] = plan.Identity.ID
+		}
+		if !maps.Equal(record.PublishedListeners, published) {
+			record.PublishedListeners = published
 			changed = true
 		}
 		preparation := ""

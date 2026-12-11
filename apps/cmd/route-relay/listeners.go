@@ -22,7 +22,7 @@ import (
 type relayListeners struct {
 	ports   map[uint16]bool
 	slots   chan struct{}
-	current *managedEntry
+	current map[uint16]*managedEntry
 }
 
 type managedEntry struct {
@@ -32,7 +32,7 @@ type managedEntry struct {
 }
 
 func managedListeners(allowed string, slots chan struct{}) (*relayListeners, error) {
-	entries := &relayListeners{ports: make(map[uint16]bool), slots: slots}
+	entries := &relayListeners{ports: make(map[uint16]bool), slots: slots, current: make(map[uint16]*managedEntry)}
 	if allowed == "" {
 		return entries, nil
 	}
@@ -54,40 +54,85 @@ func (l *relayListeners) advertisedPorts() string {
 	return strings.Join(ports, ",")
 }
 
-func (l *relayListeners) matches(plan *nodepolicy.RelayListenerPlan) bool {
-	return l.current != nil && plan != nil && l.current.plan == *plan
+func (l *relayListeners) matches(plans []nodepolicy.RelayListenerPlan) bool {
+	if len(l.current) != len(plans) {
+		return false
+	}
+	seen := make(map[uint16]bool, len(plans))
+	for _, plan := range plans {
+		current := l.current[plan.Port]
+		if seen[plan.Port] || current == nil || current.plan != plan {
+			return false
+		}
+		seen[plan.Port] = true
+	}
+	return true
 }
 
 func (l *relayListeners) apply(ctx context.Context, config *nodepolicy.RelayConfig, upstream, candidate, current, httpsCA string) error {
 	if config.Prepare != nil || config.Upstream != upstream {
 		return errors.New("managed listener cannot change the primary relay upstream or prepare its identity")
 	}
-	entry, err := l.open(ctx, config, filepath.Dir(current), httpsCA, true)
+	entries, err := l.stage(ctx, config, filepath.Dir(current), httpsCA, true)
 	if err != nil {
 		return err
 	}
 	if err = saveAppliedRelayPolicy(candidate, current); err != nil {
-		entry.close()
+		l.closeStaged(entries)
 		return err
 	}
-	l.activate(entry)
+	l.activate(entries)
 	return nil
 }
 
 func (l *relayListeners) restore(ctx context.Context, config *nodepolicy.RelayConfig, dir, httpsCA string) error {
-	if config.Listener == nil {
-		return nil
-	}
-	entry, err := l.open(ctx, config, dir, httpsCA, false)
+	entries, err := l.stage(ctx, config, dir, httpsCA, false)
 	if err != nil {
 		return err
 	}
-	l.activate(entry)
+	l.activate(entries)
 	return nil
 }
 
-func (l *relayListeners) open(ctx context.Context, config *nodepolicy.RelayConfig, dir, httpsCA string, enrollIdentity bool) (*managedEntry, error) {
-	plan := *config.Listener
+func (l *relayListeners) stage(ctx context.Context, config *nodepolicy.RelayConfig, dir, httpsCA string, enrollIdentity bool) (map[uint16]*managedEntry, error) {
+	plans := config.ListenerPlans()
+	ports := make(map[uint16]bool, len(plans))
+	routes := make(map[string]bool, len(plans))
+	for _, plan := range plans {
+		if ports[plan.Port] || routes[plan.Route] {
+			return nil, errors.New("managed listeners must have distinct ports and routes")
+		}
+		ports[plan.Port], routes[plan.Route] = true, true
+		if current := l.current[plan.Port]; current != nil && current.plan != plan {
+			return nil, fmt.Errorf("remove the old listener on port %d before reusing it", plan.Port)
+		}
+	}
+
+	entries := make(map[uint16]*managedEntry, len(plans))
+	for _, plan := range plans {
+		if current := l.current[plan.Port]; current != nil {
+			entries[plan.Port] = current
+			continue
+		}
+		entry, err := l.open(ctx, config, plan, dir, httpsCA, enrollIdentity)
+		if err != nil {
+			l.closeStaged(entries)
+			return nil, err
+		}
+		entries[plan.Port] = entry
+	}
+	return entries, nil
+}
+
+func (l *relayListeners) closeStaged(entries map[uint16]*managedEntry) {
+	for port, entry := range entries {
+		if l.current[port] == nil {
+			entry.close()
+		}
+	}
+}
+
+func (l *relayListeners) open(ctx context.Context, config *nodepolicy.RelayConfig, plan nodepolicy.RelayListenerPlan, dir, httpsCA string, enrollIdentity bool) (*managedEntry, error) {
 	if !l.ports[plan.Port] {
 		return nil, errors.New("managed listener port is not allowed on this relay")
 	}
@@ -129,9 +174,21 @@ func (l *relayListeners) open(ctx context.Context, config *nodepolicy.RelayConfi
 	return &managedEntry{plan: plan, socket: socket, path: path}, nil
 }
 
-func (l *relayListeners) activate(entry *managedEntry) {
-	l.close()
-	l.current = entry
+func (l *relayListeners) activate(entries map[uint16]*managedEntry) {
+	for port, entry := range l.current {
+		if entries[port] == nil {
+			entry.close()
+		}
+	}
+	for port, entry := range entries {
+		if l.current[port] == nil {
+			l.serve(entry)
+		}
+	}
+	l.current = entries
+}
+
+func (l *relayListeners) serve(entry *managedEntry) {
 	var forward func(net.Conn)
 	if entry.plan.ForwardTo == "" {
 		upstream := new(atomic.Pointer[string])
@@ -149,9 +206,9 @@ func (l *relayListeners) activate(entry *managedEntry) {
 }
 
 func (l *relayListeners) close() {
-	if l.current != nil {
-		l.current.close()
-		l.current = nil
+	for port, entry := range l.current {
+		entry.close()
+		delete(l.current, port)
 	}
 }
 
