@@ -48,8 +48,8 @@ it to the client-facing address. It defaults to loopback.
 
 Set each upstream to a `host:port` reachable from the relay container. Use
 private links between nodes. For Trojan, AnyTLS and Hysteria 2, the last hop
-points to the route's [dedicated engines](../docs/exit-nodes.md#multi-protocol-relay-pilot)
-on the exit's private address. For NaïveProxy, send the original client
+points to the route's dedicated engines on the exit's private address.
+For NaïveProxy, send the original client
 stream to the authenticated entry listener for that route. The enrollment
 gateway expects the outer mutual TLS connection from the authenticated entry.
 
@@ -69,6 +69,25 @@ ports, the exit's TLS hostname, and a user granted access to the route.
 Setup and subscriptions currently publish the existing NaïveProxy relay
 profile. The fixed listeners and three additional profiles are configured
 manually.
+
+On the managed exit, start a separate Compose project for the route. Set
+`MASTER_ENGINE_MODE=route-engines`, `MASTER_POLICY_NODE` to the registered
+exit ID, and `MASTER_ACCESS_ROUTE` to the route ID. Set `MASTER_STATE_DIR`
+to the directory containing the exit agent's installed `node-policy.json`
+and `EXIT_PUBLIC_KEY` to the corresponding pinned public key path.
+Use the [exit certificate settings](../docs/exit-nodes.md#additional-protocols-on-the-master-exit)
+and set `MASTER_TRANSPORT_BIND` to the exit's private link address.
+Run from the repository root.
+
+```sh
+docker compose --env-file exit-route.env -p exit-relay-west \
+  -f deploy/exit/master/compose.yaml \
+  -f deploy/exit/master/signed-policy.compose.yaml up -d --build
+```
+
+The engines read the installed policy and grant access only to users
+allowed on that route. Each route needs its own project and published
+ports on the exit.
 
 ## Authenticated transport
 

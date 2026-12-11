@@ -11,8 +11,12 @@ services:
     image: naive-master-exit:local
     build: {context: ../../.., target: managed-exit}
     command:
-      - -mode=local
+      - -mode=${MASTER_ENGINE_MODE:-local}
+      - -state=/registry
+      - -node=${MASTER_POLICY_NODE:-}
+      - -key=/policy/public.key
       - -registry=/registry/users
+      - -access-route=${MASTER_ACCESS_ROUTE:-direct}
       - -trojan-api=trojan:10085
       - -hysteria-auth-listen=127.0.0.1:8092
       - -hysteria-control=http://127.0.0.1:9999
@@ -35,7 +39,7 @@ services:
       - "../managed/trojan.json:/managed/config.json:ro"
       - "${MASTER_CERT_DIR}:/issued:ro"
       - "${MASTER_TLS_DIR}:/tls:ro"
-    ports: ["${MASTER_TRANSPORT_BIND:-127.0.0.1}:18443:18443/tcp"]
+    ports: ["${MASTER_TRANSPORT_BIND:-127.0.0.1}:${MASTER_TROJAN_PORT:-18443}:18443/tcp"]
     networks: [access, ingress]
 
   hysteria:
@@ -47,8 +51,8 @@ services:
       - "${MASTER_CERT_DIR}:/issued:ro"
       - "${MASTER_TLS_DIR}:/tls:ro"
     ports:
-      - "${MASTER_TRANSPORT_BIND:-127.0.0.1}:18444:18444/tcp"
-      - "${MASTER_TRANSPORT_BIND:-127.0.0.1}:18445:18445/udp"
+      - "${MASTER_TRANSPORT_BIND:-127.0.0.1}:${MASTER_ANYTLS_PORT:-18444}:18444/tcp"
+      - "${MASTER_TRANSPORT_BIND:-127.0.0.1}:${MASTER_HYSTERIA_PORT:-18445}:18445/udp"
     networks: [access, ingress]
 
   naive:

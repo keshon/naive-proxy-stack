@@ -1,0 +1,9 @@
+services:
+  exit-node:
+    volumes:
+      - type: bind
+        source: ${EXIT_PUBLIC_KEY:?Set the exit policy public key path}
+        target: /policy/public.key
+        read_only: true
+        bind:
+          create_host_path: false

@@ -251,3 +251,65 @@ func TestRelayRouteGrantIsolatesAndRevokesEngineAccounts(t *testing.T) {
 	apply(registry, 1)
 	apply(strings.Replace(registry, "two:enabled:::via-a", "two:enabled:::via-b", 1), 0)
 }
+
+func TestRouteEnginesFollowInstalledPolicy(t *testing.T) {
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "node-policy.json")
+	policy := nodepolicy.Snapshot{
+		Node:        "exit-b",
+		Registry:    "relay:relay-user:one:enabled:::via-a\nother:direct-user:two:enabled:::direct\n",
+		RelayRoutes: []string{"via-a"},
+	}
+	install := func(snapshot nodepolicy.Snapshot) {
+		t.Helper()
+		_, _, err := nodepolicy.UpdateSnapshot(path, snapshot, private)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	install(policy)
+
+	ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	seen := make(observedLocalUsers, 1)
+	source := nodepolicy.Source{Dir: dir, Node: policy.Node, Key: public}
+	protocols := []exit.Protocol{{Name: "trojan", Adapter: seen}}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		syncRouteEngines(ctx, 10*time.Millisecond, source, "via-a", protocols)
+	}()
+	defer func() {
+		stop()
+		<-done
+	}()
+
+	select {
+	case users := <-seen:
+		if len(users) != 1 || users["relay-user"] != "one" {
+			t.Fatal("route engines received the wrong access grants")
+		}
+	case <-ctx.Done():
+		t.Fatal("route engines did not read the installed policy")
+	}
+	policy.RelayRoutes = nil
+	install(policy)
+	for {
+		select {
+		case users := <-seen:
+			if len(users) != 0 {
+				continue
+			}
+			_, err = os.Stat(filepath.Join(dir, "users"))
+			if !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("route engines wrote to the policy volume: %v", err)
+			}
+			return
+		case <-ctx.Done():
+			t.Fatal("removing the route did not revoke engine access")
+		}
+	}
+}

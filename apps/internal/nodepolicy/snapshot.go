@@ -210,6 +210,18 @@ func ReadVerified(path, node string, key ed25519.PublicKey) (Snapshot, error) {
 	return verify(data, node, key)
 }
 
+// ReadSnapshot verifies the installed policy without writing to the state volume.
+func ReadSnapshot(dir, node string, key ed25519.PublicKey) (Snapshot, error) {
+	data, err := os.ReadFile(filepath.Join(dir, "node-policy.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return Snapshot{}, nil
+	}
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return verify(data, node, key)
+}
+
 // Restore finishes a previously interrupted apply before contacting the master.
 func Restore(dir, node string, key ed25519.PublicKey) (Snapshot, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "node-policy.json"))

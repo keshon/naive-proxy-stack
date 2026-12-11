@@ -20,7 +20,7 @@ import (
 )
 
 func main() {
-	mode := flag.String("mode", "sync", "sync, local, publish or serve")
+	mode := flag.String("mode", "sync", "sync, local, route-engines, publish or serve")
 	node := flag.String("node", "", "stable exit node ID")
 	dir := flag.String("state", ".state", "dedicated exit state directory")
 	source := flag.String("source", "", "authenticated HTTPS policy URL")
@@ -52,7 +52,7 @@ func main() {
 	}
 
 	var key []byte
-	if *mode == "sync" || *mode == "publish" {
+	if *mode == "sync" || *mode == "route-engines" || *mode == "publish" {
 		raw, err := os.ReadFile(*keyFile)
 		if err != nil {
 			log.Fatal(err)
@@ -79,7 +79,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-	case "sync", "local":
+	case "sync", "local", "route-engines":
 		if !regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`).MatchString(*accessRoute) {
 			log.Fatal("invalid engine access route")
 		}
@@ -98,6 +98,10 @@ func main() {
 		if *mode == "local" && (*registry == "" || *source != "" || *relayPort != 0) {
 			log.Fatal("local mode requires a local registry and does not advertise a relay gateway")
 		}
+		if *mode == "route-engines" && (*node == "" || len(key) != ed25519.PublicKeySize ||
+			*accessRoute == "direct" || *source != "" || *relayPort != 0) {
+			log.Fatal("route-engines mode requires a node ID, route ID and public key for the installed policy")
+		}
 		if *mode == "sync" && (err != nil || address.Scheme != "https" || address.Hostname() == "" || address.User != nil ||
 			address.RawQuery != "" || address.Fragment != "" || token == "" ||
 			len(key) != ed25519.PublicKeySize || *node == "" || *relayPort > 65535) {
@@ -107,8 +111,11 @@ func main() {
 			if err := os.MkdirAll(*dir, 0700); err != nil {
 				log.Fatal(err)
 			}
-		} else if _, err := os.Stat(*registry); err != nil {
-			log.Fatal("local exit registry is unavailable")
+		} else if *mode == "local" {
+			_, err = os.Stat(*registry)
+			if err != nil {
+				log.Fatal("local exit registry is unavailable")
+			}
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 		defer stop()
@@ -146,6 +153,11 @@ func main() {
 		}
 		if *mode == "local" {
 			syncLocalUsers(ctx, *interval, *registry, *accessRoute, protocols)
+			return
+		}
+		if *mode == "route-engines" {
+			source := nodepolicy.Source{Dir: *dir, Node: *node, Key: ed25519.PublicKey(key)}
+			syncRouteEngines(ctx, *interval, source, *accessRoute, protocols)
 			return
 		}
 		source := nodepolicy.Source{URL: address, Token: token, Dir: *dir, Node: *node, Key: ed25519.PublicKey(key), RelayPort: uint16(*relayPort)}

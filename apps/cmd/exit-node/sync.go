@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"time"
 
 	"naive-proxy-stack/internal/exit"
@@ -54,6 +55,34 @@ func syncPolicies(ctx context.Context, interval time.Duration, source nodepolicy
 		} else {
 			timer.Reset(interval)
 		}
+	}
+}
+
+// Route engines consume the exit policy without reporting the node's acknowledgement.
+func syncRouteEngines(ctx context.Context, interval time.Duration, source nodepolicy.Source, route string, protocols []exit.Protocol) {
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		policy, err := nodepolicy.ReadSnapshot(source.Dir, source.Node, source.Key)
+		if err != nil {
+			log.Printf("read installed exit policy: %v", err)
+		}
+		if err != nil || policy.Relay != nil || !slices.Contains(policy.RelayRoutes, route) {
+			policy.Registry = ""
+		}
+
+		reconcile, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err = exit.ApplyRoute(reconcile, policy, route, protocols)
+		cancel()
+		if err != nil {
+			log.Printf("apply route engines: %v", err)
+		}
+		timer.Reset(interval)
 	}
 }
 
