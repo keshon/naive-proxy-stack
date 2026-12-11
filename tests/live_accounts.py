@@ -37,16 +37,22 @@ def tls_context(alpn):
 
 
 class Proxy:
-    def __init__(self, port):
-        tcp = socket.create_connection(("127.0.0.1", port), timeout=5)
-        self.socket = tls_context("h2").wrap_socket(tcp, server_hostname="127.0.0.1")
-        assert self.socket.selected_alpn_protocol() == "h2"
-        self.h2 = H2Connection(config=H2Configuration(header_encoding="utf-8"))
-        self.headers = {}
-        self.data = collections.defaultdict(bytearray)
-        self.ended = set()
-        self.h2.initiate_connection()
-        self.flush()
+    def __init__(self, port, ca=None):
+        context = tls_context("h2") if ca is None else ssl.create_default_context(cafile=str(ca))
+        context.set_alpn_protocols(["h2"])
+        with contextlib.ExitStack() as cleanup:
+            tcp = socket.create_connection(("127.0.0.1", port), timeout=5)
+            cleanup.callback(tcp.close)
+            self.socket = context.wrap_socket(tcp, server_hostname="127.0.0.1")
+            cleanup.callback(self.socket.close)
+            assert self.socket.selected_alpn_protocol() == "h2"
+            self.h2 = H2Connection(config=H2Configuration(header_encoding="utf-8"))
+            self.headers = {}
+            self.data = collections.defaultdict(bytearray)
+            self.ended = set()
+            self.h2.initiate_connection()
+            self.flush()
+            cleanup.pop_all()
 
     def flush(self):
         self.socket.sendall(self.h2.data_to_send())

@@ -7,7 +7,7 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ../exit/caddy/connect.caddy:/etc/caddy/connect.caddy:ro
-      - ./state:/lab:ro
+      - ${EXIT_LAB_STATE:-./state}:/lab:ro
   auth:
     build:
       context: ../..
@@ -15,7 +15,7 @@ services:
     networks: [site]
     command: [-listen, ":8081", -registry, /state/users]
     volumes:
-      - ./state/.state:/state:ro
+      - ${EXIT_LAB_STATE:-./state}/.state:/state:ro
   panel:
     build:
       context: ../..
@@ -23,9 +23,9 @@ services:
     networks: [site]
     command: [-bind=0.0.0.0, -port=8090, -public-host=lab.example.com:18446]
     volumes:
-      - ./state/.env:/stack/.env:ro
-      - ./state/.state:/stack/.state
-      - ./state/clients:/stack/clients
+      - ${EXIT_LAB_STATE:-./state}/.env:/stack/.env:ro
+      - ${EXIT_LAB_STATE:-./state}/.state:/stack/.state
+      - ${EXIT_LAB_STATE:-./state}/clients:/stack/clients
   policy:
     build:
       context: ../..
@@ -33,9 +33,9 @@ services:
     network_mode: none
     command: [watch, /lab]
     volumes:
-      - ./state/policy-accounts.json:/lab/policy-accounts.json:ro
-      - ./state/.state:/lab/.state:ro
-      - ./state/policy:/lab/policy
+      - ${EXIT_LAB_STATE:-./state}/policy-accounts.json:/lab/policy-accounts.json:ro
+      - ${EXIT_LAB_STATE:-./state}/.state:/lab/.state:ro
+      - ${EXIT_LAB_STATE:-./state}/policy:/lab/policy
   uot:
     image: ghcr.io/sagernet/sing-box:v1.14.5
     networks: [site, egress]
@@ -60,7 +60,7 @@ services:
       - "127.0.0.1:18444:18444/tcp"
       - "127.0.0.1:18445:18445/udp"
     volumes:
-      - ./state:/lab:ro
+      - ${EXIT_LAB_STATE:-./state}:/lab:ro
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
 networks:

@@ -69,3 +69,17 @@ jobs:
           "$scratch/python/bin/python" tests/relay_enrollment.py --caddy "$scratch/caddy" --sing-box "$scratch/sing-box" \
             --authorizer "$scratch/authorizer" --panel "$scratch/panel" \
             --relay "$scratch/route-relay" --openssl "$(command -v openssl)"
+  relay-chain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/go.mod
+          cache: false
+      - name: Check four exit protocols through two relays
+        run: |
+          python3 -m venv "$RUNNER_TEMP/relay-chain-python"
+          "$RUNNER_TEMP/relay-chain-python/bin/pip" install 'h2==4.4.1'
+          "$RUNNER_TEMP/relay-chain-python/bin/python" tests/relay_chain.py
