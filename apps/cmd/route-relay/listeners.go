@@ -7,7 +7,6 @@ import (
 	"log"
 	"maps"
 	"net"
-	"net/url"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -106,8 +105,8 @@ func (l *relayListeners) open(ctx context.Context, config *nodepolicy.RelayConfi
 		}
 		return &managedEntry{plan: plan, socket: socket}, nil
 	}
-	endpoint, err := url.Parse(plan.Identity.URL)
-	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() != plan.Identity.ServerName || endpoint.User != nil {
+	_, err := relayEnrollmentEndpoint(plan.Identity.URL)
+	if err != nil {
 		return nil, errors.New("invalid listener enrollment endpoint")
 	}
 	address := ":" + strconv.Itoa(int(plan.Port))

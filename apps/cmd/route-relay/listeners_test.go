@@ -52,7 +52,7 @@ func TestManagedEntryOpensRestoresAndDrains(t *testing.T) {
 			Route: route, Port: uint16(port),
 			Identity: nodepolicy.RelayIdentityPlan{
 				ID: "0102030405060708090a0b0c0d0e0f10", URL: issuer.URL + "/relay-enroll",
-				Token: token, Gateway: gateway, ServerName: "127.0.0.1",
+				Token: token, Gateway: gateway, ServerName: "gateway.example.test",
 			},
 		},
 	}}
@@ -160,7 +160,8 @@ func managedEntryFixture(t *testing.T, dir string) (string, *httptest.Server, *h
 	}
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(2), NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour),
-		IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}, DNSNames: []string{"gateway.example.test"},
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, root, public, pair.PrivateKey)
 	if err != nil {

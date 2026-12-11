@@ -234,8 +234,8 @@ func preparedRelayPath(ctx context.Context, route string, plan nodepolicy.RelayI
 	if err != nil {
 		return nil, err
 	}
-	endpoint, err := url.Parse(plan.URL)
-	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() != plan.ServerName || endpoint.User != nil {
+	endpoint, err := relayEnrollmentEndpoint(plan.URL)
+	if err != nil {
 		return nil, errors.New("invalid prepared relay renewal endpoint")
 	}
 	endpoint.Path, endpoint.RawPath, endpoint.RawQuery, endpoint.Fragment = "/relay-renew", "", "", ""
@@ -251,6 +251,16 @@ func preparedRelayPath(ctx context.Context, route string, plan nodepolicy.RelayI
 	}
 	go reloadTLS(lifetime, active, "entry", cert, key, ca, 15*time.Second)
 	return &relayPath{serverName: strings.ToLower(plan.ServerName), upstream: plan.Gateway, tls: active, cancel: cancel}, nil
+}
+
+// The public issuer and the private mTLS gateway use independent TLS identities.
+func relayEnrollmentEndpoint(address string) (*url.URL, error) {
+	endpoint, err := url.Parse(address)
+	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" || endpoint.User != nil ||
+		endpoint.RawQuery != "" || endpoint.Fragment != "" {
+		return nil, errors.New("invalid relay enrollment endpoint")
+	}
+	return endpoint, nil
 }
 
 func saveAppliedRelayPolicy(candidate, current string) error {
