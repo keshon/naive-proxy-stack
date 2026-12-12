@@ -1,0 +1,91 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+func (p *panel) routeLatency(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !username.MatchString(id) || id == "routes" {
+		http.Error(w, "Invalid route ID.", http.StatusBadRequest)
+		return
+	}
+	link, err := p.probeProfile(r.Context(), id)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "No eligible account"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	elapsed, err := p.measureRoute(ctx, link)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "HTTPS failed"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int64{"milliseconds": max(1, elapsed.Milliseconds())})
+}
+
+func (p *panel) probeProfile(ctx context.Context, route string) (string, error) {
+	registry, err := os.ReadFile(filepath.Join(p.root, ".state", "users"))
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	for row := range strings.SplitSeq(string(registry), "\n") {
+		fields := strings.SplitN(row, ":", 7)
+		if len(fields) < 4 || fields[3] != "enabled" || !username.MatchString(fields[0]) {
+			continue
+		}
+		link, err := p.ctlCommand(ctx, "user", "link", fields[0], route).Output()
+		if err == nil {
+			return strings.TrimSpace(string(link)), nil
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+	}
+	return "", errors.New("no enabled account has the route")
+}
+
+func (p *panel) measureRoute(ctx context.Context, profile string) (time.Duration, error) {
+	link, err := url.Parse(profile)
+	if err != nil || link.Scheme != "naive+https" || link.Hostname() == "" || link.User == nil {
+		return 0, errors.New("invalid NaiveProxy profile")
+	}
+	host := link.Query().Get("sni")
+	if host == "" {
+		host = link.Hostname()
+	}
+	port := link.Port()
+	if port == "" {
+		port = "443"
+	}
+	password, _ := link.User.Password()
+	probe := routeProbe{login: link.User.Username(), password: password}
+	transport, err := p.enrollment.routeProbeTransport(net.JoinHostPort(link.Hostname(), port))
+	if err != nil {
+		return 0, err
+	}
+	defer transport.CloseIdleConnections()
+
+	start := time.Now()
+	tunnel, err := openProbeTunnel(ctx, transport, host, "example.com:443", probe)
+	if err != nil {
+		return 0, err
+	}
+	defer tunnel.Close()
+	if err := probeHTTPS(ctx, tunnel); err != nil {
+		return 0, err
+	}
+	return time.Since(start), nil
+}

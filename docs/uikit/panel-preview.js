@@ -9,12 +9,16 @@
   const routes = [
     { id: 'relay', hops: [relay], exitId: 'local' },
     { id: 'west', hops: ['192.0.2.20:443'], exitId: 'local' },
-    { id: 'long-chain', hops: ['192.0.2.30:443', '192.0.2.40:443', relay], exitId: 'local' },
+    { id: 'long-chain', hops: ['192.0.2.30:443', '192.0.2.40:443', '192.0.2.50:443'], exitId: 'local' },
     { id: 'remote', hops: [], exitId: 'remote', host },
   ];
+  routes.push(
+    { id: 'east-to-remote', hops: ['192.0.2.10:28443'], exitId: 'remote', host },
+    { id: 'east-through-west', hops: ['198.51.100.10:29451', '192.0.2.20:443'], exitId: 'local' },
+  );
   const topology = {
     exit: 'proxy.example.com', routes,
-    labels: { west: 'Via West', 'long-chain': 'Via North', remote: 'Remote direct' },
+    labels: { 'east-to-remote': 'East to remote', 'east-through-west': 'East through West', west: 'Via West', 'long-chain': 'Via North', remote: 'Remote direct' },
     nodeLabels: { ['relay:' + relay]: 'East', 'exit:remote': 'Remote exit' },
     enrollment: { url: 'https://proxy.example.com/relay-enroll', gateway: 'proxy.example.com:17442',
       gatewayName: 'proxy.example.com', image: 'registry.example.com/route-relay:preview' },
@@ -47,10 +51,19 @@
         nodes.set(id, { id, role: 'relay', name: 'Relay', address });
       }
     }
+    const east = nodes.get('relay:' + relay);
+    const eastAlternate = nodes.get('relay:198.51.100.10:29451');
+    if (east && eastAlternate) {
+      const policy = { id: 'east-server', online: true, applied: 7, published: 7 };
+      east.policy = eastAlternate.policy = policy;
+    }
     for (const policy of relays) {
       const route = routes.find(route => route.id === policy.relay.route);
       const node = nodes.get('relay:' + route?.hops[0]);
-      if (node) node.policy = policy;
+      if (node) {
+        node.policy = policy;
+        if (node === east && eastAlternate) eastAlternate.policy = policy;
+      }
     }
     for (const node of nodes.values()) node.name = topology.nodeLabels[node.id] ?? node.name;
     return { ...topology, nodeRegistration: true, nodes: [...nodes.values()] };
@@ -152,6 +165,11 @@
       link: protocol + '://preview:example@' + host + ':' + port + '#Remote' })));
     if (/^users\/[^/]+\/link\//.test(path)) return reply(profile(path.split('/').at(-1)));
     if (/^users\/[^/]+\/subscription\//.test(path)) return reply({ url: 'https://proxy.example.com/subscriptions/example' });
+    if (/^setup\/routes\/[^/]+\/latency$/.test(path)) {
+      const id = path.split('/')[2];
+      const index = id === 'direct' ? 0 : routes.findIndex(route => route.id === id) + 1;
+      return reply({ milliseconds: 42 + index * 17 });
+    }
     if (path === 'setup/node-label') { topology.nodeLabels[inputData.id] = inputData.label; return empty(); }
     return new Response('This action is unavailable in the preview.', { status: 409 });
   };

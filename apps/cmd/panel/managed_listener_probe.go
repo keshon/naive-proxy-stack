@@ -73,20 +73,9 @@ func newRouteProbe(route string) (routeProbe, error) {
 func (e *relayEnrollment) verifyRouteTraffic(ctx context.Context, host string, endpoint netip.AddrPort, probe routeProbe) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	dialer := net.Dialer{Timeout: 4 * time.Second}
-	transport := &http.Transport{
-		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return dialer.DialContext(ctx, network, endpoint.String())
-		},
-		ForceAttemptHTTP2: true,
-	}
-	if e.probeCA != "" {
-		pem, err := os.ReadFile(e.probeCA)
-		roots := x509.NewCertPool()
-		if err != nil || !roots.AppendCertsFromPEM(pem) {
-			return errors.New("could not load the relay verification CA")
-		}
-		transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+	transport, err := e.routeProbeTransport(endpoint.String())
+	if err != nil {
+		return err
 	}
 	defer transport.CloseIdleConnections()
 
@@ -109,6 +98,25 @@ func (e *relayEnrollment) verifyRouteTraffic(ctx context.Context, host string, e
 		return errors.New("UoT did not return a DNS response through the new route")
 	}
 	return nil
+}
+
+func (e *relayEnrollment) routeProbeTransport(endpoint string) (*http.Transport, error) {
+	dialer := net.Dialer{Timeout: 4 * time.Second}
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return dialer.DialContext(ctx, network, endpoint)
+		},
+		ForceAttemptHTTP2: true,
+	}
+	if e != nil && e.probeCA != "" {
+		pem, err := os.ReadFile(e.probeCA)
+		roots := x509.NewCertPool()
+		if err != nil || !roots.AppendCertsFromPEM(pem) {
+			return nil, errors.New("could not load the relay verification CA")
+		}
+		transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+	}
+	return transport, nil
 }
 
 // probeTunnel presents a CONNECT stream to crypto/tls. The request context

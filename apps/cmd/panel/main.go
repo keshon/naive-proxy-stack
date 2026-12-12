@@ -112,6 +112,16 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("GET /details", p.details)
 	mux.HandleFunc("GET /setup", p.setup)
 	mux.HandleFunc("POST /setup/routes", p.saveRoute)
+	probeSlot := make(chan struct{}, 1)
+	mux.HandleFunc("POST /setup/routes/{id}/latency", func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case probeSlot <- struct{}{}:
+			defer func() { <-probeSlot }()
+			p.routeLatency(w, r)
+		default:
+			http.Error(w, "A route test is already running.", http.StatusTooManyRequests)
+		}
+	})
 	mux.HandleFunc("POST /setup/reconnect/{action}", p.reconnectRelay)
 	mux.HandleFunc("POST /setup/node-label", p.renameNode)
 	mux.HandleFunc("POST /setup/relay-invitations/{id}", p.inviteRelay)

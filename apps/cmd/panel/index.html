@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Proxy Stack</title>
+<title>Naive Proxy Stack</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232459e6'/%3E%3Cpath d='M9 23V13l14 10V13' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='13' cy='7.5' r='1.8' fill='%23fff'/%3E%3Ccircle cx='19' cy='7.5' r='1.8' fill='%23fff'/%3E%3C/svg%3E">
 
 
@@ -27,7 +27,7 @@
       <circle class="dot" cx="9" cy="23" r="2"/><circle class="dot" cx="23" cy="13" r="2"/>
       <circle class="dot" cx="13" cy="7" r="1.7"/><circle class="dot" cx="19" cy="7" r="1.7"/>
     </svg>
-    <span>Proxy Stack</span>
+    <span>Naive Proxy Stack</span>
   </div>
   <nav class="section-nav" id="panel-nav" aria-label="Panel views" hidden>
     <button type="button" data-view="users" aria-controls="users-view" aria-pressed="true">Users</button>
@@ -99,6 +99,7 @@
         <button class="btn" type="button" id="compose-route" disabled>Add route</button>
         <button class="btn" type="button" id="add-exit-route" aria-haspopup="dialog" hidden>Add direct route</button>
         <button class="btn" type="button" id="refresh-exits" hidden>Refresh node status</button>
+        <button class="btn" type="button" id="test-routes">Test routes</button>
         <div class="graph-draft" id="graph-draft" hidden>
           <div class="graph-draft-path">
             <ol class="route-path" id="graph-draft-hops" aria-label="Draft path"></ol>
@@ -152,7 +153,11 @@
             </aside>
           </div>
           <div class="graph-footer">
-            <div class="legend"><span>Configured path</span></div>
+            <div class="graph-route-focus" id="graph-route-focus" hidden>
+              <select id="graph-route-choice" aria-label="Highlighted route"></select>
+              <output id="graph-route-latency" aria-label="HTTPS time from master"></output>
+              <button class="icon-btn" id="graph-route-clear" type="button" aria-label="Clear route highlight"></button>
+            </div>
             <div class="bm-zoom" id="camera-tools" role="group" aria-label="Canvas zoom">
               <button class="icon-btn bm-icon-btn" type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out"></button>
               <output id="zoom-level" aria-label="Zoom">100%</output>
@@ -169,7 +174,7 @@
 </main>
 
 <footer class="sitefoot"><div class="in">
-  <span>Proxy Stack</span>
+  <span>Naive Proxy Stack</span>
   <nav>
     <a href="https://github.com/keshon/naive-proxy-stack" target="_blank" rel="noopener noreferrer">GitHub</a>
     <a href="https://github.com/keshon/naive-proxy-stack/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a>

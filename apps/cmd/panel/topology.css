@@ -179,7 +179,7 @@ button.port:not(:disabled):hover::before, button.port[aria-pressed="true"]::befo
   margin: 0; padding: 9px 0;
   font-size: 13px; background: var(--bm-surface);
 }
-.impact :is(h3, h4) span { color: var(--bm-muted); font: 11px var(--bm-mono); }
+.impact :is(h3, h4) span { color: var(--bm-muted); font: inherit; font-weight: 400; }
 .affected { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .affected > li { display: grid; gap: 4px; background: var(--bm-subtle); border: 1px solid var(--bm-border); border-radius: 8px; padding: 8px 10px; }
 .route-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
@@ -195,7 +195,7 @@ button.port:not(:disabled):hover::before, button.port[aria-pressed="true"]::befo
 .route-path li + li::before {
   content: ""; flex: 0 0 14px; block-size: 12px;
   background: currentColor;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 12'%3E%3Cpath d='m3.5 3 3 3-3 3m4-6 3 3-3 3' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 12'%3E%3Cpath d='M2.5 6h8m-3-3 3 3-3 3' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .route-path [data-highlight] {
   color: var(--bm-accent); background: var(--bm-accent-soft); border-radius: 4px; padding-inline: 5px;
@@ -223,3 +223,64 @@ button.port:not(:disabled):hover::before, button.port[aria-pressed="true"]::befo
   .mobile-node .port.out { bottom: 0; transform: translate(-50%, 50%); }
   .mobile-node .port.in { top: 0; bottom: auto; transform: translate(-50%, -50%); }
 }
+
+[data-panel-graph] .node-endpoint-row {
+  position: relative;
+  display: grid;
+  align-items: center;
+  min-height: 23px;
+  padding: 3px 9px;
+}
+.node-endpoint-row + .node-endpoint-row { border-top: 1px solid var(--bm-border); }
+.node-endpoint-row .port { top: 50%; bottom: auto; transform: translateY(-50%); }
+.node-endpoint-address { color: var(--bm-muted); font: 9.5px/1.3 var(--bm-mono); overflow-wrap: anywhere; }
+.endpoint-list { display: flex; flex-wrap: wrap; gap: 5px; padding: 0; margin: 0; list-style: none; }
+.endpoint-list li { min-width: 0; }
+.endpoint-chip {
+  display: inline-flex; align-items: stretch; max-width: 100%;
+  border: 1px solid var(--bm-border); border-radius: 6px;
+  background: var(--bm-subtle); color: var(--bm-text); font: 11px/1.35 var(--bm-mono);
+}
+.endpoint-chip > span { padding: 3px 5px; }
+.endpoint-chip .endpoint-port { border-inline-start: 1px solid var(--bm-border); color: var(--bm-muted); white-space: nowrap; }
+
+.wire.muted { opacity: .18; }
+.wire.muted .pulse { visibility: hidden; }
+.wire.highlighted .cable { opacity: 1; stroke-width: 2.7px; }
+[data-panel-graph] button.node-endpoint-row {
+  width: 100%; border: 0; border-top: 1px solid var(--bm-border);
+  isolation: isolate; border-radius: 0; background: transparent; text-align: left; cursor: pointer;
+}
+[data-panel-graph] button.node-endpoint-row:last-child {
+  border-end-start-radius: calc(var(--node-radius) - 2px);
+  border-end-end-radius: calc(var(--node-radius) - 2px);
+}
+[data-panel-graph] button.node-endpoint-row::before {
+  content: ""; position: absolute; z-index: -1; inset: 2px 3px;
+  border-radius: 5px; pointer-events: none;
+}
+[data-panel-graph] button.node-endpoint-row:is(:hover, :focus-visible)::before {
+  background: color-mix(in srgb, var(--bm-accent) 19%, var(--node-fill));
+}
+[data-panel-graph] button.node-endpoint-row:is(:hover, :focus-visible) .node-endpoint-address {
+  color: var(--bm-text);
+}
+[data-panel-graph] button.node-endpoint-row:is(:hover, :focus-visible) .port[data-connected="true"]::before {
+  background: currentColor;
+}
+[data-panel-graph] button.node-endpoint-row .port {
+  width: 16px; height: 16px; pointer-events: auto;
+}
+[data-panel-graph] button.node-endpoint-row .port.in { left: -10px; }
+[data-panel-graph] button.node-endpoint-row .port.out { right: -10px; }
+.graph-route-focus {
+  display: flex; align-items: center; gap: 6px; min-width: 0; pointer-events: auto;
+  padding: 3px 4px; background: var(--bm-surface); border: 1px solid var(--bm-border);
+  border-radius: 8px; max-width: min(320px, 85vw);
+}
+.graph-route-focus[hidden] { display: none; }
+.graph-route-focus select { min-width: 0; padding: 3px 6px; }
+.graph-route-focus button { width: 28px; height: 28px; padding: 0; flex: none; }
+.graph-route-focus output, .route-timing { color: var(--bm-muted); font: 11px var(--bm-mono); }
+.route-title { display: grid; min-width: 0; }
+.route-timing:empty { display: none; }

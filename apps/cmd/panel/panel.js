@@ -46,6 +46,7 @@ const userPath = name => 'users/' + encodeURIComponent(name);
 const api = {
   list: () => request('details'),
   setup: () => request('setup'),
+  routeLatency: id => request('setup/routes/' + encodeURIComponent(id) + '/latency', {}),
   transportProfiles: name => request(userPath(name) + '/transport-profiles', {}),
   registerExit: (id, users) => request('setup/exits/' + encodeURIComponent(id), { users }),
   registerRelay: (id, route, upstream) => request('setup/relays/' + encodeURIComponent(id), { route, upstream }),
@@ -215,6 +216,25 @@ async function refreshNodes() {
     if (current === setupRequest && signedIn) $('#exit-status').textContent = 'Could not refresh node status.';
   }
 }
+
+$('#test-routes').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  if (!setupConfig || button.disabled) return;
+  const config = setupConfig;
+  button.disabled = true;
+  button.textContent = 'Testing routes…';
+  try {
+    for (const route of configuredRoutes(config)) {
+      if (setupConfig !== config || !signedIn) break;
+      topology.setTiming(route.id, { status: 'Testing…' });
+      const result = await api.routeLatency(route.id).catch(() => ({ status: 'Test unavailable' }));
+      if (setupConfig === config && signedIn) topology.setTiming(route.id, result);
+    }
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Test routes';
+  }
+});
 
 $('#refresh-exits').addEventListener('click', () => void refreshNodes());
 const addNodeDialog = $('#add-node-dialog');
@@ -666,13 +686,13 @@ function openRouteEditor(mode, route, hops = [], exitId) {
   const routes = configuredRoutes(setupConfig);
   routeEditor = { mode, route };
   routeDraft = null;
-  const title = { compose: 'Add route', add: 'Add entry', extend: 'Extend route', edit: 'Edit route', rename: 'Rename profile' };
+  const title = { compose: 'Add route', add: 'Add entry', extend: 'Extend route', edit: 'Edit route', rename: 'Rename route' };
   const description = {
     compose: 'Choose an exit and add relays in connection order.',
     add: 'Add a relay that forwards straight to the exit.',
     extend: 'Enter the new relay and choose the next node.',
     edit: 'Set the entry relay and choose where it sends traffic.',
-    rename: 'Change the name shown in Setup and the profile picker.',
+    rename: 'Change the route name shown in Setup and when copying a link.',
   };
   $('#route-title').textContent = title[mode];
   $('#route-description').textContent = description[mode];
@@ -808,8 +828,8 @@ function reviewRoute() {
   const { mode, route } = routeEditor;
   const routes = configuredRoutes(setupConfig);
   const label = $('#route-name').value.trim();
-  if (!label) return routeFieldError($('#route-name'), 'Enter a profile name.');
-  if (routes.some(item => item.id !== route?.id && item.label.toLowerCase() === label.toLowerCase())) return routeFieldError($('#route-name'), 'This profile name is already in use.');
+  if (!label) return routeFieldError($('#route-name'), 'Enter a route name.');
+  if (routes.some(item => item.id !== route?.id && item.label.toLowerCase() === label.toLowerCase())) return routeFieldError($('#route-name'), 'This route name is already in use.');
   let hops = route?.hops ?? [];
   let exitId = route?.exitId ?? 'local';
   let exitHost = route?.host ?? setupConfig.exit;
@@ -829,7 +849,7 @@ function reviewRoute() {
       if (!relay.value) return routeFieldError(relay, 'Choose a relay for this hop.');
       const hop = normalizeEndpoint(relay.value.split(':')[0] + ':' + port.value);
       if (!port.value || !hop) return routeFieldError(port, 'Enter a port from 1 to 65535.');
-      if (currentEntries.has(hop)) return routeFieldError(port, 'This port already serves a profile entry. Choose a free port.');
+      if (currentEntries.has(hop)) return routeFieldError(port, 'This port already serves a route. Choose a free port.');
       if (index === 0 && transit.has(hop)) {
         return routeFieldError(port, 'This port handles transit traffic. Choose a free entry port.');
       }
@@ -891,7 +911,7 @@ function reviewRoute() {
   const path = ['Device', ...hops, exitName];
   $('#route-description').hidden = true;
   $('#route-review').innerHTML = mode === 'rename'
-    ? `<p>New profile name <strong>${esc(label)}</strong></p><p>Existing subscription URLs will keep working.</p>`
+    ? `<p>New route name <strong>${esc(label)}</strong></p><p>Existing subscription URLs will keep working.</p>`
     : `<section class="review-route-path"><h3>${esc(label)}</h3>${reviewPath(path, 'Full hop order')}</section>
        ${managedEntry
          ? `<p id="managed-listener-status" role="status">Prepare the port on the relay, then verify HTTPS and UDP before publishing.</p>

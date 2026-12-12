@@ -11,6 +11,31 @@ function drawTopologyWires(layer, connections, scale, vertical = false) {
     };
   };
   const captions = [];
+  const fanouts = new Map();
+  if (!vertical) {
+    for (const { from, to, kind, lane } of connections) {
+      if (kind === 'draft' || lane !== undefined || !to.hasAttribute('data-port-row')) continue;
+      const card = to.closest('.graph-node');
+      if (!fanouts.has(from)) fanouts.set(from, new Map());
+      const groups = fanouts.get(from);
+      if (!groups.has(card)) groups.set(card, new Set());
+      groups.get(card).add(to);
+    }
+  }
+
+  function wirePath(curve, kind) {
+    const wire = svg('g');
+    wire.setAttribute('class', `wire ${kind}`);
+    for (const style of ['cable', 'pulse']) {
+      const path = svg('path');
+      path.setAttribute('d', curve);
+      path.setAttribute('class', style);
+      wire.append(path);
+    }
+    return wire;
+  }
+
+  const trunks = new Map();
   const wires = connections.map(({ from, to, kind = 'current', lane, label }) => {
     const start = anchor(from);
     const end = anchor(to);
@@ -26,18 +51,21 @@ function drawTopologyWires(layer, connections, scale, vertical = false) {
         H ${end.x - bend}
         C ${end.x - bend / 2} ${lane}, ${end.x - bend / 2} ${end.y}, ${end.x} ${end.y}`;
     }
-    const wire = svg('g');
-    wire.setAttribute('class', `wire ${kind}`);
-    for (const style of ['cable', 'pulse']) {
-      const path = svg('path');
-      path.setAttribute('d', curve);
-      path.setAttribute('class', style);
-      wire.append(path);
+    const fanout = fanouts.get(from)?.get(to.closest('.graph-node'));
+    const branched = kind !== 'draft' && lane === undefined && fanout?.size > 1 && end.x > start.x;
+    if (branched) {
+      const width = end.x - start.x;
+      const split = end.x - Math.min(42, width * .5);
+      const handle = (end.x - split) * .55;
+      if (!trunks.has(fanout)) trunks.set(fanout, wirePath(`M ${start.x} ${start.y} H ${split}`, kind));
+      if (kind === "highlighted") trunks.get(fanout).setAttribute("class", "wire highlighted");
+      curve = `M ${split} ${start.y} C ${split + handle} ${start.y}, ${end.x - handle} ${end.y}, ${end.x} ${end.y}`;
     }
-    if (label) captions.push({ path: wire.firstElementChild, label, lane, start, end });
+    const wire = wirePath(curve, kind);
+    if (label && !branched) captions.push({ path: wire.firstElementChild, label, lane, start, end });
     return wire;
   });
-  layer.replaceChildren(...wires);
+  layer.replaceChildren(...trunks.values(), ...wires);
   for (const { path, label, lane, start, end } of captions) {
     const point = vertical ? path.getPointAtLength(path.getTotalLength() * .5)
       : { x: (start.x + end.x) / 2, y: lane ?? (start.y + end.y) / 2 };
@@ -83,7 +111,7 @@ function createTopologyCamera(root, { raised = () => false } = {}) {
     const height = surface.clientHeight;
     const drawer = $('#graph-drawer');
     if (drawer.hidden) return { width, height };
-    if (compactView.matches) return { width, height: Math.max(1, drawer.offsetTop) };
+    if (compactView.matches) return { width, height: drawer.offsetTop || height };
     return { width: Math.max(1, drawer.offsetLeft), height };
   }
 
@@ -212,6 +240,7 @@ function createTopologyCamera(root, { raised = () => false } = {}) {
   }, { passive: false });
 
   let drag = null;
+  let mousePanned = false;
   const touches = new Map();
   let gesture;
   let moved = false;
@@ -253,12 +282,13 @@ function createTopologyCamera(root, { raised = () => false } = {}) {
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) surface.addEventListener(type, endTouch);
   surface.addEventListener('click', event => {
-    if (!moved || event.pointerType !== 'touch') return;
+    if (event.detail === 0 || !(event.pointerType === 'touch' ? moved : mousePanned)) return;
     event.preventDefault();
     event.stopPropagation();
   }, true);
   surface.addEventListener('pointerdown', event => {
     if (event.pointerType === 'touch' || drag || !surface.hasAttribute('data-camera')) return;
+    mousePanned = false;
     const onBackground = event.button === 0 && !event.target.closest('button');
     if (event.button === 0 && cameraTarget) {
       camera.fitted = false;
@@ -273,6 +303,8 @@ function createTopologyCamera(root, { raised = () => false } = {}) {
   });
   surface.addEventListener('pointermove', event => {
     if (drag?.id !== event.pointerId) return;
+    if (!mousePanned && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4) return;
+    mousePanned = true;
     Object.assign(camera, cameraPosition(drag.cameraX + event.clientX - drag.x, drag.cameraY + event.clientY - drag.y, camera.scale, true));
     camera.fitted = false;
     paintCamera();
