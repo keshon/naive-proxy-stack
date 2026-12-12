@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/keshon/orven/apps/internal/enrollment"
-	"github.com/keshon/orven/apps/internal/nodepolicy"
+	"github.com/keshon/orem-ui/apps/internal/enrollment"
+	"github.com/keshon/orem-ui/apps/internal/nodepolicy"
 )
 
 var registryCredentials = regexp.MustCompile(`^u[0-9a-f]{16}:[0-9a-f]{64}$`)

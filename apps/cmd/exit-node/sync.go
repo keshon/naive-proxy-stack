@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/keshon/orven/apps/internal/nodepolicy"
+	"github.com/keshon/orem-ui/apps/internal/nodepolicy"
 )
 
 func syncPolicies(ctx context.Context, interval time.Duration, source nodepolicy.Source) {

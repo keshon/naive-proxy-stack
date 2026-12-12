@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/keshon/orven/apps/internal/enrollment"
-	"github.com/keshon/orven/apps/internal/nodepolicy"
+	"github.com/keshon/orem-ui/apps/internal/enrollment"
+	"github.com/keshon/orem-ui/apps/internal/nodepolicy"
 )
 
 func TestLocalUnpublishedRouteAcceptsOnlyAnUnexpiredProbe(t *testing.T) {

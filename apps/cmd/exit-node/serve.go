@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/keshon/orven/apps/internal/nodepolicy"
+	"github.com/keshon/orem-ui/apps/internal/nodepolicy"
 )
 
 func servePolicy(listen, cert, key, path, token string) error {

@@ -20,7 +20,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/keshon/orven/apps/internal/nodepolicy"
+	"github.com/keshon/orem-ui/apps/internal/nodepolicy"
 )
 
 var exitID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)

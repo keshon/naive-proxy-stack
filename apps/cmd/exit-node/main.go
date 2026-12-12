@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/keshon/orven/apps/internal/nodepolicy"
+	"github.com/keshon/orem-ui/apps/internal/nodepolicy"
 )
 
 func main() {

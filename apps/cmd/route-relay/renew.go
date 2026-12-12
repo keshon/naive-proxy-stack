@@ -17,7 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/keshon/orven/apps/internal/enrollment"
+	"github.com/keshon/orem-ui/apps/internal/enrollment"
 )
 
 type renewal struct {

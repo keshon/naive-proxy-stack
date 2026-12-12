@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/keshon/orven/apps/internal/enrollment"
+	"github.com/keshon/orem-ui/apps/internal/enrollment"
 )
 
 type relayExit struct {

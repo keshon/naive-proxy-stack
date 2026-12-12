@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/keshon/orven/apps/internal/nodepolicy"
+	"github.com/keshon/orem-ui/apps/internal/nodepolicy"
 )
 
 func TestRelayPolicySwitchKeepsOpenStream(t *testing.T) {
