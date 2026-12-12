@@ -267,6 +267,12 @@ button.port:not(:disabled):hover::before, button.port[aria-pressed="true"]::befo
   font-weight: 600;
 }
 [data-panel-graph] .port[data-on-route]::before { background: currentColor; }
+[data-panel-graph] .canvas[data-route-filtered] .port[data-port-row]:not([data-on-route]) {
+  color: color-mix(in srgb, var(--bm-muted) 46%, var(--node-fill));
+}
+[data-panel-graph] .canvas[data-route-filtered] .port[data-port-row]:not([data-on-route])::before {
+  background: var(--node-fill);
+}
 [data-panel-graph] button.node-endpoint-row:is(:hover, :focus-visible)::before {
   background: var(--interaction-hover);
 }

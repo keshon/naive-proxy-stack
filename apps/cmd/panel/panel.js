@@ -82,6 +82,7 @@ const P = {
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  privacy: '<path d="M12 3 4 6v5c0 5 3.2 8.5 8 10 4.8-1.5 8-5 8-10V6z"/><path d="m9 12 2 2 4-4"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
@@ -100,9 +101,47 @@ const P = {
 };
 const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
 
+const displayAliases = new Map();
+const exampleNames = ['Alex Morgan', 'Jamie Jordan', 'Taylor Reed', 'Sam Parker', 'Casey Brooks', 'Robin Ellis', 'Morgan Blake', 'Avery Quinn'];
+const exampleSites = ['Cedar', 'Maple', 'Birch', 'Willow', 'Hazel', 'Juniper', 'Aspen', 'Alder'];
+let streamerMode = false;
+try { streamerMode = sessionStorage.getItem('np-streamer') === 'on'; } catch {}
+
+function exampleValue(group, value, format) {
+  if (!streamerMode || !value) return value;
+  if (!displayAliases.has(group)) displayAliases.set(group, new Map());
+  const aliases = displayAliases.get(group);
+  if (!aliases.has(value)) aliases.set(value, format(aliases.size));
+  return aliases.get(value);
+}
+
+const display = {
+  user: name => exampleValue('user', name, i => exampleNames[i % exampleNames.length] +
+    (i < exampleNames.length ? '' : ' ' + (Math.floor(i / exampleNames.length) + 1))),
+  node: (id, name, type) => id === 'device' ? 'Users' : streamerMode
+    ? exampleValue('node', id, i => type + ' ' + exampleSites[i % exampleSites.length] + (i >= exampleSites.length ? ' ' + (i + 1) : ''))
+    : name,
+  route: route => streamerMode
+    ? exampleValue('route', route.id, i => 'Route ' + (i + 1) + ' · ' + exampleSites[i % exampleSites.length])
+    : route.label,
+  private: () => streamerMode,
+  endpoint(value) {
+    if (!streamerMode || !value) return value;
+    const match = /^(.*):(\d+)$/.exec(value);
+    const host = match?.[1] ?? value;
+    const fakeHost = exampleValue('host', host, i => {
+      const blocks = ['192.0.2', '198.51.100', '203.0.113'];
+      if (i >= blocks.length * 240) return 'node-' + (i + 1) + '.example.net';
+      return blocks[Math.floor(i / 240)] + '.' + (10 + i % 240);
+    });
+    const port = match ? exampleValue('port:' + host, match[2], i => String(18443 + i * 7)) : '';
+    return fakeHost + (port ? ':' + port : '');
+  },
+};
 const topology = createPanelTopology($('#topology'), {
   escape: esc,
   icon,
+  display,
   loadUserRoutes: api.availableUserRoutes,
   onUserRouteError: error => toast(error.message),
   configure: (hops, exitId) => openRouteEditor('compose', undefined, hops, exitId),
@@ -1073,7 +1112,7 @@ $('#topology').addEventListener('click', event => {
   const remove = event.target.closest('[data-route-remove]');
   if (remove) {
     const route = configuredRoutes(setupConfig).find(item => item.id === remove.dataset.routeRemove);
-    if (route && window.confirm('Remove route “' + route.label + '”?')) {
+    if (route && window.confirm(streamerMode ? 'Remove this route?' : 'Remove route “' + route.label + '”?')) {
       void api.saveRoute({ action: 'remove', id: route.id })
         .then(() => refreshNodes())
         .catch(error => toast(error.message));
@@ -1105,17 +1144,17 @@ function render() {
   ].map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
   $('#add').disabled = busy;
 
-  const q = query.trim().toLowerCase();
+  const q = (streamerMode ? '' : query).trim().toLowerCase();
   const list = users.filter(u =>
     (filter === 'all' || (filter === 'active') === u.enabled) && u.name.toLowerCase().includes(q));
 
   $('#rows').innerHTML = list.map(u => `
     <tr class="${u.enabled ? '' : 'off'}" data-name="${esc(u.name)}">
-      <td><div class="who"><span class="av">${esc(u.name[0])}</span><span class="nm">${esc(u.name)}</span></div></td>
+      <td><div class="who"><span class="av">${esc(display.user(u.name)[0])}</span><span class="nm">${esc(display.user(u.name))}</span></div></td>
       <td><span class="state">
         <button class="sw" role="switch" aria-checked="${u.enabled}" aria-label="${u.enabled ? 'Disable' : 'Enable'} ${esc(u.name)}" data-act="toggle" ${busy || (u.enabled && active === 1) ? 'disabled' : ''}></button>
         <span class="badge">${u.enabled ? 'Active' : 'Disabled'}</span></span></td>
-      <td class="col-created mono">${esc(u.created || '\u2014')}</td>
+      <td class="col-created mono">${esc(streamerMode ? '—' : u.created || '\u2014')}</td>
       <td class="r"><span class="acts">
         <button class="btn sm subscription-btn" data-act="subscription" aria-label="View subscription for ${esc(u.name)}" ${u.enabled && !busy ? '' : 'disabled'}>${icon('copy')}<span>Subscription</span></button>
         <button class="btn sm" data-act="profiles" aria-haspopup="dialog" aria-label="Copy a profile for ${esc(u.name)}" ${u.enabled && !busy ? '' : 'disabled'}>${icon('copy')}<span>Copy profile</span></button>
@@ -1429,6 +1468,28 @@ $('#filter').addEventListener('click', e => {
   render();
 });
 $('#add').addEventListener('click', addUser);
+const streamerButton = $('#streamer');
+streamerButton.innerHTML = icon('privacy');
+function applyStreamerMode() {
+  document.documentElement.toggleAttribute('data-streamer', streamerMode);
+  streamerButton.setAttribute('aria-pressed', String(streamerMode));
+  $('#q').value = streamerMode ? '' : query;
+  $('#q').disabled = streamerMode;
+  if (streamerMode) {
+    closeMenu();
+    for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+  }
+  render();
+  topology.refreshDisplay();
+}
+function toggleStreamerMode() {
+  streamerMode = !streamerMode;
+  try { sessionStorage.setItem('np-streamer', streamerMode ? 'on' : 'off'); } catch {}
+  applyStreamerMode();
+}
+streamerButton.addEventListener('click', toggleStreamerMode);
+applyStreamerMode();
+
 $('#theme').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
 
 $('#add').innerHTML = icon('plus') + 'Add user';

@@ -77,7 +77,7 @@ function topologyModel(config, routes) {
   return { nodes, links: [...links.values()], paths, captions };
 }
 
-function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, onUserRouteError }) {
+function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, onUserRouteError, display }) {
   const $ = selector => root.querySelector(selector);
   const surface = $('#graph-surface');
   const drawer = $('#graph-drawer');
@@ -178,7 +178,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.tagRoute = route.id;
-      button.textContent = route.label;
+      button.textContent = display.route(route);
       return button;
     }));
     tagMenu.hidden = !routes.length;
@@ -236,10 +236,10 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
       const min = Math.min(...times);
       const max = Math.max(...times);
       chip.hidden = routes.length === 0;
-      chip.textContent = times.length
+      chip.textContent = !routes.length ? '' : times.length
         ? (min === max ? min : min + '–' + max) + ' ms'
         : routes.some(route => timingText(route.id) === 'Testing…') ? '…' : '—';
-      chip.title = routes.map(route => route.label + ': ' + timingText(route.id)).join('\n');
+      chip.title = routes.map(route => display.route(route) + ': ' + timingText(route.id)).join('\n');
       chip.setAttribute('aria-label', chip.title);
     }
   }
@@ -264,6 +264,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
     const narrowed = portRoutes;
     const activeRoutes = routeTagPreview ? [routeTagPreview] : narrowed.length ? narrowed : userRoutes ? availablePaths() : [];
     const filtering = Boolean(routeTagPreview || narrowed.length || userRoutes);
+    canvas.toggleAttribute('data-route-filtered', filtering);
     const activeEdges = new Set(activeRoutes.flatMap(route => route.edges));
     const activePorts = new Set();
     const connections = graph.links.map(link => {
@@ -280,7 +281,8 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
         from: entry,
         to: next,
         kind: filtering ? (activeEdges.has(key) ? 'highlighted' : 'muted') : 'current',
-        labels: graph.captions.get(key)?.filter(route => !filtering || activeRoutes.includes(route)),
+        labels: graph.captions.get(key)?.filter(route => !filtering || activeRoutes.includes(route))
+          .map(route => ({ id: route.id, label: display.route(route) })),
         lane: lane === undefined ? undefined : lane > 0 ? lane : canvas.offsetHeight + lane,
       };
     });
@@ -311,7 +313,8 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
   function describe(id) {
     const node = graph.nodes.get(id);
     if (id === 'device') return 'Users';
-    return node.type === 'Relay' && node.name === 'Relay' ? node.address : node.name;
+    return display.private() ? display.node(id, node.name, node.type)
+      : node.type === 'Relay' && node.name === 'Relay' ? node.address : node.name;
   }
 
   function draftPath() {
@@ -405,12 +408,12 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
       <button class="node-open" type="button" aria-controls="graph-drawer" aria-expanded="false">
         <span class="node-head">
           <span class="node-icon">${icon(glyphs[node.type])}</span>
-          <span class="graph-node-heading"><strong>${escape(node.id === "device" ? "Users" : node.name)}</strong></span>
+          <span class="graph-node-heading"><strong>${escape(display.node(node.id, node.name, node.type))}</strong></span>
         </span>
       </button>
         ${node.id === 'device' && graphUsers.length ? graphUsers.map(user => `<button type="button" class="node-endpoint-row graph-user-row"
           data-graph-user="${escape(user.name)}" aria-pressed="false"${user.enabled ? '' : ' disabled'}>
-          <span class="node-endpoint-address">${escape(user.name)}</span><span class="port out" aria-hidden="true"></span>
+          <span class="node-endpoint-address">${escape(display.user(user.name))}</span><span class="port out" aria-hidden="true"></span>
         </button>`).join('') + '<span class="port out graph-user-junction" data-port-row="0" data-connected="true" aria-hidden="true"></span>' : nodeEndpoints(node).map((address, index) => {
           const incoming = graph.links.some(([, to, , destination]) => to === node.id && destination === address);
           const outgoing = graph.links.some(([from, , source]) => from === node.id && source === address);
@@ -419,7 +422,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
           const tag = connected ? 'button' : 'span';
           return `<${tag} class="node-endpoint-row"${connected ? ` type="button" data-port-node="${escape(node.id)}" data-endpoint="${escape(address)}" aria-label="Routes at ${escape(address || node.name)}"` : ''}>
             ${node.type !== 'Client' ? dot('in', incoming) : ''}
-            ${address || node.unattached ? `<span class="node-endpoint-address" title="${escape(address)}">${escape(address || 'No route')}</span>` : ''}
+            ${address || node.unattached ? `<span class="node-endpoint-address" title="${escape(display.endpoint(address))}">${escape(display.endpoint(address) || 'No route')}</span>` : ''}
             ${connected ? '<span class="node-latency" hidden></span>' : ''}
             ${node.type !== 'Exit' ? dot('out', outgoing) : ''}
           </${tag}>`;
@@ -477,10 +480,10 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
     const hops = route.ordered.map((id, index) => {
       const node = graph.nodes.get(id);
       const endpoint = route.endpoints[index];
-      const name = id === 'device' ? 'Users' : node.name;
+      const name = display.node(id, node.name, node.type);
       return `<li><button type="button" class="route-step" data-route-node="${escape(id)}"${id === selected ? ' aria-current="step"' : ''}>
         <span>${escape(name)}</span>
-        ${endpoint ? `<small>${escape(endpoint)}</small>` : ''}
+        ${endpoint ? `<small>${escape(display.endpoint(endpoint))}</small>` : ''}
       </button></li>`;
     });
     const destination = describe(route.ordered.at(-1));
@@ -488,7 +491,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
     const summary = count ? count + (count === 1 ? ' relay' : ' relays') : 'Direct';
     return `<li>
       <div class="route-heading">
-        <strong>${escape(route.label)}</strong>
+        <strong>${escape(display.route(route))}</strong>
         <details class="node-actions-menu route-actions">
           <summary class="icon-btn graph-icon-ghost" aria-label="Actions for ${escape(route.label)}" title="Route actions">${icon('more')}</summary>
           <div class="node-actions-list">
@@ -513,19 +516,19 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
     if (!selected) return;
 
     const node = graph.nodes.get(selected);
-    $('#graph-node-title').textContent = node.id === 'device' ? 'Users' : node.name;
+    $('#graph-node-title').textContent = display.node(node.id, node.name, node.type);
     $('#graph-node-type').textContent = node.name === node.type ? '' : node.type;
     $('#graph-node-icon').innerHTML = icon(glyphs[node.type]);
     const status = policyStatus(node.status);
     const facts = [
       ['Managed port', node.managedEndpoint && policyStatus(node.managedEndpoint.status)],
       ['Policy', status],
-      ['Active upstream', node.status?.activeUpstream],
-      ['Desired upstream', node.status?.pending && node.status.relay?.upstream],
-      ['Preparing identity for', node.status?.preparingFor],
-      ['Prepared identity for', node.status?.preparedFor],
+      ['Active upstream', display.endpoint(node.status?.activeUpstream)],
+      ['Desired upstream', node.status?.pending && display.endpoint(node.status.relay?.upstream)],
+      ['Preparing identity for', !display.private() && node.status?.preparingFor],
+      ['Prepared identity for', !display.private() && node.status?.preparedFor],
     ].filter(([, value]) => value);
-    const addresses = nodeEndpoints(node).filter(Boolean);
+    const addresses = nodeEndpoints(node).filter(Boolean).map(display.endpoint);
     const endpointRow = addresses.length ? `<div><dt>${addresses.length > 1 ? 'Endpoints' : 'Endpoint'}</dt>
       <dd><ul class="endpoint-list">${addresses.map(address => {
         const parts = /^(.*):(\d+)$/.exec(address);
@@ -741,6 +744,16 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
       $('#graph-routes').replaceChildren();
       $('#graph-node-actions').replaceChildren();
       camera.reset();
+    },
+    refreshDisplay() {
+      if (!graph) return;
+      clearUser();
+      closeTagMenu();
+      buildNodes();
+      renderDrawer();
+      camera.resize();
+      updateTimingChips();
+      renderDraft();
     },
     setTiming(id, result) {
       timings.set(id, result);

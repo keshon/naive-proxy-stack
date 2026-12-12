@@ -7,6 +7,8 @@ through to Caddy, which serves a public website and an authenticated forward
 proxy on the same hostname. The stack uses HTTP/2 over TCP, with automatic
 Let's Encrypt certificates and private client configuration files.
 
+![OREM UI Setup showing relay and exit routes in streamer mode](assets/orem-ui-setup.png)
+
 ## Quick start
 
 On a Linux VPS with Docker Engine and the Compose v2 plugin installed, point a

@@ -485,3 +485,11 @@ body:has(#workspace:not([hidden]) #users-view:not([hidden])) {
   #rows tr { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 6px; }
   #rows tr:last-child { border-bottom: 1px solid var(--border); }
 }
+
+#streamer[aria-pressed="true"] { color: var(--accent); background: var(--interaction-selected); }
+[data-streamer] :is(#setup-status, #exit-status, #toast) { visibility: hidden; }
+[data-streamer] dialog[open] > * { display: none; }
+[data-streamer] dialog[open]::after {
+  content: "Details hidden in Streamer mode. Press Esc to close.";
+  display: block; padding: 18px; color: var(--muted);
+}
