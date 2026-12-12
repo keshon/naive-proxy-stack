@@ -1,3 +1,5 @@
+@import url("./interaction.css");
+
 :root {
   --bg: #f6f7f9; --surface: #ffffff; --subtle: #f1f2f5; --border: #e3e5ea; --border-strong: #cfd3db;
   --text: #15171c; --muted: #6a7080;
@@ -91,7 +93,7 @@ h1 { margin: 0; font-size: 20px; font-weight: 550; letter-spacing: -.015em; }
 .btn.sm { height: 30px; padding: 0 10px; font-size: 13px; }
 .btn[disabled] { opacity: .45; cursor: not-allowed; }
 .icon-btn { width: 30px; height: 30px; display: inline-grid; place-items: center; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--muted); cursor: pointer; }
-.icon-btn:hover { background: var(--subtle); color: var(--text); }
+.icon-btn:hover { background: var(--interaction-hover); color: var(--text); }
 .header-label { display: none; }
 .header-btn { width: 36px; height: 36px; padding: 0; border-radius: 8px; border-color: var(--border-strong); background: var(--surface); }
 
@@ -357,30 +359,17 @@ button:disabled { cursor: not-allowed; }
   color: var(--muted);
   font: 10px var(--mono);
 }
-[data-panel-graph] .node-head { min-height: 44px; }
+[data-panel-graph] .node-head { min-height: 35px; }
 #graph-node-connections:empty { display: none; }
 #graph-node-connections:empty + .impact { border-top: 0; }
 [data-panel-graph] .route-heading {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px;
 }
 [data-panel-graph] .route-heading strong { min-width: 0; overflow-wrap: anywhere; padding-block: 5px; }
-.node-actions-menu.route-actions > summary.route-menu-toggle {
-  width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent;
-}
-.node-actions-menu.route-actions > summary.route-menu-toggle:is(:hover, :focus-visible),
-.node-actions-menu.route-actions[open] > summary.route-menu-toggle {
-  background: color-mix(in srgb, var(--subtle), #000 20%);
-}
-.route-actions > summary svg { width: 14px; height: 14px; transform: rotate(90deg); }
 .route-actions > .node-actions-list { inset: calc(100% + 4px) 0 auto auto; }
 .route-actions .node-actions-list > button { display: flex; align-items: center; gap: 7px; }
 .route-actions .node-actions-list [data-route-remove] { color: var(--danger); }
 [data-panel-graph] .route-path { gap: 4px 5px; }
-.route-crumb {
-  min-width: 0; padding: 2px 4px; border: 0; border-radius: 4px; background: transparent;
-  color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer;
-}
-.route-crumb:hover { color: var(--accent); background: var(--surface); }
 #route-hops { display: grid; gap: 14px; margin-bottom: 12px; }
 .route-hop {
   display: grid; grid-template-columns: minmax(0, 1fr) clamp(65px, 18%, 92px) 36px;

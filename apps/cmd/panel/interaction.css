@@ -1,0 +1,15 @@
+:root,
+[data-theme] {
+  --interaction-ink: var(--text, var(--bm-text));
+  --interaction-accent: var(--accent, var(--bm-accent));
+
+  /* Transparent overlays inherit the surface beneath each control. */
+  --interaction-hover: color-mix(in srgb, var(--interaction-ink) 12%, transparent);
+  --interaction-selected: color-mix(in srgb, var(--interaction-accent) 15%, transparent);
+  --interaction-selected-hover: color-mix(in srgb, var(--interaction-accent) 21%, transparent);
+}
+[data-theme="dark"] {
+  --interaction-hover: color-mix(in srgb, var(--interaction-ink) 13%, transparent);
+  --interaction-selected: color-mix(in srgb, var(--interaction-accent) 23%, transparent);
+  --interaction-selected-hover: color-mix(in srgb, var(--interaction-accent) 29%, transparent);
+}

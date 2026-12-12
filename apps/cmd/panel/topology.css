@@ -259,8 +259,19 @@ button.port:not(:disabled):hover::before, button.port[aria-pressed="true"]::befo
   content: ""; position: absolute; z-index: -1; inset: 2px 3px;
   border-radius: 5px; pointer-events: none;
 }
+[data-panel-graph] button.node-endpoint-row:has(.port[data-on-route])::before {
+  background: var(--interaction-selected);
+}
+[data-panel-graph] .node-endpoint-row:has(.port[data-on-route]) .node-endpoint-address {
+  color: var(--bm-text);
+  font-weight: 600;
+}
+[data-panel-graph] .port[data-on-route]::before { background: currentColor; }
 [data-panel-graph] button.node-endpoint-row:is(:hover, :focus-visible)::before {
-  background: color-mix(in srgb, var(--bm-accent) 19%, var(--node-fill));
+  background: var(--interaction-hover);
+}
+[data-panel-graph] button.node-endpoint-row:has(.port[data-on-route]):is(:hover, :focus-visible)::before {
+  background: var(--interaction-selected-hover);
 }
 [data-panel-graph] button.node-endpoint-row:is(:hover, :focus-visible) .node-endpoint-address {
   color: var(--bm-text);
@@ -273,14 +284,98 @@ button.port:not(:disabled):hover::before, button.port[aria-pressed="true"]::befo
 }
 [data-panel-graph] button.node-endpoint-row .port.in { left: -10px; }
 [data-panel-graph] button.node-endpoint-row .port.out { right: -10px; }
-.graph-route-focus {
-  display: flex; align-items: center; gap: 6px; min-width: 0; pointer-events: auto;
-  padding: 3px 4px; background: var(--bm-surface); border: 1px solid var(--bm-border);
-  border-radius: 8px; max-width: min(320px, 85vw);
+.drawer-body {
+  --drawer-fade-top: 0px;
+  --drawer-fade-bottom: 0px;
+  mask-image: linear-gradient(to bottom, transparent,
+    #000 var(--drawer-fade-top), #000 calc(100% - var(--drawer-fade-bottom)), transparent);
 }
-.graph-route-focus[hidden] { display: none; }
-.graph-route-focus select { min-width: 0; padding: 3px 6px; }
-.graph-route-focus button { width: 28px; height: 28px; padding: 0; flex: none; }
-.graph-route-focus output, .route-timing { color: var(--bm-muted); font: 11px var(--bm-mono); }
-.route-title { display: grid; min-width: 0; }
-.route-timing:empty { display: none; }
+.drawer-body[data-fade-top] { --drawer-fade-top: 14px; }
+.drawer-body[data-fade-bottom] { --drawer-fade-bottom: 19px; }
+.drawer-body:has(.node-actions-menu[open]) { mask-image: none; }
+.wire.highlighted .pulse {
+  stroke: color-mix(in srgb, currentColor 32%, #def0ff);
+}
+.wire-tag[data-route-tag] { pointer-events: auto; cursor: pointer; outline: none; }
+.wire-tag[data-route-tag]:is(:hover, :focus-visible) rect {
+  fill: var(--bm-accent-soft); stroke: var(--bm-accent);
+}
+.wire-tag[data-route-tag]:focus-visible rect { stroke-width: 1.5px; }
+[data-panel-graph] .graph-tag-menu {
+  z-index: 3; right: auto; bottom: auto; transform: translate(-50%, 6px);
+  min-width: 0; width: max-content; max-width: 190px;
+}
+.graph-tag-menu[hidden] { display: none; }
+.graph-tag-menu button { overflow-wrap: anywhere; }
+[data-panel-graph] .graph-user-row[aria-pressed="true"]::before { background: var(--interaction-selected); }
+[data-panel-graph] .graph-user-row[aria-pressed="true"]:is(:hover, :focus-visible)::before {
+  background: var(--interaction-selected-hover);
+}
+[data-panel-graph] .graph-user-row:disabled { opacity: .56; cursor: default; }
+[data-panel-graph] .graph-user-row .port::before { width: 7px; height: 7px; }
+[data-panel-graph] .graph-user-row[aria-pressed="true"] .port::before {
+  color: var(--bm-accent); background: currentColor;
+}
+[data-panel-graph] .graph-user-junction {
+  right: -40px; top: 50%; bottom: auto; transform: translateY(-50%);
+}
+
+[data-panel-graph] button.node-endpoint-row:has(.node-latency:not([hidden])) {
+  grid-template-columns: minmax(0, 1fr) max-content; column-gap: 4px;
+}
+.node-endpoint-row:has(.node-latency:not([hidden])) .node-endpoint-address {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.node-latency {
+  padding: 1px 3px; border: 1px solid var(--bm-border);
+  border-radius: 4px; background: var(--bm-surface); color: var(--bm-muted);
+  font: 8px/1.2 var(--bm-mono); white-space: nowrap;
+}
+.node-latency[hidden] { display: none; }
+
+[data-panel-graph] :is(button, summary).graph-icon-ghost {
+  width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent;
+}
+[data-panel-graph] .graph-icon-ghost:is(:hover, :focus-visible),
+[data-panel-graph] .node-actions-menu[open] > .graph-icon-ghost {
+  background: var(--interaction-hover);
+  color: var(--bm-text);
+}
+[data-panel-graph] summary.graph-icon-ghost svg { width: 14px; height: 14px; transform: rotate(90deg); }
+.route-chain > summary {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px;
+  padding: 3px 4px; color: var(--bm-muted); font-size: 11px; cursor: pointer; list-style: none;
+}
+.route-chain > summary::-webkit-details-marker { display: none; }
+.route-chain > summary::before {
+  content: ""; width: 5px; height: 5px; margin-inline: 1px 5px;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.route-chain[open] > summary::before { transform: rotate(45deg); }
+.route-chain-exit { color: var(--bm-text); overflow-wrap: anywhere; }
+.route-chain > ol { display: grid; gap: 3px; list-style: none; margin: 4px 0 0; padding: 0 0 0 14px; }
+.route-chain li { position: relative; }
+.route-chain li:not(:last-child)::after {
+  content: ""; position: absolute; inset: 14px auto -17px -9px;
+  border-inline-start: 1px solid var(--bm-border-strong); pointer-events: none;
+}
+.route-step {
+  width: 100%; min-height: 28px; display: grid; align-content: center; gap: 2px;
+  padding: 3px 6px; border: 0; border-radius: 5px; background: transparent; color: var(--bm-text);
+  font: inherit; font-size: 12px; text-align: start; cursor: pointer;
+}
+.route-step::before {
+  content: ""; position: absolute; z-index: 1; inset: 11px auto auto -12px;
+  width: 7px; height: 7px; border: 1px solid var(--bm-muted);
+  border-radius: 50%; background: var(--bm-surface);
+}
+.route-step:hover { background: var(--interaction-hover); }
+.route-step[aria-current="step"] {
+  background: var(--interaction-selected);
+  box-shadow: inset 2px 0 var(--interaction-accent);
+  font-weight: 600;
+}
+.route-step[aria-current="step"]:hover { background: var(--interaction-selected-hover); }
+.route-step[aria-current="step"]::before { background: var(--bm-accent); border-color: var(--bm-accent); }
+.route-step small { color: var(--bm-muted); font: 10px var(--bm-mono); overflow-wrap: anywhere; }

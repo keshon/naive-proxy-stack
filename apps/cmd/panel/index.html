@@ -124,7 +124,8 @@
           <div class="graph-window">
             <div class="graph-surface" id="graph-surface" tabindex="0" aria-label="Topology canvas" aria-describedby="canvas-help">
               <div class="graph-stage" id="graph-stage">
-                <svg class="wires" id="wires" aria-hidden="true"></svg>
+                <svg class="wires" id="wires" aria-label="Route labels"></svg>
+                <div id="graph-tag-menu" class="node-actions-list graph-tag-menu" aria-label="Routes at this branch" hidden></div>
                 <div class="canvas" id="graph-nodes" role="group" aria-label="Nodes"></div>
               </div>
             </div>
@@ -138,7 +139,7 @@
                       <p class="inspector-type" id="graph-node-type"></p>
                     </div>
                   </div>
-                  <button class="icon-btn header-btn" type="button" id="close-graph-node" aria-label="Close node details"></button>
+                  <button class="icon-btn graph-icon-ghost" type="button" id="close-graph-node" aria-label="Close node details"></button>
                 </header>
                 <div class="drawer-body bm-scroll" tabindex="0" aria-label="Node connections and routes">
                   <dl class="change" id="graph-node-connections"></dl>
@@ -153,11 +154,6 @@
             </aside>
           </div>
           <div class="graph-footer">
-            <div class="graph-route-focus" id="graph-route-focus" hidden>
-              <select id="graph-route-choice" aria-label="Highlighted route"></select>
-              <output id="graph-route-latency" aria-label="HTTPS time from master"></output>
-              <button class="icon-btn" id="graph-route-clear" type="button" aria-label="Clear route highlight"></button>
-            </div>
             <div class="bm-zoom" id="camera-tools" role="group" aria-label="Canvas zoom">
               <button class="icon-btn bm-icon-btn" type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out"></button>
               <output id="zoom-level" aria-label="Zoom">100%</output>

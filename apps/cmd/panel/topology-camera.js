@@ -36,7 +36,7 @@ function drawTopologyWires(layer, connections, scale, vertical = false) {
   }
 
   const trunks = new Map();
-  const wires = connections.map(({ from, to, kind = 'current', lane, label }) => {
+  const wires = connections.map(({ from, to, kind = 'current', lane, label, labels }) => {
     const start = anchor(from);
     const end = anchor(to);
     const dx = Math.abs(end.x - start.x) * .58;
@@ -45,30 +45,46 @@ function drawTopologyWires(layer, connections, scale, vertical = false) {
       : `${start.x + dx} ${start.y}, ${end.x - dx} ${end.y}`;
     let curve = `M ${start.x} ${start.y} C ${handles}, ${end.x} ${end.y}`;
     if (lane !== undefined) {
-      const bend = Math.min(48, (end.x - start.x) / 4);
+      const bend = Math.min(108, (end.x - start.x) * .38);
       curve = `M ${start.x} ${start.y}
-        C ${start.x + bend / 2} ${start.y}, ${start.x + bend / 2} ${lane}, ${start.x + bend} ${lane}
+        C ${start.x + bend * .53} ${start.y}, ${start.x + bend * .53} ${lane}, ${start.x + bend} ${lane}
         H ${end.x - bend}
-        C ${end.x - bend / 2} ${lane}, ${end.x - bend / 2} ${end.y}, ${end.x} ${end.y}`;
+        C ${end.x - bend * .53} ${lane}, ${end.x - bend * .53} ${end.y}, ${end.x} ${end.y}`;
     }
     const fanout = fanouts.get(from)?.get(to.closest('.graph-node'));
     const branched = kind !== 'draft' && lane === undefined && fanout?.size > 1 && end.x > start.x;
+    let tagPoint;
     if (branched) {
       const width = end.x - start.x;
-      const split = end.x - Math.min(42, width * .5);
+      const split = end.x - Math.min(80, width * .65);
       const handle = (end.x - split) * .55;
+      tagPoint = { x: split - 16, y: start.y };
       if (!trunks.has(fanout)) trunks.set(fanout, wirePath(`M ${start.x} ${start.y} H ${split}`, kind));
       if (kind === "highlighted") trunks.get(fanout).setAttribute("class", "wire highlighted");
       curve = `M ${split} ${start.y} C ${split + handle} ${start.y}, ${end.x - handle} ${end.y}, ${end.x} ${end.y}`;
     }
     const wire = wirePath(curve, kind);
-    if (label && !branched) captions.push({ path: wire.firstElementChild, label, lane, start, end });
+    if (labels?.length || label && !branched) captions.push({ path: wire.firstElementChild, label, labels, lane, start, end, tagPoint });
     return wire;
   });
   layer.replaceChildren(...trunks.values(), ...wires);
-  for (const { path, label, lane, start, end } of captions) {
-    const point = vertical ? path.getPointAtLength(path.getTotalLength() * .5)
-      : { x: (start.x + end.x) / 2, y: lane ?? (start.y + end.y) / 2 };
+  const tags = [];
+  for (const { path, label, labels, lane, start, end, tagPoint } of captions) {
+    const point = tagPoint ?? (vertical ? path.getPointAtLength(path.getTotalLength() * .5)
+      : { x: (start.x + end.x) / 2, y: lane ?? (start.y + end.y) / 2 });
+    const text = label ?? (labels.length === 1 ? labels[0].label : labels.length + ' routes');
+    const width = Math.min(148, text.length * 5.5 + 8);
+    const nearby = labels && tags.find(tag => tag.labels && Math.abs(tag.point.y - point.y) < 14 &&
+      Math.abs(tag.point.x - point.x) < (tag.width + width) / 2 + 5);
+    if (nearby) {
+      nearby.labels = [...new Map([...nearby.labels, ...labels].map(route => [route.id, route])).values()];
+      nearby.text = nearby.labels.length + ' routes';
+      nearby.width = nearby.text.length * 5.5 + 8;
+    } else {
+      tags.push({ point, text, labels, width });
+    }
+  }
+  for (const { point, text, labels } of tags) {
     const tag = svg('g');
     tag.setAttribute('class', 'wire-tag');
     tag.setAttribute('transform', `translate(${point.x}, ${point.y - 7})`);
@@ -76,7 +92,20 @@ function drawTopologyWires(layer, connections, scale, vertical = false) {
     plate.setAttribute('rx', '4');
     const caption = svg('text');
     caption.setAttribute('class', 'wire-caption');
-    caption.textContent = label;
+    caption.textContent = text.length > 27 ? text.slice(0, 24) + '...' : text;
+    if (labels) {
+      tag.dataset.routeTag = JSON.stringify(labels.map(route => route.id));
+      tag.dataset.x = point.x;
+      tag.dataset.y = point.y;
+      tag.setAttribute('role', 'button');
+      tag.setAttribute('tabindex', '0');
+      tag.setAttribute('aria-label', text);
+      if (text.length > 27) {
+        const title = svg('title');
+        title.textContent = text;
+        tag.append(title);
+      }
+    }
     tag.append(plate, caption);
     layer.append(tag);
     const bounds = caption.getBBox();
@@ -289,7 +318,7 @@ function createTopologyCamera(root, { raised = () => false } = {}) {
   surface.addEventListener('pointerdown', event => {
     if (event.pointerType === 'touch' || drag || !surface.hasAttribute('data-camera')) return;
     mousePanned = false;
-    const onBackground = event.button === 0 && !event.target.closest('button');
+    const onBackground = event.button === 0 && !event.target.closest('button, [data-route-tag]');
     if (event.button === 0 && cameraTarget) {
       camera.fitted = false;
       stopCameraAnimation();

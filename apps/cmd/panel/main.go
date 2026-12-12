@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-//go:embed index.html not-found.html panel.css panel.js relay-command.js topology.css topology-camera.js topology.js
+//go:embed index.html not-found.html panel.css interaction.css panel.js relay-command.js topology.css topology-camera.js topology.js
 var assets embed.FS
 
 const commandTimeout = 30 * time.Second
@@ -101,6 +101,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", serveAsset("index.html", "text/html; charset=utf-8"))
 	mux.HandleFunc("GET /panel.css", serveAsset("panel.css", "text/css; charset=utf-8"))
+	mux.HandleFunc("GET /interaction.css", serveAsset("interaction.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /panel.js", serveAsset("panel.js", "text/javascript; charset=utf-8"))
 	mux.HandleFunc("GET /relay-command.js", serveAsset("relay-command.js", "text/javascript; charset=utf-8"))
 	mux.HandleFunc("GET /topology.css", serveAsset("topology.css", "text/css; charset=utf-8"))
@@ -112,6 +113,7 @@ func (p *panel) handler(host, publicHost string) http.Handler {
 	mux.HandleFunc("GET /details", p.details)
 	mux.HandleFunc("GET /setup", p.setup)
 	mux.HandleFunc("POST /setup/routes", p.saveRoute)
+	mux.HandleFunc("POST /setup/user-routes/{name}", p.availableUserRoutes)
 	probeSlot := make(chan struct{}, 1)
 	mux.HandleFunc("POST /setup/routes/{id}/latency", func(w http.ResponseWriter, r *http.Request) {
 		select {
@@ -209,6 +211,20 @@ func serveAsset(name, contentType string) http.HandlerFunc {
 		w.Header().Set("Content-Type", contentType)
 		w.Write(data)
 	}
+}
+
+func (p *panel) availableUserRoutes(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !username.MatchString(name) {
+		http.Error(w, "Invalid user.", http.StatusBadRequest)
+		return
+	}
+	output, err := p.command("available-routes", name)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, append([]string{}, strings.Fields(output)...))
 }
 
 func (p *panel) details(w http.ResponseWriter, _ *http.Request) {

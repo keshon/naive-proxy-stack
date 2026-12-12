@@ -16,7 +16,7 @@
 }
 .bm-btn.bm-ghost { border-color: transparent; background: transparent; }
 @media (hover: hover) {
-  .bm-btn.bm-ghost:hover { background: var(--bm-subtle); }
+  .bm-btn.bm-ghost:hover { background: var(--interaction-hover); }
 }
 .bm-btn.bm-sm { height: 30px; padding: 0 10px; font-size: 13px; }
 .bm-btn[disabled] { opacity: .45; cursor: not-allowed; }
@@ -25,7 +25,7 @@
 @keyframes bm-spin { to { transform: rotate(360deg); } }
 .bm-icon-btn { width: 30px; height: 30px; display: inline-grid; place-items: center; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--bm-muted); cursor: pointer; }
 @media (hover: hover) {
-  .bm-icon-btn:hover { background: var(--bm-subtle); color: var(--bm-text); }
+  .bm-icon-btn:hover { background: var(--interaction-hover); color: var(--bm-text); }
 }
 .bm-icon-btn.bm-bordered { border-color: var(--bm-border); }
 .bm-icon-btn.bm-round { border-radius: 50%; }

@@ -198,13 +198,13 @@ routes_reconnect() {
 
 route_links() {
     if route_allowed direct; then
-        share_link direct
+        if [ "${1:-}" = ids ]; then printf "%s\n" direct; else share_link direct; fi
     fi
     if [ -n "$exit_routes" ]; then
         while read -r route_id node profile_host route_logins; do
             route_allowed "$route_id" || continue
             exit_route_granted "$route_logins" || continue
-            exit_route_links "$route_id" "$profile_host"
+            if [ "${1:-}" = ids ]; then printf "%s\n" "$route_id"; else exit_route_links "$route_id" "$profile_host"; fi
         done <<EOF
 $exit_routes
 EOF
@@ -212,7 +212,7 @@ EOF
     [ -n "$routes" ] || return 0
     while read -r route_id entry following; do
         route_allowed "$route_id" || continue
-        relay_route_link "$route_id" "$entry" || [ "$?" -eq 2 ] || return 1
+        relay_route_link "$route_id" "$entry" "${1:-}" || [ "$?" -eq 2 ] || return 1
     done <<EOF
 $routes
 EOF
@@ -222,6 +222,10 @@ relay_route_link() {
     relay_link_spec=$(printf '%s\n' "$relay_exits" | awk -v id="$1" '$1==id {print $3, $4; exit}')
     if [ -n "$relay_link_spec" ]; then
         exit_route_granted "${relay_link_spec#* }" || return 2
+    fi
+    if [ "${3:-}" = ids ]; then
+        printf '%s\n' "$1"
+    elif [ -n "$relay_link_spec" ]; then
         share_link "$1" "$2" "${relay_link_spec%% *}"
     else
         share_link "$1" "$2"

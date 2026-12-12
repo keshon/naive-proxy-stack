@@ -46,6 +46,7 @@ const userPath = name => 'users/' + encodeURIComponent(name);
 const api = {
   list: () => request('details'),
   setup: () => request('setup'),
+  availableUserRoutes: name => request('setup/user-routes/' + encodeURIComponent(name), {}),
   routeLatency: id => request('setup/routes/' + encodeURIComponent(id) + '/latency', {}),
   transportProfiles: name => request(userPath(name) + '/transport-profiles', {}),
   registerExit: (id, users) => request('setup/exits/' + encodeURIComponent(id), { users }),
@@ -102,6 +103,8 @@ const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}
 const topology = createPanelTopology($('#topology'), {
   escape: esc,
   icon,
+  loadUserRoutes: api.availableUserRoutes,
+  onUserRouteError: error => toast(error.message),
   configure: (hops, exitId) => openRouteEditor('compose', undefined, hops, exitId),
 });
 
@@ -179,9 +182,9 @@ async function showView(view) {
   $('#exit-status').textContent = '';
   status.textContent = 'Reading configuration\u2026';
   try {
-    const config = await api.setup();
+    const [config, accounts] = await Promise.all([api.setup(), api.list()]);
     if (request !== setupRequest || !signedIn) return;
-    applySetup(config);
+    applySetup({ ...config, graphUsers: accounts.users });
     $('#add-node').disabled = false;
     $('#compose-route').disabled = !config.nodes.some(node => node.role === 'relay');
     status.textContent = '';
@@ -210,8 +213,8 @@ function applySetup(config) {
 async function refreshNodes() {
   const current = ++setupRequest;
   try {
-    const config = await api.setup();
-    if (current === setupRequest && signedIn && setupConfig) applySetup(config);
+    const [config, accounts] = await Promise.all([api.setup(), api.list()]);
+    if (current === setupRequest && signedIn && setupConfig) applySetup({ ...config, graphUsers: accounts.users });
   } catch {
     if (current === setupRequest && signedIn) $('#exit-status').textContent = 'Could not refresh node status.';
   }

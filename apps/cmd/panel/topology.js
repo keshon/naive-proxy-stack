@@ -70,16 +70,25 @@ function topologyModel(config, routes) {
   }
   const captions = new Map();
   for (const path of paths) {
-    const key = path.edges.find(edge => edgeUse.get(edge) === 1);
-    if (key) captions.set(key, path.label);
+    const key = path.edges.find(edge => edgeUse.get(edge) === 1) ?? path.edges[0];
+    if (!captions.has(key)) captions.set(key, []);
+    captions.get(key).push(path);
   }
   return { nodes, links: [...links.values()], paths, captions };
 }
 
-function createPanelTopology(root, { escape, icon, configure }) {
+function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, onUserRouteError }) {
   const $ = selector => root.querySelector(selector);
   const surface = $('#graph-surface');
   const drawer = $('#graph-drawer');
+  const drawerBody = drawer.querySelector('.drawer-body');
+  function updateDrawerFade() {
+    drawerBody.toggleAttribute('data-fade-top', drawerBody.scrollTop > 1);
+    drawerBody.toggleAttribute('data-fade-bottom',
+      drawerBody.scrollHeight - drawerBody.clientHeight - drawerBody.scrollTop > 1);
+  }
+  drawerBody.addEventListener('scroll', updateDrawerFade, { passive: true });
+  new ResizeObserver(updateDrawerFade).observe(drawerBody);
   const fullScreenDrawer = matchMedia('(max-width: 680px)');
   const canvas = $('#graph-nodes');
   const wires = $('#wires');
@@ -96,43 +105,149 @@ function createPanelTopology(root, { escape, icon, configure }) {
   let graph;
   let selected = null;
   let draft = null;
+  let graphUsers = [];
+  let activeUser = null;
+  let userRoutes = null;
+  let userRequest = 0;
+  let routeTagPreview = null;
+  const tagMenu = $('#graph-tag-menu');
   let portRoutes = [];
   let pinned = false;
   const timings = new Map();
-  const focusBar = $('#graph-route-focus');
-  const routeChoice = $('#graph-route-choice');
-  const latency = $('#graph-route-latency');
-  const clearHighlight = $('#graph-route-clear');
-  clearHighlight.innerHTML = icon('close');
-  clearHighlight.onclick = () => highlightRoutes([]);
-  routeChoice.onchange = () => {
-    pinned = true;
-    updateHighlight();
-  };
+  let expandedRoute = null;
 
   function routesAtPort(row) {
     const { portNode, endpoint } = row.dataset;
-    return graph.paths.filter(route => route.ordered.some((id, i) => id === portNode && route.endpoints[i] === endpoint));
+    return availablePaths().filter(route => route.ordered.some((id, i) => id === portNode && route.endpoints[i] === endpoint));
   }
+
+  function availablePaths() {
+    return userRoutes ? graph.paths.filter(route => userRoutes.has(route.id)) : graph.paths;
+  }
+
+  function clearUser() {
+    userRequest++;
+    activeUser = null;
+    userRoutes = null;
+    elements.get('device')?.querySelector('[data-graph-user][aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+  }
+
+  async function selectUser(button) {
+    const name = button.dataset.graphUser;
+    const wasActive = activeUser === name;
+    clearUser();
+    highlightRoutes([]);
+    if (wasActive) return;
+    activeUser = name;
+    button.setAttribute('aria-pressed', 'true');
+    const request = ++userRequest;
+    button.setAttribute('aria-busy', 'true');
+    try {
+      const ids = await loadUserRoutes(name);
+      if (request !== userRequest) return;
+      userRoutes = new Set(ids);
+      drawWires();
+    } catch (error) {
+      if (request === userRequest) {
+        clearUser();
+        drawWires();
+        onUserRouteError(error);
+      }
+    } finally {
+      button.removeAttribute('aria-busy');
+    }
+  }
+
+  function closeTagMenu() {
+    tagMenu.hidden = true;
+    routeTagPreview = null;
+  }
+
+  function activateTag(tag) {
+    const ids = JSON.parse(tag.dataset.routeTag);
+    const routes = availablePaths().filter(route => ids.includes(route.id));
+    if (routes.length === 1) {
+      closeTagMenu();
+      highlightRoutes(routes, true);
+      return;
+    }
+    const { x, y } = tag.dataset;
+    tagMenu.style.left = x + 'px';
+    tagMenu.style.top = y + 'px';
+    tagMenu.replaceChildren(...routes.map(route => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.tagRoute = route.id;
+      button.textContent = route.label;
+      return button;
+    }));
+    tagMenu.hidden = !routes.length;
+    tagMenu.firstElementChild?.focus({ preventScroll: true });
+  }
+
+  wires.addEventListener('click', event => {
+    const tag = event.target.closest('[data-route-tag]');
+    if (tag) activateTag(tag);
+  });
+  wires.addEventListener('keydown', event => {
+    const tag = event.target.closest('[data-route-tag]');
+    if (tag && ['Enter', ' '].includes(event.key)) {
+      event.preventDefault();
+      activateTag(tag);
+    }
+  });
+  function previewTagRoute(event) {
+    const button = event.target.closest('[data-tag-route]');
+    if (!button) return;
+    routeTagPreview = graph.paths.find(route => route.id === button.dataset.tagRoute);
+    drawWires();
+  }
+  tagMenu.addEventListener('pointerover', previewTagRoute);
+  tagMenu.addEventListener('focusin', previewTagRoute);
+  tagMenu.addEventListener('click', event => {
+    const button = event.target.closest('[data-tag-route]');
+    if (!button) return;
+    const route = graph.paths.find(route => route.id === button.dataset.tagRoute);
+    closeTagMenu();
+    highlightRoutes([route], true);
+    surface.focus({ preventScroll: true });
+  });
 
   function timingText(id) {
     const result = timings.get(id);
     return result?.milliseconds !== undefined ? result.milliseconds + ' ms' : result?.status ?? '';
   }
 
-  function updateHighlight() {
-    focusBar.hidden = !portRoutes.length;
-    latency.textContent = routeChoice.value ? timingText(routeChoice.value) : '';
-    drawWires();
+  function updateTimingChips() {
+    const labelByPort = new Map();
+    for (const route of graph?.paths ?? []) {
+      if (!timings.has(route.id)) continue;
+      const key = JSON.stringify([route.ordered[1], route.endpoints[1]]);
+      if (!labelByPort.has(key)) labelByPort.set(key, []);
+      labelByPort.get(key).push(route);
+    }
+    for (const row of canvas.querySelectorAll('[data-port-node]')) {
+      const chip = row.querySelector('.node-latency');
+      const routes = labelByPort.get(JSON.stringify([row.dataset.portNode, row.dataset.endpoint])) ?? [];
+      const times = routes.flatMap(route => {
+        const value = timings.get(route.id).milliseconds;
+        return value === undefined ? [] : [value];
+      });
+      const min = Math.min(...times);
+      const max = Math.max(...times);
+      chip.hidden = routes.length === 0;
+      chip.textContent = times.length
+        ? (min === max ? min : min + '–' + max) + ' ms'
+        : routes.some(route => timingText(route.id) === 'Testing…') ? '…' : '—';
+      chip.title = routes.map(route => route.label + ': ' + timingText(route.id)).join('\n');
+      chip.setAttribute('aria-label', chip.title);
+    }
   }
 
   function highlightRoutes(routes, lock = false) {
     portRoutes = routes;
     pinned = lock && Boolean(routes.length);
-    const options = routes.map(route => new Option(route.label, route.id));
-    if (routes.length > 1) options.unshift(new Option('All routes (' + routes.length + ')', ''));
-    routeChoice.replaceChildren(...options);
-    updateHighlight();
+    drawWires();
   }
 
   for (const [id, glyph] of [['zoom-in', 'plus'], ['zoom-out', 'minus'], ['fit-graph', 'fit'], ['close-graph-node', 'close']]) {
@@ -146,20 +261,40 @@ function createPanelTopology(root, { escape, icon, configure }) {
 
   function drawWires() {
     if (root.hidden || !graph || !surface.offsetWidth) return;
-    const activeRoutes = routeChoice.value ? portRoutes.filter(route => route.id === routeChoice.value) : portRoutes;
+    const narrowed = portRoutes;
+    const activeRoutes = routeTagPreview ? [routeTagPreview] : narrowed.length ? narrowed : userRoutes ? availablePaths() : [];
+    const filtering = Boolean(routeTagPreview || narrowed.length || userRoutes);
     const activeEdges = new Set(activeRoutes.flatMap(route => route.edges));
+    const activePorts = new Set();
     const connections = graph.links.map(link => {
       const [from, to, source, destination] = link;
       const key = JSON.stringify(link);
       const lane = lanes.get(link);
+      const entry = port(from, 'out', source);
+      const next = port(to, 'in', destination);
+      if (activeEdges.has(key)) {
+        activePorts.add(entry);
+        activePorts.add(next);
+      }
       return {
-        from: port(from, 'out', source),
-        to: port(to, 'in', destination),
-        kind: activeEdges.size ? (activeEdges.has(key) ? 'highlighted' : 'muted') : 'current',
-        label: activeEdges.size ? undefined : graph.captions.get(key),
+        from: entry,
+        to: next,
+        kind: filtering ? (activeEdges.has(key) ? 'highlighted' : 'muted') : 'current',
+        labels: graph.captions.get(key)?.filter(route => !filtering || activeRoutes.includes(route)),
         lane: lane === undefined ? undefined : lane > 0 ? lane : canvas.offsetHeight + lane,
       };
     });
+    for (const dot of canvas.querySelectorAll('.port[data-port-row]')) {
+      dot.toggleAttribute('data-on-route', activePorts.has(dot));
+    }
+    const userRows = elements.get('device').querySelectorAll('[data-graph-user]:not(:disabled)');
+    for (const row of userRows) {
+      connections.push({
+        from: row.querySelector('.port'),
+        to: port('device', 'out'),
+        kind: row.dataset.graphUser === activeUser ? 'highlighted' : 'muted',
+      });
+    }
     if (draft) {
       const path = draftPath();
       path.slice(1).forEach((to, i) => {
@@ -175,6 +310,7 @@ function createPanelTopology(root, { escape, icon, configure }) {
 
   function describe(id) {
     const node = graph.nodes.get(id);
+    if (id === 'device') return 'Users';
     return node.type === 'Relay' && node.name === 'Relay' ? node.address : node.name;
   }
 
@@ -269,10 +405,13 @@ function createPanelTopology(root, { escape, icon, configure }) {
       <button class="node-open" type="button" aria-controls="graph-drawer" aria-expanded="false">
         <span class="node-head">
           <span class="node-icon">${icon(glyphs[node.type])}</span>
-          <span class="graph-node-heading"><strong>${escape(node.name)}</strong></span>
+          <span class="graph-node-heading"><strong>${escape(node.id === "device" ? "Users" : node.name)}</strong></span>
         </span>
       </button>
-        ${nodeEndpoints(node).map((address, index) => {
+        ${node.id === 'device' && graphUsers.length ? graphUsers.map(user => `<button type="button" class="node-endpoint-row graph-user-row"
+          data-graph-user="${escape(user.name)}" aria-pressed="false"${user.enabled ? '' : ' disabled'}>
+          <span class="node-endpoint-address">${escape(user.name)}</span><span class="port out" aria-hidden="true"></span>
+        </button>`).join('') + '<span class="port out graph-user-junction" data-port-row="0" data-connected="true" aria-hidden="true"></span>' : nodeEndpoints(node).map((address, index) => {
           const incoming = graph.links.some(([, to, , destination]) => to === node.id && destination === address);
           const outgoing = graph.links.some(([from, , source]) => from === node.id && source === address);
           const dot = (side, connected) => `<span class="port ${side}" data-port-row="${index}" data-connected="${connected}" aria-hidden="true"></span>`;
@@ -280,7 +419,8 @@ function createPanelTopology(root, { escape, icon, configure }) {
           const tag = connected ? 'button' : 'span';
           return `<${tag} class="node-endpoint-row"${connected ? ` type="button" data-port-node="${escape(node.id)}" data-endpoint="${escape(address)}" aria-label="Routes at ${escape(address || node.name)}"` : ''}>
             ${node.type !== 'Client' ? dot('in', incoming) : ''}
-            ${address || node.unattached ? `<span class="node-endpoint-address">${escape(address || 'No route')}</span>` : ''}
+            ${address || node.unattached ? `<span class="node-endpoint-address" title="${escape(address)}">${escape(address || 'No route')}</span>` : ''}
+            ${connected ? '<span class="node-latency" hidden></span>' : ''}
             ${node.type !== 'Exit' ? dot('out', outgoing) : ''}
           </${tag}>`;
         }).join('')}`;
@@ -302,13 +442,13 @@ function createPanelTopology(root, { escape, icon, configure }) {
     const graphGap = parseFloat(getComputedStyle(canvas).getPropertyValue('--graph-gap'));
     captionMetrics.font = getComputedStyle(wires).getPropertyValue('--wire-caption-font');
     const entryLabels = graph.links.filter(([from, to]) => from === 'device' && graph.nodes.get(to).column === 1);
-    const labelWidth = Math.max(0, ...entryLabels.map(link => captionMetrics.measureText(graph.captions.get(JSON.stringify(link)) ?? '').width));
+    const labelWidth = Math.max(0, ...entryLabels.flatMap(link => (graph.captions.get(JSON.stringify(link)) ?? []).map(route => captionMetrics.measureText(route.label).width)));
     // Reserve room beside Device without widening every gap in a long chain.
     const extraSpace = Math.max(0, Math.ceil(labelWidth + 26 - graphGap));
     canvas.style.setProperty('--graph-label-space', extraSpace + 'px');
     const onwardLabels = graph.links.filter(([from, to]) => from !== 'device' &&
       graph.nodes.get(to).column === graph.nodes.get(from).column + 1);
-    const onwardWidth = Math.max(0, ...onwardLabels.map(link => captionMetrics.measureText(graph.captions.get(JSON.stringify(link)) ?? '').width));
+    const onwardWidth = Math.max(0, ...onwardLabels.flatMap(link => (graph.captions.get(JSON.stringify(link)) ?? []).map(route => captionMetrics.measureText(route.label).width)));
     canvas.style.setProperty('--graph-port-gap', Math.max(graphGap, Math.ceil(onwardWidth + 26)) + 'px');
 
     elements.clear();
@@ -334,23 +474,33 @@ function createPanelTopology(root, { escape, icon, configure }) {
 
   function routeItem(route) {
     const action = route.hops.length && !graph.enrolled ? 'Edit route' : 'Rename route';
-    const hops = route.ordered.map(id => `<li><button type="button" class="route-crumb"
-      data-route-node="${escape(id)}"${id === selected ? ' data-highlight aria-current="step"' : ''}>
-      ${escape(describe(id))}</button></li>`);
+    const hops = route.ordered.map((id, index) => {
+      const node = graph.nodes.get(id);
+      const endpoint = route.endpoints[index];
+      const name = id === 'device' ? 'Users' : node.name;
+      return `<li><button type="button" class="route-step" data-route-node="${escape(id)}"${id === selected ? ' aria-current="step"' : ''}>
+        <span>${escape(name)}</span>
+        ${endpoint ? `<small>${escape(endpoint)}</small>` : ''}
+      </button></li>`;
+    });
+    const destination = describe(route.ordered.at(-1));
+    const count = route.hops.length;
+    const summary = count ? count + (count === 1 ? ' relay' : ' relays') : 'Direct';
     return `<li>
       <div class="route-heading">
-        <div class="route-title"><strong>${escape(route.label)}</strong>
-          <output class="route-timing" title="HTTPS time from master" data-route-timing="${escape(route.id)}">${escape(timingText(route.id))}</output>
-        </div>
+        <strong>${escape(route.label)}</strong>
         <details class="node-actions-menu route-actions">
-          <summary class="icon-btn route-menu-toggle" aria-label="Actions for ${escape(route.label)}" title="Route actions">${icon('more')}</summary>
+          <summary class="icon-btn graph-icon-ghost" aria-label="Actions for ${escape(route.label)}" title="Route actions">${icon('more')}</summary>
           <div class="node-actions-list">
             <button type="button" data-route-edit="${escape(route.id)}">${icon('edit')}${action}</button>
             ${route.hops.length && route.id !== 'relay' ? `<button type="button" data-route-remove="${escape(route.id)}">${icon('trash')}Remove route</button>` : ''}
           </div>
         </details>
       </div>
-      <ol class="route-path" aria-label="Full hop order">${hops.join('')}</ol>
+      <details class="route-chain" name="graph-route-chains" data-path-route="${escape(route.id)}"${expandedRoute === route.id ? ' open' : ''}>
+        <summary><span>${summary}</span><span class="route-chain-exit">${escape(destination)}</span></summary>
+        <ol aria-label="Full hop order">${hops.join('')}</ol>
+      </details>
     </li>`;
   }
 
@@ -363,7 +513,7 @@ function createPanelTopology(root, { escape, icon, configure }) {
     if (!selected) return;
 
     const node = graph.nodes.get(selected);
-    $('#graph-node-title').textContent = node.name;
+    $('#graph-node-title').textContent = node.id === 'device' ? 'Users' : node.name;
     $('#graph-node-type').textContent = node.name === node.type ? '' : node.type;
     $('#graph-node-icon').innerHTML = icon(glyphs[node.type]);
     const status = policyStatus(node.status);
@@ -388,6 +538,7 @@ function createPanelTopology(root, { escape, icon, configure }) {
     $('#graph-route-count').textContent = `(${paths.length})`;
     $('#graph-routes-empty').hidden = paths.length !== 0;
     $('#graph-routes').innerHTML = paths.map(routeItem).join('');
+    updateDrawerFade();
     const actions = $('#graph-node-actions');
     actions.hidden = selected === 'device';
     if (actions.hidden) {
@@ -412,7 +563,7 @@ function createPanelTopology(root, { escape, icon, configure }) {
     }
     actions.innerHTML = primary
       ? `<details class="node-actions-menu">
-          <summary class="icon-btn header-btn" aria-label="More server actions" title="More server actions">${icon('more')}</summary>
+          <summary class="icon-btn graph-icon-ghost" aria-label="More server actions" title="More server actions">${icon('more')}</summary>
           <div class="node-actions-list">${secondary}</div>
         </details>${primary}`
       : rename;
@@ -440,6 +591,8 @@ function createPanelTopology(root, { escape, icon, configure }) {
 
   $('#close-graph-node').onclick = close;
   drawer.addEventListener('click', event => {
+    const path = event.target.closest('.route-chain > summary')?.parentElement;
+    if (path) expandedRoute = path.open ? null : path.dataset.pathRoute;
     const crumb = event.target.closest('[data-route-node]');
     if (crumb) {
       select(crumb.dataset.routeNode);
@@ -464,8 +617,14 @@ function createPanelTopology(root, { escape, icon, configure }) {
       stopDraft();
       return;
     }
+    if (!tagMenu.hidden) {
+      closeTagMenu();
+      drawWires();
+      surface.focus({ preventScroll: true });
+      return;
+    }
     if (!selected) return;
-    const menu = drawer.querySelector('details[open]');
+    const menu = drawer.querySelector('.node-actions-menu[open]');
     if (menu) {
       menu.open = false;
       menu.querySelector('summary').focus();
@@ -484,6 +643,12 @@ function createPanelTopology(root, { escape, icon, configure }) {
     if (row && !row.contains(event.relatedTarget) && !pinned) highlightRoutes([]);
   });
   canvas.addEventListener('click', event => {
+    const user = event.target.closest('[data-graph-user]');
+    if (user && !draft) {
+      closeTagMenu();
+      void selectUser(user);
+      return;
+    }
     const row = event.target.closest('[data-port-node]');
     if (row) {
       if (draft) pickDraftNode(row.dataset.portNode);
@@ -500,8 +665,10 @@ function createPanelTopology(root, { escape, icon, configure }) {
     else select(button.dataset.graphNode);
   });
   surface.addEventListener('click', event => {
-    if (draft || event.target.closest('.graph-node')) return;
-    if (portRoutes.length) highlightRoutes([]);
+    if (draft || event.target.closest('.graph-node, [data-route-tag], #graph-tag-menu')) return;
+    closeTagMenu();
+    clearUser();
+    highlightRoutes([]);
     if (selected) {
       camera.stop();
       selected = null;
@@ -529,10 +696,13 @@ function createPanelTopology(root, { escape, icon, configure }) {
     },
     set(config, routes, draftExits) {
       const opening = root.hidden;
+      clearUser();
+      closeTagMenu();
+      graphUsers = config.graphUsers ?? [];
+      expandedRoute = null;
       graph = topologyModel(config, routes);
       portRoutes = [];
       pinned = false;
-      focusBar.hidden = true;
       timings.clear();
       graph.enrolled = Boolean(config.enrollment);
       graph.draftExits = new Set(draftExits);
@@ -548,13 +718,18 @@ function createPanelTopology(root, { escape, icon, configure }) {
       buildNodes();
       renderDrawer();
       camera.resize({ fit: opening });
+      highlightRoutes([]);
       renderDraft();
     },
     clear() {
       root.hidden = true;
       selected = null;
+      clearUser();
+      closeTagMenu();
       graph = null;
       draft = null;
+      portRoutes = [];
+      pinned = false;
       draftBar.hidden = true;
       root.removeAttribute('data-drafting');
       elements.clear();
@@ -569,10 +744,7 @@ function createPanelTopology(root, { escape, icon, configure }) {
     },
     setTiming(id, result) {
       timings.set(id, result);
-      for (const output of drawer.querySelectorAll('[data-route-timing]')) {
-        if (output.dataset.routeTiming === id) output.textContent = timingText(id);
-      }
-      if (routeChoice.value === id) latency.textContent = timingText(id);
+      updateTimingChips();
     },
     showRoute(id) {
       const route = graph?.paths.find(path => path.id === id);

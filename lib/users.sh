@@ -278,7 +278,7 @@ users_command() {
         add)
             if grep -q "^$user_name:" .state/users; then die "User already exists: $user_name"; fi
             ;;
-        remove|link|rename|enable|disable|password-rotate|routes|subscription|subscription-rotate|subscription-revoke)
+        remove|link|rename|enable|disable|password-rotate|routes|subscription|subscription-rotate|subscription-revoke|available-routes)
             grep -q "^$user_name:" .state/users || die "Unknown user: $user_name"
             ;;
     esac
@@ -303,11 +303,12 @@ users_command() {
             [ -n "$selected" ] || die 'Select at least one route'
         fi
     fi
-    if [ "$user_action" = link ]; then
+    if [ "$user_action" = link ] || [ "$user_action" = available-routes ]; then
         user_enabled "$user_name" || die "User is disabled: $user_name"
         IFS=: read -r name login secret state created token allowed_routes <<EOF
 $(awk -F: -v user="$user_name" '$1 == user {print; exit}' .state/users)
 EOF
+        if [ "$user_action" = available-routes ]; then route_links ids; return; fi
         [ -z "$profile_route" ] || route_allowed "$profile_route" || die "Route is not allowed: $profile_route"
         case "$profile_route" in
             direct) share_link direct ;;

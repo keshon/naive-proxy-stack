@@ -1,6 +1,8 @@
 /* Big M UI — tokens.css
    Design tokens: colour, shadow and type for light and dark. Override --bm-accent (and friends) per project. */
 
+@import url("../../apps/cmd/panel/interaction.css");
+
 :root {
   --bm-bg: #f6f7f9;
   --bm-surface: #ffffff;

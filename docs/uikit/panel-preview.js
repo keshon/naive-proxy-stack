@@ -25,6 +25,7 @@
   };
   const users = [
     { name: 'alice', enabled: true, created: '2026-01-12' },
+    { name: 'travel', enabled: true, routes: ['east-to-remote', 'remote'] },
     { name: 'demo-user', enabled: false, created: '2026-01-15' },
   ];
   const exits = [{ id: 'remote', relayPort: 17442, applied: 7, published: 7, online: true }];
@@ -82,6 +83,10 @@
       return reply({ signedIn });
     }
     if (path === 'logout') { signedIn = false; return empty(); }
+    if (path.startsWith('setup/user-routes/')) {
+      const user = users.find(user => user.name === decodeURIComponent(path.split('/').at(-1)));
+      return reply(user?.enabled ? user.routes ?? ['direct', ...routes.map(route => route.id)] : []);
+    }
     if (path === 'details') return state === '503' ? new Response('Preview unavailable', { status: 503 }) : reply({ users, routeAccess: true });
     if (path === 'setup') return reply(setup());
     if (post && path === 'setup/routes' && inputData.action === 'create') {

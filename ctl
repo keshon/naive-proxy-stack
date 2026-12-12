@@ -67,7 +67,7 @@ case "$action" in
                 fi
                 [ "${#selected_routes}" -le 4096 ] || die 'Too many route IDs'
                 ;;
-            add|remove|enable|disable|password-rotate|subscription|subscription-rotate|subscription-revoke)
+            add|remove|enable|disable|password-rotate|subscription|subscription-rotate|subscription-revoke|available-routes)
                 [ "$#" -eq 3 ] || die "Usage: sh ctl user $user_action NAME"
                 user_name=$3
                 ;;
