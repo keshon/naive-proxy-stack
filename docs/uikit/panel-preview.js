@@ -23,12 +23,25 @@
     enrollment: { url: 'https://proxy.example.com/relay-enroll', gateway: 'proxy.example.com:17442',
       gatewayName: 'proxy.example.com', image: 'registry.example.com/route-relay:preview' },
   };
+  const naming = params.get('naming');
+  let saved = '';
+  if (naming) {
+    try { saved = sessionStorage.getItem('orem-route-preview-codes') ?? ''; } catch {}
+  }
+  const codes = naming ? namingDemo.readCodes(new URLSearchParams(saved || params)) : {};
+  const names = {};
+  function applyNaming() {
+    const sample = namingDemo.fixture(naming, codes, names);
+    routes.splice(0, routes.length, ...sample.routes);
+    Object.assign(topology, { labels: sample.labels, nodeLabels: sample.nodeLabels, nodeIDs: sample.nodeIDs, codedRoutes: sample.codedRoutes, exit: namingDemo.nodes.local.host });
+  }
+  if (naming) applyNaming();
   const users = [
     { name: 'alice', enabled: true, created: '2026-01-12' },
     { name: 'travel', enabled: true, routes: ['east-to-remote', 'remote'] },
     { name: 'demo-user', enabled: false, created: '2026-01-15' },
   ];
-  const exits = [{ id: 'remote', relayPort: 17442, applied: 7, published: 7, online: true }];
+  const exits = [{ id: params.has('naming') ? 'archive' : 'remote', relayPort: 17442, applied: 7, published: 7, online: true }];
   const relays = params.has('managed') ? [{
     id: 'east-entry', relay: { route: 'relay', upstream: 'proxy.example.com:17442' },
     activeUpstream: 'proxy.example.com:17442', online: true, applied: 7, published: 7,
@@ -44,7 +57,7 @@
     for (const policy of exits) {
       const id = 'exit:' + policy.id;
       const address = routes.find(route => route.exitId === policy.id)?.host;
-      nodes.set(id, { id, role: 'exit', name: policy.id, address: address && address + ':443', policy });
+      nodes.set(id, { id, role: 'exit', name: policy.id, address: (address ?? (params.has('naming') ? namingDemo.nodes.archive.host : undefined))?.concat(':443'), policy });
     }
     for (const route of routes) {
       for (const address of route.hops) {
@@ -71,7 +84,10 @@
   }
   const reply = (value, status = 200) => Response.json(value, { status });
   const empty = () => new Response(null, { status: 204 });
-  const profile = name => ({ link: 'naive+https://preview:example@proxy.example.com:443#' + name });
+  const profile = id => {
+    const name = topology.codedRoutes?.[id]?.profile ?? id;
+    return { link: 'naive+https://preview:example@proxy.example.com:443#' + encodeURIComponent(name) };
+  };
 
   window.fetch = async (input, options = {}) => {
     const path = String(input).replace(/^\.\//, '');
@@ -175,7 +191,20 @@
       const index = id === 'direct' ? 0 : routes.findIndex(route => route.id === id) + 1;
       return reply({ milliseconds: 42 + index * 17 });
     }
-    if (path === 'setup/node-label') { topology.nodeLabels[inputData.id] = inputData.label; return empty(); }
+    if (path === 'setup/node-label') {
+      if (!naming) { topology.nodeLabels[inputData.id] = inputData.label; return empty(); }
+      const node = namingDemo.nodeID(inputData.id);
+      if (!node) return new Response('Unknown node.', { status: 400 });
+      const code = inputData.code?.trim().toUpperCase() ?? codes[node];
+      if (code && (!namingDemo.validCode.test(code) || Object.entries(codes).some(([id, value]) => id !== node && value === code))) {
+        return new Response('Use a unique ID of 2–4 letters or digits.', { status: 400 });
+      }
+      names[node] = inputData.label;
+      codes[node] = code;
+      try { sessionStorage.setItem('orem-route-preview-codes', new URLSearchParams(codes).toString()); } catch {}
+      applyNaming();
+      return empty();
+    }
     return new Response('This action is unavailable in the preview.', { status: 409 });
   };
 

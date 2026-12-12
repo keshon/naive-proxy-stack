@@ -25,7 +25,7 @@ usage() {
         '  node upstream ID EXPECTED UPSTREAM        Publish a relay upstream if its previous value matches.' \
         '  route rename ID LABEL             Change only a profile name.' \
         '  route exit ID LABEL NODE HOST LOGINS  Attach a registered exit as a direct route.' \
-        '  route node-label ID LABEL         Rename a topology node.' \
+        '  route node-label ID LABEL [CODE]  Edit a topology node and its optional short ID.' \
         '  client    Regenerate private client files; print their paths only.' \
         '  check     Check the public HTTPS site; not an authenticated tunnel test.' \
         '  user add NAME     Create a user and private client exports.' \
@@ -94,7 +94,8 @@ case "$action" in
             create-to) [ "$#" -ge 6 ] || die 'Usage: sh ctl route create-to ID LABEL NODE HOP...' ;;
             commit-reconnect|plan-reconnect) [ "$#" -eq 6 ] || die 'Invalid reconnect operation' ;;
             remove) [ "$#" -eq 3 ] || die 'Usage: sh ctl route remove ID' ;;
-            rename|node-label) [ "$#" -eq 4 ] || die 'Usage: sh ctl route rename|node-label ID LABEL' ;;
+            rename) [ "$#" -eq 4 ] || die 'Usage: sh ctl route rename ID LABEL' ;;
+            node-label) [ "$#" -eq 4 ] || [ "$#" -eq 5 ] || die 'Usage: sh ctl route node-label ID LABEL [CODE]' ;;
             exit) [ "$#" -eq 7 ] || die 'Usage: sh ctl route exit ID LABEL NODE HOST LOGINS' ;;
             *) die 'Route commands: create, edit, rename' ;;
         esac

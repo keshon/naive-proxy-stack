@@ -9,6 +9,7 @@ page = (panel / "index.html").read_text(encoding="utf-8")
 page = page.replace("<head>", '<head>\n<script src="./panel-preview.js?v=managed-entry" defer></script>', 1)
 page = re.sub(r'(src|href)="\./([^"]+\.(?:css|js|svg))"', r'\1="../../apps/cmd/panel/\2"', page)
 page = page.replace("../../apps/cmd/panel/panel-preview.js", "./panel-preview.js")
+page = page.replace('<script src="./panel-preview.js', '<script src="./route-names.js" defer></script>\n<script src="./panel-preview.js', 1)
 missing = (panel / "not-found.html").read_text(encoding="utf-8").split("<body>", 1)[1].split("</body>", 1)[0]
 missing = missing.replace("__PANEL_ROOT__", "./orem.html")
 page = page.replace("</body>", '<template id="preview-not-found">' + missing + '</template>\n</body>', 1)

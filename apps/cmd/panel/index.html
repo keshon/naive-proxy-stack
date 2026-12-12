@@ -170,6 +170,24 @@
   </nav>
 </div></footer>
 
+<dialog id="node-edit-dialog" aria-labelledby="node-edit-title">
+  <form id="node-edit-form" novalidate>
+    <h2 id="node-edit-title">Edit node</h2>
+    <div class="route-form-fields">
+      <label for="node-edit-name">Node name
+        <input id="node-edit-name" maxlength="48" autocomplete="off" required>
+      </label>
+      <label for="node-edit-code">ID
+        <input id="node-edit-code" placeholder="Optional" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="node-edit-error">
+      </label>
+    </div>
+    <p class="err" id="node-edit-error" role="alert"></p>
+    <div class="dlg-foot">
+      <button class="btn" type="button" id="node-edit-cancel">Cancel</button>
+      <button class="btn primary" type="submit" id="node-edit-save">Save</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="dlg" aria-labelledby="dlgTitle"><form method="dialog" id="dlgForm" novalidate>
   <h2 id="dlgTitle"></h2><p id="dlgDesc"></p>
   <div id="dlgField"><label for="dlgInput" id="dlgLabel">Username</label>

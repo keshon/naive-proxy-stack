@@ -267,6 +267,24 @@ sh ctl user subscription renamed > "$work/subscription-after-remove"
 cmp "$work/subscription-before" "$work/subscription-after-remove" || fail 'Removing a relay changed a subscription URL'
 sh ctl user link renamed chain | grep -Fq '@192.0.2.51:443?sni=exit.example.com' || fail 'Removing a relay changed another path'
 
+# Assigning IDs changes display output and exports, never the route or token.
+sh ctl route node-label relay:192.0.2.51:443 Entry B2B
+sh ctl route node-label relay:192.0.2.50:443 Transit HC
+sh ctl route node-label exit:remote Archive ARC
+sh ctl topology | grep -Eq '^@coded-route[[:space:]]+chain.*B2B-HC-ARC$' ||
+    fail 'Generated name did not reuse the short ID across relay ports'
+sh ctl user link renamed chain | grep -Fq '@192.0.2.51:443?sni=exit.example.com#B2B-HC-ARC' ||
+    fail 'Profile did not use the generated name'
+grep -Fq '#B2B-HC-ARC' clients/renamed/share-link-route-chain.txt ||
+    fail 'Node ID change did not refresh exports'
+reject route node-label exit:local Master ARC
+sh ctl route node-label exit:remote 'Archive exit'
+sh ctl user link renamed chain | grep -Fq '#B2B-HC-ARC' || fail 'Renaming removed the short ID'
+sh ctl user subscription renamed > "$work/subscription-with-node-ids"
+cmp "$work/subscription-before" "$work/subscription-with-node-ids" || fail 'Node IDs changed the subscription URL'
+sh ctl route node-label exit:remote 'Archive exit' ''
+sh ctl user link renamed chain | grep -Fq '#%43%68%61%69%6E' || fail 'Clearing the short ID did not restore the route name'
+
 cat > "$work/bin/curl" <<'SH'
 #!/bin/sh
 case "$*" in

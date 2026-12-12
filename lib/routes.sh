@@ -34,6 +34,13 @@ routes_load() {
                     if (login[i] !~ /^u[0-9a-f]+$/ || length(login[i])!=17 || seen_login[NR,login[i]]++) exit 1
                 next
             }
+            /^# node-id / {
+                key=$3; code=$4
+                if (NF!=4 || key !~ /^(exit:[a-z][a-z0-9-]*|relay:[0-9.]+)$/ ||
+                    code !~ /^[A-Z0-9]+$/ || length(code)<2 || length(code)>4 ||
+                    node_ids[key]++ || codes[code]++) exit 1
+                next
+            }
             /^# node-label / {
                 key=$3
                 if (NF<4 || key !~ /^(exit:[a-z][a-z0-9-]*|relay:[0-9.]+:[0-9]+)$/ || node_labels[key]++) exit 1
@@ -130,7 +137,55 @@ routes_load() {
         /^# node-label / {
             key=$3; sub(/^# node-label [^ ]+ +/, ""); printf "%s\t%s\n",key,$0
         }' "$route_file")
+    node_ids=$(awk '/^# node-id / {printf "%s\t%s\n",$3,$4}' "$route_file")
+    coded_routes=
+    if [ -n "$node_ids" ]; then coded_routes=$(routes_coded_names); fi
+}
 
+routes_coded_names() {
+    printf '%s\n' '@ids' "$node_ids" '@remote' "$relay_exits" "$exit_routes" '@routes' "$routes" |
+        awk '
+        function add(id, exitnode, count,    i, host, port, key) {
+            destination[id] = code["exit:" exitnode]
+            if (destination[id] == "") return
+            signature[id] = exitnode
+            for (i=1; i<=count; i++) {
+                split($(i+1), endpoint, ":")
+                host=endpoint[1]; port=endpoint[2]
+                key="relay:" host
+                if (!(key in code)) return
+                signature[id] = signature[id] "," host
+                hops[id,i] = code[key]
+                ports[id,i] = port
+            }
+            depth[id] = count
+        }
+        /^@/ {section=$0; next}
+        NF && section=="@ids" {code[$1]=$2}
+        NF && section=="@remote" {remote[$1]=$2}
+        NF && section=="@routes" {add($1, ($1 in remote) ? remote[$1] : "local", NF-1)}
+        END {
+            add("direct","local",0)
+            for (id in remote) if (!(id in signature)) add(id,remote[id],0)
+            for (id in depth) for (other in depth) {
+                if (id==other || signature[id]!=signature[other]) continue
+                for (i=1; i<=depth[id]; i++) if (ports[id,i]!=ports[other,i]) {
+                    distinguish[id,i]=1; break
+                }
+            }
+            for (id in depth) {
+                n=depth[id]; caption=n ? "" : "Direct"; profile=caption
+                for (i=1; i<=n; i++) {
+                    part=hops[id,i]
+                    suffix=distinguish[id,i] ? ports[id,i] : ""
+                    profile=profile (i>1 ? "-" : "") part (suffix ? "-" suffix : "")
+                    if (n>4 && i==2) caption=caption " › … +" (n-2)
+                    if (n<=4 || i==1 || i==n)
+                        caption=caption (i>1 ? " › " : "") part (suffix ? ":" suffix : "")
+                }
+                printf "%s\t%s › %s\t%s-%s\n",id,caption,destination[id],profile,destination[id]
+            }
+        }' | LC_ALL=C sort
 }
 
 routes_topology() {
@@ -142,6 +197,8 @@ routes_topology() {
     if [ -n "$exit_routes" ]; then printf '%s\n' "$exit_routes" | awk '{printf "@exit-route\t%s\t%s\t%s\n",$1,$2,$3}'; fi
     if [ -n "$relay_exits" ]; then printf '%s\n' "$relay_exits" | awk '{printf "@relay-exit\t%s\t%s\t%s\n",$1,$2,$3}'; fi
     if [ -n "$node_labels" ]; then printf '%s\n' "$node_labels" | awk '{print "@node-label\t" $0}'; fi
+    if [ -n "$node_ids" ]; then printf '%s\n' "$node_ids" | awk '{print "@node-id\t" $0}'; fi
+    if [ -n "$coded_routes" ]; then printf '%s\n' "$coded_routes" | awk '{print "@coded-route\t" $0}'; fi
 }
 
 routes_reconnect() {
@@ -239,6 +296,11 @@ exit_route_granted() {
 }
 
 exit_route_links() {
+    exit_code=$(route_profile_code "$1")
+    if [ -n "$exit_code" ]; then
+        printf 'naive+https://%s:%s@%s:443#%s\n' "$login" "$secret" "$2" "$exit_code"
+        return
+    fi
     exit_fragment=$(route_label_fragment "$1")
     exit_fragment=${exit_fragment:-$1}
     printf 'naive+https://%s:%s@%s:443#%s%%20NaiveProxy\n' "$login" "$secret" "$2" "$exit_fragment"
@@ -253,7 +315,15 @@ route_display_label() {
     printf '%s\n' "$route_labels" | awk -F '\t' -v id="$1" '$1==id {print $2; exit}'
 }
 
+route_profile_code() {
+    if [ -n "$coded_routes" ]; then
+        printf '%s\n' "$coded_routes" | awk -F '\t' -v id="$1" '$1==id {print $3; exit}'
+    fi
+}
+
 route_label_fragment() {
+    code_label=$(route_profile_code "$1")
+    if [ -n "$code_label" ]; then printf '%s' "$code_label"; return; fi
     [ -n "$route_labels" ] || return 0
     label=$(route_display_label "$1")
     [ -n "$label" ] || return 0
@@ -299,12 +369,31 @@ route_command() {
         printf '%s\n' "$id" | grep -Eq '^(exit:[a-z][a-z0-9-]{0,62}|relay:[0-9.]+:[0-9]{1,5})$' ||
             die 'Invalid node ID'
         case "$id" in *[!a-z0-9.:-]*) die 'Invalid node ID' ;; esac
+        node_key=$id
+        case "$id" in relay:*) node_key=${id%:*} ;; esac
+        old_code=$(printf '%s\n' "$node_ids" | awk -v key="$node_key" '$1==key {print $2; exit}')
+        if [ "$#" -eq 1 ] && [ -n "$1" ]; then
+            printf '%s\n' "$1" | grep -Eq '^[A-Z0-9]{2,4}$' || die 'Use 2–4 uppercase letters or digits for the node ID'
+            if printf '%s\n' "$node_ids" | awk -v key="$node_key" -v code="$1" '$1!=key && $2==code {found=1} END {exit !found}'; then
+                die 'This node ID is already in use'
+            fi
+        fi
         route_candidate=$(mktemp "$ROOT/.state/routes.XXXXXX")
-        awk -v key="$id" '!($1=="#" && $2=="node-label" && $3==key)' "$route_file" > "$route_candidate"
+        awk -v key="$id" -v node="$node_key" -v edit_id="$#" '
+            $1=="#" && $2=="node-label" && $3==key {next}
+            edit_id && $1=="#" && $2=="node-id" && $3==node {next}
+            {print}' "$route_file" > "$route_candidate"
         printf '# node-label %s %s\n' "$id" "$new_label" >> "$route_candidate"
+        if [ "$#" -eq 1 ] && [ -n "$1" ]; then printf '# node-id %s %s\n' "$node_key" "$1" >> "$route_candidate"; fi
         routes_load "$route_candidate"
+        if [ "$(id -u)" = 0 ]; then chown --reference=.state/users "$route_candidate"; fi
+        if [ "$#" -eq 1 ] && [ "$1" != "$old_code" ]; then
+            route_exports_dirty=true
+            users_generate .state/users
+        fi
         mv "$route_candidate" .state/routes.conf
         route_candidate=
+        route_exports_dirty=false
         return
     fi
 

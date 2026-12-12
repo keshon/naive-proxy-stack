@@ -548,7 +548,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
       actions.replaceChildren();
       return;
     }
-    const rename = `<button type="button" data-node-rename="${escape(selected)}" data-node-name="${escape(node.name)}">Rename server</button>`;
+    const rename = `<button type="button" data-node-rename="${escape(selected)}" data-node-name="${escape(node.name)}">Edit node</button>`;
     let primary = '';
     let secondary = rename;
     if (node.type === 'Relay') {

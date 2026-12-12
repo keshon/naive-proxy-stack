@@ -52,6 +52,25 @@ copied command sets up a transparent relay.
 The graph shows saved configuration. Managed exits accept direct routes.
 Relay paths terminate at the stack exit.
 
+
+### Short node IDs
+
+Open a relay or exit in Setup and choose **Edit node**. The optional **ID**
+accepts 2–4 letters or digits and must be unique. A relay uses the same ID for
+all its listener ports at one IP.
+
+Once every node in a route has a short ID, the graph uses those IDs in hop
+order and exported profiles use a hyphenated name such as `B2B-HC-ARC`.
+Where chains differ only in ports, OREM adds the first distinguishing port.
+The full path remains available in the route drawer. Clearing an ID restores
+the saved display names for routes through that node. Route identifiers,
+credentials and subscription URLs stay the same. Refresh the existing
+subscription to pick up new profile names.
+
+The CLI accepts the same optional field with
+`sh ctl route node-label NODE "Node name" CODE`. Omit `CODE` to keep the current
+ID, or pass an empty argument to clear it.
+
 ## Allowed routes
 
 With [authenticated route ingress](relays.md#authenticated-transport)

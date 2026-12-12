@@ -230,8 +230,9 @@ func (p *panel) saveManagedRelay(w http.ResponseWriter, ctx context.Context, act
 
 func (p *panel) renameNode(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		ID    string `json:"id"`
-		Label string `json:"label"`
+		ID    string  `json:"id"`
+		Label string  `json:"label"`
+		Code  *string `json:"code"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	err := decoder.Decode(&input)
@@ -241,7 +242,11 @@ func (p *panel) renameNode(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Enter a valid node name.", http.StatusBadRequest)
 		return
 	}
-	p.writeRoute(w, []string{"route", "node-label", input.ID, label})
+	args := []string{"route", "node-label", input.ID, label}
+	if input.Code != nil {
+		args = append(args, strings.ToUpper(strings.TrimSpace(*input.Code)))
+	}
+	p.writeRoute(w, args)
 }
 
 func (p *panel) writeRoute(w http.ResponseWriter, args []string) {

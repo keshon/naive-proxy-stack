@@ -16,18 +16,25 @@ type setupRoute struct {
 	Host   string   `json:"host,omitempty"`
 }
 
+type codedRouteName struct {
+	Caption string `json:"caption"`
+	Profile string `json:"profile"`
+}
+
 type stackTopology struct {
-	Exit                  string            `json:"exit"`
-	Relay                 string            `json:"relay"`
-	Ingress               string            `json:"ingress"`
-	Routes                []setupRoute      `json:"routes"`
-	Labels                map[string]string `json:"labels,omitempty"`
-	NodeLabels            map[string]string `json:"nodeLabels,omitempty"`
-	Enrollment            *relayEnrollment  `json:"enrollment,omitempty"`
-	Nodes                 []setupNode       `json:"nodes"`
-	NodeRegistration      bool              `json:"nodeRegistration"`
-	NodeStatusUnavailable bool              `json:"nodeStatusUnavailable,omitempty"`
-	Revision              string            `json:"-"`
+	Exit                  string                    `json:"exit"`
+	Relay                 string                    `json:"relay"`
+	Ingress               string                    `json:"ingress"`
+	Routes                []setupRoute              `json:"routes"`
+	Labels                map[string]string         `json:"labels,omitempty"`
+	NodeLabels            map[string]string         `json:"nodeLabels,omitempty"`
+	NodeIDs               map[string]string         `json:"nodeIDs,omitempty"`
+	CodedRoutes           map[string]codedRouteName `json:"codedRoutes,omitempty"`
+	Enrollment            *relayEnrollment          `json:"enrollment,omitempty"`
+	Nodes                 []setupNode               `json:"nodes"`
+	NodeRegistration      bool                      `json:"nodeRegistration"`
+	NodeStatusUnavailable bool                      `json:"nodeStatusUnavailable,omitempty"`
+	Revision              string                    `json:"-"`
 }
 
 type setupNode struct {
@@ -112,6 +119,8 @@ func (p *panel) readTopology(ctx context.Context) (stackTopology, error) {
 	routes := make([]setupRoute, 0, len(lines)-1)
 	labels := make(map[string]string)
 	nodeLabels := make(map[string]string)
+	nodeIDs := make(map[string]string)
+	codedRoutes := make(map[string]codedRouteName)
 	relayExits := make(map[string][2]string)
 	for _, line := range lines[1:] {
 		if strings.HasPrefix(line, "@relay-exit\t") {
@@ -128,6 +137,22 @@ func (p *panel) readTopology(ctx context.Context) (stackTopology, error) {
 				return stackTopology{}, errors.New("unexpected exit route")
 			}
 			routes = append(routes, setupRoute{ID: record[1], Hops: []string{}, ExitID: record[2], Host: record[3]})
+			continue
+		}
+		if strings.HasPrefix(line, "@node-id\t") {
+			record := strings.Split(line, "\t")
+			if len(record) != 3 {
+				return stackTopology{}, errors.New("unexpected short node ID")
+			}
+			nodeIDs[record[1]] = record[2]
+			continue
+		}
+		if strings.HasPrefix(line, "@coded-route\t") {
+			record := strings.Split(line, "\t")
+			if len(record) != 4 {
+				return stackTopology{}, errors.New("unexpected generated route name")
+			}
+			codedRoutes[record[1]] = codedRouteName{Caption: record[2], Profile: record[3]}
 			continue
 		}
 		if strings.HasPrefix(line, "@node-label\t") {
@@ -160,7 +185,7 @@ func (p *panel) readTopology(ctx context.Context) (stackTopology, error) {
 
 	return stackTopology{
 		Exit: fields[0], Relay: fields[1], Ingress: fields[2],
-		Routes: routes, Labels: labels, NodeLabels: nodeLabels, Enrollment: p.enrollment,
+		Routes: routes, Labels: labels, NodeLabels: nodeLabels, NodeIDs: nodeIDs, CodedRoutes: codedRoutes, Enrollment: p.enrollment,
 		Revision: fmt.Sprintf("%x", sha256.Sum256(output)),
 	}, nil
 }

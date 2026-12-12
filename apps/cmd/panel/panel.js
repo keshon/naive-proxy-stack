@@ -56,7 +56,7 @@ const api = {
   saveRoute: draft => request('setup/routes', draft),
   managedListener: (node, action, draft) => request('setup/relays/' + encodeURIComponent(node) + '/listener/' + action, draft),
   reconnect: (action, draft) => request('setup/reconnect/' + action, draft),
-  renameNode: (id, label) => request('setup/node-label', { id, label }),
+  renameNode: (id, label, code) => request('setup/node-label', { id, label, code }),
   inviteRelay: (route, exitId) => request('setup/relay-invitations/' + encodeURIComponent(route), { exitId }),
   setUserRoutes: (name, policy) => change(userPath(name) + '/routes', policy),
   create: name => change('users', { name }),
@@ -123,7 +123,7 @@ const display = {
     : name,
   route: route => streamerMode
     ? exampleValue('route', route.id, i => 'Route ' + (i + 1) + ' · ' + exampleSites[i % exampleSites.length])
-    : route.label,
+    : route.caption ?? route.label,
   private: () => streamerMode,
   endpoint(value) {
     if (!streamerMode || !value) return value;
@@ -366,22 +366,61 @@ $('#exit-form').addEventListener('submit', async event => {
 });
 
 const routeLabel = (id, labels = {}) => Object.hasOwn(labels, id) ? labels[id] : id === 'relay' ? 'Two-hop' : id === 'direct' ? 'Direct' : id;
-const configuredRoutes = ({ routes, labels }) => [{ id: 'direct', hops: [], exitId: 'local' }, ...routes].map(route => ({ ...route, label: routeLabel(route.id, labels) }));
+const configuredRoutes = ({ routes, labels, codedRoutes }) => [{ id: 'direct', hops: [], exitId: 'local' }, ...routes].map(route => ({
+  ...route, label: routeLabel(route.id, labels),
+  caption: codedRoutes?.[route.id]?.caption, profileLabel: codedRoutes?.[route.id]?.profile,
+}));
 
-async function renameNode(key, name) {
-  const label = await ask({
-    title: 'Rename node', field: 'Node name', value: name, ok: 'Save',
-    validate: value => value ? '' : 'Enter a node name.',
-  });
-  if (!label || label === name) return;
-  try {
-    await api.renameNode(key, label);
-    await showView('setup');
-    toast('Node renamed');
-  } catch (error) {
-    toast(error.message);
-  }
+const nodeEditDialog = $('#node-edit-dialog');
+const nodeEditName = $('#node-edit-name');
+const nodeEditCode = $('#node-edit-code');
+const nodeEditError = $('#node-edit-error');
+let editedNode;
+const nodeCodeKey = key => key.startsWith('relay:') ? key.slice(0, key.lastIndexOf(':')) : key;
+
+function renameNode(key, name) {
+  editedNode = key;
+  nodeEditName.value = name;
+  nodeEditCode.value = setupConfig?.nodeIDs?.[nodeCodeKey(key)] ?? '';
+  nodeEditName.removeAttribute('aria-invalid');
+  nodeEditCode.removeAttribute('aria-invalid');
+  nodeEditError.textContent = '';
+  nodeEditDialog.showModal();
+  nodeEditName.focus();
 }
+
+$('#node-edit-cancel').addEventListener('click', () => nodeEditDialog.close());
+$('#node-edit-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const key = editedNode;
+  const label = nodeEditName.value.trim();
+  const code = nodeEditCode.value.trim().toUpperCase();
+  const duplicate = code && Object.entries(setupConfig?.nodeIDs ?? {}).some(([id, value]) => id !== nodeCodeKey(key) && value === code);
+  const error = !label ? 'Enter a node name.' : code && !/^[A-Z0-9]{2,4}$/.test(code)
+    ? 'Use 2–4 letters or digits for the ID.' : duplicate ? 'This node ID is already in use.' : '';
+  nodeEditName.removeAttribute('aria-invalid');
+  nodeEditCode.removeAttribute('aria-invalid');
+  nodeEditError.textContent = error;
+  if (error) {
+    const field = label ? nodeEditCode : nodeEditName;
+    field.setAttribute('aria-invalid', 'true');
+    field.focus();
+    return;
+  }
+  const save = $('#node-edit-save');
+  save.disabled = true;
+  try {
+    await api.renameNode(key, label, code);
+    nodeEditDialog.close();
+    await showView('setup');
+    toast('Node updated');
+  } catch (error) {
+    if (nodeEditDialog.open) nodeEditError.textContent = error.message;
+    else toast(error.message);
+  } finally {
+    save.disabled = false;
+  }
+});
 
 const exitRouteDialog = $('#exit-route-dialog');
 function openExitRoute(id) {
@@ -1334,8 +1373,8 @@ async function pickProfile(user, subscription = false) {
 
     const profiles = configuredRoutes(config)
       .filter(({ id, host }) => !host && (!user.routes || user.routes.includes(id)))
-      .map(({ id, label, hops }) => ({
-        protocol: 'NaïveProxy', label, endpoint: hops[0] ?? config.exit + ':443',
+      .map(({ id, label, profileLabel, hops }) => ({
+        protocol: 'NaïveProxy', label: profileLabel ?? label, endpoint: hops[0] ?? config.exit + ':443',
         getLink: () => api.link(user.name, id),
       }));
     const remoteRoutes = new Map(configuredRoutes(config).filter(route => route.host && !route.hops.length).map(route => [route.host, route]));
@@ -1345,7 +1384,7 @@ async function pickProfile(user, subscription = false) {
       const remote = remoteRoutes.get(url.hostname) ?? remoteEntries.get(url.hostname + ':' + (url.port || '443'));
       if (!remote) continue;
       profiles.push({
-        protocol: 'NaïveProxy', label: remote.label,
+        protocol: 'NaïveProxy', label: remote.profileLabel ?? remote.label,
         endpoint, getLink: () => Promise.resolve({ link }),
       });
     }
