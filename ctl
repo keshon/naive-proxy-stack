@@ -197,6 +197,7 @@ docker_required() {
 compose() {
     if [ "$TRAEFIK_MODE" = bundled ]; then set -- --profile bundled "$@"; fi
     if [ "${STACK_PANEL:-off}" = on ]; then set -- --profile panel "$@"; fi
+    # Prepend layers so local overrides apply after the enrollment defaults.
     if [ -f "$ROOT/compose.override.yaml" ]; then
         set -- -f "$ROOT/compose.override.yaml" "$@"
     fi

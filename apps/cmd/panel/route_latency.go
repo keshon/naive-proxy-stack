@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
 func (p *panel) routeLatency(w http.ResponseWriter, r *http.Request) {
@@ -42,11 +44,11 @@ func (p *panel) probeProfile(ctx context.Context, route string) (string, error) 
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	for row := range strings.SplitSeq(string(registry), "\n") {
-		fields := strings.SplitN(row, ":", 7)
-		if len(fields) < 4 || fields[3] != "enabled" || !username.MatchString(fields[0]) {
+		account := stackstate.ParseAccount(row)
+		if account.Status != "enabled" || !username.MatchString(account.Name) {
 			continue
 		}
-		link, err := p.ctlCommand(ctx, "user", "link", fields[0], route).Output()
+		link, err := p.ctlCommand(ctx, "user", "link", account.Name, route).Output()
 		if err == nil {
 			return strings.TrimSpace(string(link)), nil
 		}

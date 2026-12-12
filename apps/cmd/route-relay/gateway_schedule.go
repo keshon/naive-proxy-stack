@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/alerts"
 	"github.com/keshon/orem/apps/internal/enrollment"
 )
 
@@ -38,7 +39,7 @@ func runGatewayRenewal(cert, key string, signer signerFiles, name string, lifeti
 	}
 	report := func(ctx context.Context, failure error) {
 		log.Printf("gateway renewal check: %v", failure)
-		err := sendRenewalAlert(ctx, "NaiveProxy gateway renewal or CA rotation check failed\n"+failure.Error())
+		err := alerts.Send(ctx, "NaiveProxy gateway renewal or CA rotation check failed\n"+failure.Error())
 		if err != nil {
 			log.Printf("renewal notification: %v", err)
 		}
@@ -99,7 +100,7 @@ func reportRelayCertificates(ctx context.Context, store enrollment.Store, dir st
 		return
 	}
 	log.Print(message)
-	err := sendRenewalAlert(ctx, message)
+	err := alerts.Send(ctx, message)
 	if err != nil {
 		log.Printf("relay certificate notification: %v", err)
 		return

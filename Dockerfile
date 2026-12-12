@@ -9,6 +9,7 @@ FROM golang:1.26-alpine AS auth-builder
 WORKDIR /src
 COPY apps/go.mod ./
 COPY apps/cmd/authorizer ./cmd/authorizer
+COPY apps/internal/stackstate ./internal/stackstate
 COPY apps/internal/enrollment ./internal/enrollment
 COPY apps/internal/nodepolicy ./internal/nodepolicy
 RUN CGO_ENABLED=0 go build -trimpath -o /naive-auth ./cmd/authorizer
@@ -21,6 +22,7 @@ FROM golang:1.26-alpine AS route-relay-builder
 WORKDIR /src
 COPY apps/go.mod ./
 COPY apps/cmd/route-relay ./cmd/route-relay
+COPY apps/internal/alerts ./internal/alerts
 COPY apps/internal/enrollment ./internal/enrollment
 COPY apps/internal/nodepolicy ./internal/nodepolicy
 RUN CGO_ENABLED=0 go build -trimpath -o /route-relay ./cmd/route-relay
@@ -34,6 +36,7 @@ FROM golang:1.26-alpine AS panel-builder
 WORKDIR /src
 COPY apps/go.mod ./
 COPY apps/cmd/panel ./cmd/panel
+COPY apps/internal/stackstate ./internal/stackstate
 COPY apps/internal/enrollment ./internal/enrollment
 COPY apps/internal/nodepolicy ./internal/nodepolicy
 RUN CGO_ENABLED=0 go build -trimpath -o /naive-panel ./cmd/panel

@@ -22,7 +22,8 @@ starts Caddy and Traefik and creates the first account, `default`.
 
 - [Running OREM](docs/running.md) covers configuration, user management, updates and recovery.
 - [Web panel](docs/users-panel.md) covers Setup, route access and subscriptions.
-- [Relay deployment](relay/README.md) covers relay enrollment and chained routes.
+- [Managed nodes](docs/exit-nodes.md) covers registering relays and exits.
+- [Relay deployment](docs/relays.md) covers relay enrollment, chained routes and certificate renewal.
 - [Clients](docs/clients.md) covers desktop and Android setup.
 - [Decoy site](docs/decoy-site.md) covers hosting a public page on the same hostname.
 - [Architecture](docs/architecture.md) and [development](docs/conventions.md) cover how the stack works and how to change it.

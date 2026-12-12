@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
 var topologyNodeID = regexp.MustCompile(`^(exit:[a-z][a-z0-9-]{0,62}|relay:[0-9.]+:[0-9]{1,5})$`)
@@ -304,8 +306,7 @@ func parseExitRoutes(config string) (map[string]exitRoute, error) {
 	routes := make(map[string]exitRoute)
 	relays := make(map[string][]string)
 	members := make(map[string]string)
-	for _, line := range strings.Split(config, "\n") {
-		entry := strings.Fields(line)
+	for entry := range stackstate.RouteRows(config) {
 		if len(entry) < 2 || entry[0] != "#" {
 			continue
 		}

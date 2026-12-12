@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/keshon/orem/apps/internal/nodepolicy"
+	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
 var exitID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
@@ -439,9 +440,9 @@ func (p *exitPolicies) load(id string) (registeredExit, error) {
 func usernamesForExit(registry string, names []string) []string {
 	var logins []string
 	for _, row := range strings.Split(registry, "\n") {
-		fields := strings.Split(row, ":")
-		if len(fields) >= 3 && slices.Contains(names, fields[0]) {
-			logins = append(logins, fields[1])
+		account := stackstate.ParseAccount(row)
+		if account.FieldCount >= 3 && slices.Contains(names, account.Name) {
+			logins = append(logins, account.Login)
 		}
 	}
 	return logins
@@ -450,8 +451,8 @@ func usernamesForExit(registry string, names []string) []string {
 func filterExitRegistry(registry string, logins []string) string {
 	var rows []string
 	for _, row := range strings.Split(registry, "\n") {
-		fields := strings.Split(row, ":")
-		if len(fields) >= 3 && slices.Contains(logins, fields[1]) {
+		account := stackstate.ParseAccount(row)
+		if account.FieldCount >= 3 && slices.Contains(logins, account.Login) {
 			rows = append(rows, row+"\n")
 		}
 	}

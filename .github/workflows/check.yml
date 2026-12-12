@@ -26,6 +26,10 @@ jobs:
         run: |
           go test ./...
           go vet ./...
+      - name: Check generated panel preview
+        run: |
+          python3 docs/uikit/sync-panel-preview.py
+          git diff --exit-code -- docs/uikit/orem.html
       - name: Generate test configuration
         run: NAIVE_DOMAIN=notes.example.com ACME_EMAIL=test@example.com sh ctl generate
       - name: Render both Compose modes

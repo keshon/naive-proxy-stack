@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-//go:embed index.html orem.svg orem.svg not-found.html panel.css interaction.css panel.js relay-command.js topology.css topology-camera.js topology.js
+//go:embed index.html orem.svg not-found.html panel.css interaction.css panel.js relay-command.js topology.css topology-camera.js topology.js
 var assets embed.FS
 
 const commandTimeout = 30 * time.Second

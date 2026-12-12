@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/keshon/orem/apps/internal/alerts"
 	"github.com/keshon/orem/apps/internal/enrollment"
 )
 
@@ -65,7 +66,7 @@ func main() {
 		if os.Getenv("SMTP_URL") == "" && os.Getenv("TELEGRAM_TOKEN") == "" {
 			log.Fatal("no renewal alert channels configured")
 		}
-		err := sendRenewalAlert(context.Background(), "NaiveProxy gateway renewal test")
+		err := alerts.Send(context.Background(), "NaiveProxy gateway renewal test")
 		if err != nil {
 			log.Fatal(err)
 		}

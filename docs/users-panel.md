@@ -45,7 +45,7 @@ Direct changes its displayed name. In the route review, expand a relay and selec
 and, for Traefik, the TLS hostname, Docker network and entrypoint. **Copy relay
 command** copies the displayed command for that host. Run the commands
 starting with the relay closest to the exit. Saving in the panel records the
-route separately. With [one-command enrollment](../relay/README.md#one-command-enrollment)
+route separately. With [one-command enrollment](relays.md#one-command-enrollment)
 configured, generate a first-hop invitation before copying the command. Saving
 checks the enrolled entry before publishing it. Without enrollment, the
 copied command sets up a transparent relay.
@@ -54,12 +54,12 @@ Relay paths terminate at the stack exit.
 
 ## Allowed routes
 
-With [authenticated route ingress](../relay/README.md#authenticated-transport)
+With [authenticated route ingress](relays.md#authenticated-transport)
 enabled, **Allowed routes** in the user's menu controls both connection access
 and which profiles appear in that user's picker and subscription. **Allow all
 configured routes** includes future routes. A selected list keeps its route
 IDs across name changes. Open streams can drain after a route is removed,
-while new streams through that route are denied. See [relay deployment](../relay/README.md#authenticated-transport)
+while new streams through that route are denied. See [relay deployment](relays.md#authenticated-transport)
 for ingress setup and the matching CLI commands.
 
 ## Replace a proxy password

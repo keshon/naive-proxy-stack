@@ -191,6 +191,11 @@ COMPOSE_FILE=unrelated.yaml sh ctl status >/dev/null
 grep -Fq -- "-f $(pwd)/compose.yaml -f $(pwd)/compose.override.yaml" "$DOCKER_CALLS" ||
     fail 'ctl ignored the local Compose override'
 
+: > "$DOCKER_CALLS"
+STACK_PANEL=on STACK_ENROLLMENT=on sh ctl status >/dev/null
+grep -Fq -- "-f $(pwd)/compose.yaml -f $(pwd)/deploy/exit/enrollment.compose.yaml --profile enrollment -f $(pwd)/compose.override.yaml" "$DOCKER_CALLS" ||
+    fail 'Enrollment must apply before the local Compose override'
+
 sh ctl user link mom direct > "$work/direct-before"
 printf '%s\n' 'entry-b 192.0.2.20' 'chain 192.0.2.30 192.0.2.20' > routes.conf
 sh ctl client >/dev/null

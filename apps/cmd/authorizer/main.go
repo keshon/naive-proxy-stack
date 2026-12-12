@@ -19,6 +19,7 @@ import (
 
 	"github.com/keshon/orem/apps/internal/enrollment"
 	"github.com/keshon/orem/apps/internal/nodepolicy"
+	"github.com/keshon/orem/apps/internal/stackstate"
 )
 
 var registryCredentials = regexp.MustCompile(`^u[0-9a-f]{16}:[0-9a-f]{64}$`)
@@ -93,8 +94,7 @@ func (a authorizer) publishedRoute(route string) bool {
 	if err != nil {
 		return false
 	}
-	for line := range strings.SplitSeq(string(data), "\n") {
-		fields := strings.Fields(line)
+	for fields := range stackstate.RouteRows(string(data)) {
 		if len(fields) > 1 && fields[0] == route {
 			return true
 		}
@@ -210,27 +210,27 @@ func authorizeRegistry(registry io.Reader, credentials []byte, route string) (bo
 	matched := 0
 	active := false
 	for scanner.Scan() {
-		fields := strings.Split(scanner.Text(), ":")
+		account := stackstate.ParseAccount(scanner.Text())
 		switch {
-		case len(fields) == 3:
-		case (len(fields) >= 5 && len(fields) <= 7) && fields[3] == "enabled":
-		case (len(fields) >= 5 && len(fields) <= 7) && fields[3] == "disabled":
+		case account.FieldCount == 3:
+		case (account.FieldCount >= 5 && account.FieldCount <= 7) && account.Status == "enabled":
+		case (account.FieldCount >= 5 && account.FieldCount <= 7) && account.Status == "disabled":
 			continue
 		default:
 			return false, errors.New("invalid registry row")
 		}
 
-		saved := fields[1] + ":" + fields[2]
+		saved := account.Login + ":" + account.Password
 		if !registryCredentials.MatchString(saved) {
 			return false, errors.New("invalid registry credentials")
 		}
 		active = true
 		routeAllowed := true
-		if len(fields) == 7 {
-			if !registryRoutes.MatchString(fields[6]) {
+		if account.FieldCount == 7 {
+			if !registryRoutes.MatchString(account.Routes) {
 				return false, errors.New("invalid registry route policy")
 			}
-			routeAllowed = slices.Contains(strings.Split(fields[6], ","), route)
+			routeAllowed = slices.Contains(strings.Split(account.Routes, ","), route)
 		}
 		if routeAllowed {
 			matched |= subtle.ConstantTimeCompare(credentials, []byte(saved))

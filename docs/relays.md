@@ -1,4 +1,6 @@
-# TCP entry relay
+# Relay deployment
+
+See [managed nodes](exit-nodes.md) for node registration from Setup.
 
 The relay uses the entry VPS's existing Traefik Docker provider and external
 proxy network. An exact HostSNI rule on the HTTPS entrypoint forwards encrypted
@@ -6,7 +8,7 @@ TCP to the exit VPS. The exit handles TLS, the public website, authentication,
 and UDP over TCP. Keep the existing proxy hostname's DNS pointed at the exit
 for direct profiles and certificate renewal.
 
-Copy this directory to the entry VPS and copy `.env.example` to `.env`.
+Copy the [relay directory](../deploy/relay/) to the entry VPS. In that directory, copy `.env.example` to `.env`.
 Set `NAIVE_DOMAIN` to the exit's TLS hostname and `NAIVE_UPSTREAM` to the exit's
 address and port. Match `PROXY_NETWORK` and `HTTPS_ENTRYPOINT` to the entry's
 Traefik configuration. Use a hostname that has no conflicting route on the entry.
@@ -24,12 +26,12 @@ temporary relay. Run `docker compose down` in this directory to remove the
 relay and its Traefik route.
 
 Set `RELAY_ADDRESS` on the exit stack to generate
-[optional relay links](../docs/clients.md#optional-two-hop-profile).
+[optional relay links](clients.md#optional-two-hop-profile).
 
 For a chained route, point `NAIVE_UPSTREAM` to the next relay's reachable
 listener. Keep each relay's TLS routing configured for the exit hostname.
 Only the final endpoint terminates TLS. Use one upstream per listener and
-document the path in the exit's [named routes](../docs/running.md#named-routes).
+document the path in the exit's [named routes](running.md#named-routes).
 
 ## Authenticated transport
 

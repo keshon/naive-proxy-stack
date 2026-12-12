@@ -32,7 +32,7 @@ flowchart TD
 
 The direct and relay paths terminate public TLS at Caddy. Inside the relay path,
 the private mTLS layer identifies the entry. Only the gateway and entries load
-the private CA trust bundle. See the [CA rotation runbook](../relay/README.md#automatic-private-ca-rotation).
+the private CA trust bundle. See the [CA rotation runbook](relays.md#automatic-private-ca-rotation).
 
 
 Traefik uses a TCP HostSNI router for the configured hostname. It never terminates
@@ -94,11 +94,11 @@ authorization available. An accepted tunnel
 can continue after its credential is disabled or revoked. If the authorizer is
 unreachable, new tunnels fail closed while existing tunnels and the site
 continue. A relay preserves the client TLS stream to the exit. With
-[authenticated ingress](../relay/README.md#authenticated-transport), Caddy
+[authenticated ingress](relays.md#authenticated-transport), Caddy
 assigns the route ID from its listener and the authorizer checks the user's
 grant for that route. There are no
 per-user quotas, expiry dates or device limits.
 
 An IP block affects every protocol sharing that IP. Traefik does not change this
-failure domain. The default deployment provides one endpoint. The [optional TCP relay](../relay/README.md)
+failure domain. The default deployment provides one endpoint. The [optional TCP relay](relays.md)
 adds a second path to the same exit.

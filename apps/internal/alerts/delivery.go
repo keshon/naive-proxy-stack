@@ -1,4 +1,4 @@
-package main
+package alerts
 
 import (
 	"context"
@@ -19,7 +19,7 @@ import (
 
 const deliveryTimeout = 15 * time.Second
 
-func sendRenewalAlert(ctx context.Context, message string) error {
+func Send(ctx context.Context, message string) error {
 	var emailErr, telegramErr error
 	if endpoint := os.Getenv("SMTP_URL"); endpoint != "" {
 		ctx, cancel := context.WithTimeout(ctx, deliveryTimeout)

@@ -1,14 +1,28 @@
 # Development
 
-`compose.yaml` wires the exit services and `Dockerfile` builds the Caddy and
-authorizer images. `deploy/exit/` holds the Caddyfile, UDP-over-TCP configuration
-and starter site. `relay/` is the standalone entry relay deployment.
+| Role | Configuration and assets |
+| --- | --- |
+| Master | `ctl`, root `compose.yaml`, the shared `Dockerfile`, and the enrollment and master policy overlays in `deploy/exit/`. Bundled ingress reads `traefik/dynamic/`. |
+| Managed exit | `deploy/exit/managed/compose.yaml` with the managed Caddyfile and policy agent. It mounts the shared placeholder from `deploy/exit/site/`. |
+| Relay | `apps/cmd/route-relay` runs managed listeners. `deploy/relay/` contains the standalone TCP relay Compose file and HAProxy configuration. See [relay deployment](relays.md). |
+
+`ctl` loads the base Compose file, then the enrollment overlay when enabled,
+then the local `compose.override.yaml` when present. Put host-specific
+overrides in that last file. The shell checks lock down this order.
+
+The production panel HTML owns the markup for the interactive UI kit preview.
+Run `python3 docs/uikit/sync-panel-preview.py` after changing the page or its
+404 template. CI checks the generated preview for drift.
 
 `apps/cmd/panel/` contains the Go panel and its embedded assets. It calls `ctl` for
 account operations. `apps/cmd/authorizer/` checks new tunnels against the registry.
 `lib/users.sh` owns user storage, migration, exports and mutation
-rollback. `ctl` owns setup and commands; it parses `.env` as data and never
+rollback. Go readers share the on-disk account and route record decoder in
+`apps/internal/stackstate/`. Consumers keep their own validation rules.
+`ctl` owns setup and commands; it parses `.env` as data and never
 sources it. Keep new settings in its allowlist and document them in `running.md`.
+The renewal scheduler calls `apps/internal/alerts/` for SMTP and Telegram
+delivery. The route-relay binary still owns the scheduler and its CLI modes.
 
 ## Public examples
 

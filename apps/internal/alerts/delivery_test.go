@@ -1,4 +1,4 @@
-package main
+package alerts
 
 import (
 	"bufio"
@@ -32,7 +32,7 @@ func TestAlertReportsBothChannelFailures(t *testing.T) {
 	t.Setenv("SMTP_FROM", "")
 	t.Setenv("TELEGRAM_TOKEN", "test-token")
 	t.Setenv("TELEGRAM_CHAT_ID", "")
-	err := sendRenewalAlert(context.Background(), "gateway check failed")
+	err := Send(context.Background(), "gateway check failed")
 	if err == nil || !strings.Contains(err.Error(), "SMTP_FROM") || !strings.Contains(err.Error(), "TELEGRAM_CHAT_ID") {
 		t.Fatalf("want independent channel errors, got %v", err)
 	}
