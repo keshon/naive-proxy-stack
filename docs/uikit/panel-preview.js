@@ -197,7 +197,7 @@
       if (!node) return new Response('Unknown node.', { status: 400 });
       const code = inputData.code?.trim().toUpperCase() ?? codes[node];
       if (code && (!namingDemo.validCode.test(code) || Object.entries(codes).some(([id, value]) => id !== node && value === code))) {
-        return new Response('Use a unique ID of 2–4 letters or digits.', { status: 400 });
+        return new Response('Use a unique ID of 2–6 letters or digits.', { status: 400 });
       }
       names[node] = inputData.label;
       codes[node] = code;

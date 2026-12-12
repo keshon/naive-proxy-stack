@@ -135,6 +135,7 @@
                       <p class="inspector-type" id="graph-node-type"></p>
                     </div>
                   </div>
+                  <span class="node-id-chip" id="graph-node-code" hidden></span>
                   <button class="icon-btn graph-icon-ghost" type="button" id="close-graph-node" aria-label="Close node details"></button>
                 </header>
                 <div class="drawer-body bm-scroll" tabindex="0" aria-label="Node connections and routes">
@@ -176,14 +177,15 @@
 <dialog id="node-edit-dialog" aria-labelledby="node-edit-title">
   <form id="node-edit-form" novalidate>
     <h2 id="node-edit-title">Edit node</h2>
-    <div class="route-form-fields">
+    <div class="route-form-fields node-edit-fields">
       <label for="node-edit-name">Node name
         <input id="node-edit-name" maxlength="48" autocomplete="off" required>
       </label>
       <label for="node-edit-code">ID
-        <input id="node-edit-code" placeholder="Optional" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="node-edit-error">
+        <input id="node-edit-code" placeholder="Optional" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="node-edit-hint node-edit-error">
       </label>
     </div>
+    <p class="node-edit-hint" id="node-edit-hint">2–6 letters or digits</p>
     <p class="err" id="node-edit-error" role="alert"></p>
     <div class="dlg-foot">
       <button class="btn" type="button" id="node-edit-cancel">Cancel</button>

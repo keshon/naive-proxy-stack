@@ -356,6 +356,22 @@ button:disabled { cursor: not-allowed; }
   font: 10px var(--mono);
 }
 [data-panel-graph] .node-head { min-height: 35px; }
+.node-id-chip:not([hidden]) {
+  display: inline-flex; flex: none; align-items: center; justify-content: center;
+  min-height: 17px; padding: 1px 5px; border: 1px solid var(--border); border-radius: 5px;
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  color: var(--muted); font: 550 10px/1.2 var(--mono); white-space: nowrap;
+}
+.node-head .node-id-chip { margin-inline-start: auto; }
+.node-head:has(.node-id-chip) .graph-node-heading { flex: 1 1 0; }
+[data-panel-graph] .node-head:has(.node-id-chip) strong {
+  display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#graph-node-code { margin-inline-start: auto; min-height: 22px; padding-inline: 7px; font-size: 11px; }
+#node-edit-dialog .node-edit-fields { grid-template-columns: minmax(0, 1fr) minmax(8ch, 112px); }
+#node-edit-code { font-family: var(--mono); text-transform: uppercase; }
+#node-edit-dialog :is(#node-edit-name, #node-edit-code)[aria-invalid="true"] { border-color: var(--danger); }
+#node-edit-dialog .node-edit-hint { margin: 6px 0 0; color: var(--muted); font-size: 12px; text-align: end; }
 #graph-node-connections:empty { display: none; }
 #graph-node-connections:empty + .impact { border-top: 0; }
 [data-panel-graph] .route-heading {

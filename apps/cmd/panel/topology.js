@@ -1,5 +1,7 @@
 'use strict';
 
+const nodeCodeKey = key => key.startsWith('relay:') ? key.slice(0, key.lastIndexOf(':')) : key;
+
 function nodeEndpoints(node) {
   return node.endpoints ?? (node.address ? [node.address] : ['']);
 }
@@ -8,7 +10,7 @@ function topologyModel(config, routes) {
   const roleLabels = { client: 'Client', relay: 'Relay', exit: 'Exit' };
   const attached = new Set(routes.map(route => 'exit:' + route.exitId));
   const nodes = new Map(config.nodes.map(node => [node.id, {
-    ...node, type: roleLabels[node.role], column: node.role === 'relay' ? 1 : 0, status: node.policy,
+    ...node, code: config.nodeIDs?.[nodeCodeKey(node.id)], type: roleLabels[node.role], column: node.role === 'relay' ? 1 : 0, status: node.policy,
     unattached: node.role === 'exit' && !attached.has(node.id),
   }]));
   const aliases = new Map();
@@ -401,6 +403,7 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
   }
 
   function nodeCard(node, row) {
+    const name = display.node(node.id, node.name, node.type);
     const element = document.createElement('div');
     element.className = 'graph-node';
     element.style.gridArea = `${row} / ${node.column + 1} / span 2`;
@@ -408,7 +411,8 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
       <button class="node-open" type="button" aria-controls="graph-drawer" aria-expanded="false">
         <span class="node-head">
           <span class="node-icon">${icon(glyphs[node.type])}</span>
-          <span class="graph-node-heading"><strong>${escape(display.node(node.id, node.name, node.type))}</strong></span>
+          <span class="graph-node-heading"><strong title="${escape(name)}">${escape(name)}</strong></span>
+          ${node.code && !display.private() ? `<span class="node-id-chip" title="Node ID: ${escape(node.code)}">${escape(node.code)}</span>` : ''}
         </span>
       </button>
         ${node.id === 'device' && graphUsers.length ? graphUsers.map(user => `<button type="button" class="node-endpoint-row graph-user-row"
@@ -516,7 +520,13 @@ function createPanelTopology(root, { escape, icon, configure, loadUserRoutes, on
     if (!selected) return;
 
     const node = graph.nodes.get(selected);
-    $('#graph-node-title').textContent = display.node(node.id, node.name, node.type);
+    const title = $('#graph-node-title');
+    title.textContent = display.node(node.id, node.name, node.type);
+    title.title = title.textContent;
+    const code = $('#graph-node-code');
+    code.hidden = !node.code || display.private();
+    code.textContent = code.hidden ? '' : node.code;
+    code.title = code.hidden ? '' : 'Node ID: ' + node.code;
     $('#graph-node-type').textContent = node.name === node.type ? '' : node.type;
     $('#graph-node-icon').innerHTML = icon(glyphs[node.type]);
     const status = policyStatus(node.status);

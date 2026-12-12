@@ -376,7 +376,6 @@ const nodeEditName = $('#node-edit-name');
 const nodeEditCode = $('#node-edit-code');
 const nodeEditError = $('#node-edit-error');
 let editedNode;
-const nodeCodeKey = key => key.startsWith('relay:') ? key.slice(0, key.lastIndexOf(':')) : key;
 
 function renameNode(key, name) {
   editedNode = key;
@@ -387,6 +386,7 @@ function renameNode(key, name) {
   nodeEditError.textContent = '';
   nodeEditDialog.showModal();
   nodeEditName.focus();
+  nodeEditName.setSelectionRange(0, 0);
 }
 
 $('#node-edit-cancel').addEventListener('click', () => nodeEditDialog.close());
@@ -396,8 +396,8 @@ $('#node-edit-form').addEventListener('submit', async event => {
   const label = nodeEditName.value.trim();
   const code = nodeEditCode.value.trim().toUpperCase();
   const duplicate = code && Object.entries(setupConfig?.nodeIDs ?? {}).some(([id, value]) => id !== nodeCodeKey(key) && value === code);
-  const error = !label ? 'Enter a node name.' : code && !/^[A-Z0-9]{2,4}$/.test(code)
-    ? 'Use 2–4 letters or digits for the ID.' : duplicate ? 'This node ID is already in use.' : '';
+  const error = !label ? 'Enter a node name.' : code && !/^[A-Z0-9]{2,6}$/.test(code)
+    ? 'Use 2–6 letters or digits for the ID.' : duplicate ? 'This node ID is already in use.' : '';
   nodeEditName.removeAttribute('aria-invalid');
   nodeEditCode.removeAttribute('aria-invalid');
   nodeEditError.textContent = error;

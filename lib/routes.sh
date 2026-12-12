@@ -37,7 +37,7 @@ routes_load() {
             /^# node-id / {
                 key=$3; code=$4
                 if (NF!=4 || key !~ /^(exit:[a-z][a-z0-9-]*|relay:[0-9.]+)$/ ||
-                    code !~ /^[A-Z0-9]+$/ || length(code)<2 || length(code)>4 ||
+                    code !~ /^[A-Z0-9]+$/ || length(code)<2 || length(code)>6 ||
                     node_ids[key]++ || codes[code]++) exit 1
                 next
             }
@@ -373,7 +373,7 @@ route_command() {
         case "$id" in relay:*) node_key=${id%:*} ;; esac
         old_code=$(printf '%s\n' "$node_ids" | awk -v key="$node_key" '$1==key {print $2; exit}')
         if [ "$#" -eq 1 ] && [ -n "$1" ]; then
-            printf '%s\n' "$1" | grep -Eq '^[A-Z0-9]{2,4}$' || die 'Use 2–4 uppercase letters or digits for the node ID'
+            printf '%s\n' "$1" | grep -Eq '^[A-Z0-9]{2,6}$' || die 'Use 2–6 uppercase letters or digits for the node ID'
             if printf '%s\n' "$node_ids" | awk -v key="$node_key" -v code="$1" '$1!=key && $2==code {found=1} END {exit !found}'; then
                 die 'This node ID is already in use'
             fi
