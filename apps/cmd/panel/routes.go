@@ -363,13 +363,18 @@ func (route exitRoute) project(registry string, relayCapable bool) string {
 		}
 		login := "," + fields[1] + ","
 		directMember := strings.Contains(logins, login)
-		all := len(fields) < 7 || fields[6] == ""
-		policy := ",,"
+		policy := ""
 		if len(fields) == 7 {
-			policy = "," + fields[6] + ","
+			policy = fields[6]
+		}
+		granted := func(id string, member bool) bool {
+			if policy == "" {
+				return member
+			}
+			return strings.Contains(","+policy+",", ","+id+",")
 		}
 		var grants []string
-		if directMember && (all || strings.Contains(policy, ","+route.ID+",")) {
+		if granted(route.ID, directMember) {
 			grants = append(grants, "direct")
 		}
 		if relayCapable {
@@ -378,7 +383,7 @@ func (route exitRoute) project(registry string, relayCapable bool) string {
 				if scope, explicit := route.RelayMembers[id]; explicit {
 					member = scope == "*" || strings.Contains(","+scope+",", login)
 				}
-				if member && (all || strings.Contains(policy, ","+id+",")) {
+				if granted(id, member) {
 					grants = append(grants, id)
 				}
 			}

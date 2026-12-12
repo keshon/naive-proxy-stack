@@ -259,8 +259,7 @@ route_links() {
     fi
     if [ -n "$exit_routes" ]; then
         while read -r route_id node profile_host route_logins; do
-            route_allowed "$route_id" || continue
-            exit_route_granted "$route_logins" || continue
+            exit_route_granted "$route_id" "$route_logins" || continue
             if [ "${1:-}" = ids ]; then printf "%s\n" "$route_id"; else exit_route_links "$route_id" "$profile_host"; fi
         done <<EOF
 $exit_routes
@@ -278,7 +277,7 @@ EOF
 relay_route_link() {
     relay_link_spec=$(printf '%s\n' "$relay_exits" | awk -v id="$1" '$1==id {print $3, $4; exit}')
     if [ -n "$relay_link_spec" ]; then
-        exit_route_granted "${relay_link_spec#* }" || return 2
+        exit_route_granted "$1" "${relay_link_spec#* }" || return 2
     fi
     if [ "${3:-}" = ids ]; then
         printf '%s\n' "$1"
@@ -290,8 +289,11 @@ relay_route_link() {
 }
 
 exit_route_granted() {
-    [ "$1" != '*' ] || return 0
-    case ",$1," in *",$login,"*) return 0 ;; esac
+    # Explicit account grants are authoritative. For accounts without an
+    # explicit selection, retain the remote route's default membership.
+    if [ -n "$allowed_routes" ]; then route_allowed "$1"; return; fi
+    [ "$2" != '*' ] || return 0
+    case ",$2," in *",$login,"*) return 0 ;; esac
     return 1
 }
 

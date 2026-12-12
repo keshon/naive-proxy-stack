@@ -78,7 +78,9 @@ With [authenticated route ingress](relays.md#authenticated-transport)
 enabled, **Allowed routes** in the user's menu controls both connection access
 and which profiles appear in that user's picker and subscription. **Allow all
 configured routes** includes future routes. A selected list keeps its route
-IDs across name changes. Open streams can drain after a route is removed,
+IDs across name changes. An explicit selection grants those routes on remote
+exits as well. Accounts using **Allow all configured routes** still inherit
+the default membership of each remote route. Open streams can drain after a route is removed,
 while new streams through that route are denied. See [relay deployment](relays.md#authenticated-transport)
 for ingress setup and the matching CLI commands.
 

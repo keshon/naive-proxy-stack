@@ -285,6 +285,20 @@ cmp "$work/subscription-before" "$work/subscription-with-node-ids" || fail 'Node
 sh ctl route node-label exit:remote 'Archive exit' ''
 sh ctl user link renamed chain | grep -Fq '#%43%68%61%69%6E' || fail 'Clearing the short ID did not restore the route name'
 
+# An explicit account selection grants the remote route, even when the
+# account was created after the exit's default membership was configured.
+sh ctl user add afterexit >/dev/null
+reject user link afterexit remote-direct
+ROUTE_ACCESS=on sh ctl user routes afterexit remote-direct
+sh ctl user link afterexit remote-direct | grep -Fq '@exit.example.com:443#' ||
+    fail 'Explicit access did not grant the remote exit'
+sh ctl user available-routes afterexit > "$work/afterexit-routes"
+grep -Fxq remote-direct "$work/afterexit-routes" ||
+    fail 'Available routes omitted the explicit remote exit'
+[ "$(wc -l < "$work/afterexit-routes" | tr -d ' ')" = 1 ] ||
+    fail 'Explicit access exposed an unselected route'
+test -s clients/afterexit/share-link-route-remote-direct.txt || fail 'Explicit grant did not create an export'
+
 cat > "$work/bin/curl" <<'SH'
 #!/bin/sh
 case "$*" in

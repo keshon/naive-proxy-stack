@@ -189,7 +189,7 @@ write_client() {
     done
     if [ -n "$exit_routes" ]; then
         while read -r route_id node profile_host route_logins; do
-            route_allowed "$route_id" && exit_route_granted "$route_logins" || continue
+            exit_route_granted "$route_id" "$route_logins" || continue
             link_tmp=$(mktemp "$target/.link.XXXXXX") || return 1
             exit_route_links "$route_id" "$profile_host" > "$link_tmp" || return 1
             mv "$link_tmp" "$target/share-link-route-$route_id.txt" || return 1
@@ -317,7 +317,7 @@ EOF
                 valid_user_name "$profile_route" || die 'Invalid route ID'
                 spec=$(printf '%s\n' "$exit_routes" | awk -v id="$profile_route" '$1==id {print $3, $4; exit}')
                 if [ -n "$spec" ]; then
-                    exit_route_granted "${spec#* }" || die "Route is not allowed: $profile_route"
+                    exit_route_granted "$profile_route" "${spec#* }" || die "Route is not allowed: $profile_route"
                     exit_route_links "$profile_route" "${spec%% *}"
                     return
                 fi
