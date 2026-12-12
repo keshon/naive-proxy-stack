@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"naive-proxy-stack/internal/enrollment"
+	"github.com/keshon/orven/apps/internal/enrollment"
 )
 
 const relayWarningWindow = 21 * 24 * time.Hour

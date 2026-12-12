@@ -1,6 +1,8 @@
-# NaïveProxy stack
+# ORVEN
 
-Deploy NaïveProxy with Docker Compose, Caddy and Traefik. Traefik passes TLS
+![ORVEN logo](apps/cmd/panel/orven.svg)
+
+ORVEN manages NaïveProxy routes across relays and exits, with a web panel and a command-line tool. Deploy it with Docker Compose, Caddy and Traefik. Traefik passes TLS
 through to Caddy, which serves a public website and an authenticated forward
 proxy on the same hostname. The stack uses HTTP/2 over TCP, with automatic
 Let's Encrypt certificates and private client configuration files.

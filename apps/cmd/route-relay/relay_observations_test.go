@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"naive-proxy-stack/internal/enrollment"
+	"github.com/keshon/orven/apps/internal/enrollment"
 )
 
 func TestRelayCertificateWarningTracksRegisteredKeyAndPresentedLeaf(t *testing.T) {

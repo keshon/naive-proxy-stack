@@ -17,7 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"naive-proxy-stack/internal/enrollment"
+	"github.com/keshon/orven/apps/internal/enrollment"
 )
 
 type renewal struct {

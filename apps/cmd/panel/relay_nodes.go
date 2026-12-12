@@ -15,7 +15,7 @@ import (
 	"strconv"
 	"time"
 
-	"naive-proxy-stack/internal/nodepolicy"
+	"github.com/keshon/orven/apps/internal/nodepolicy"
 )
 
 func validRelayUpstream(upstream string) bool {

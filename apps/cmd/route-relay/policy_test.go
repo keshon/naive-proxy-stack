@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"naive-proxy-stack/internal/nodepolicy"
+	"github.com/keshon/orven/apps/internal/nodepolicy"
 )
 
 func TestRelayPolicySwitchKeepsOpenStream(t *testing.T) {

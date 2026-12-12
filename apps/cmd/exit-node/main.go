@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"naive-proxy-stack/internal/nodepolicy"
+	"github.com/keshon/orven/apps/internal/nodepolicy"
 )
 
 func main() {

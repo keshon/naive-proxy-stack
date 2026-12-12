@@ -21,8 +21,8 @@ import (
 	"sync"
 	"time"
 
-	"naive-proxy-stack/internal/enrollment"
-	"naive-proxy-stack/internal/nodepolicy"
+	"github.com/keshon/orven/apps/internal/enrollment"
+	"github.com/keshon/orven/apps/internal/nodepolicy"
 )
 
 func serveIssuer(listen string, signer signerFiles, store enrollment.Store, lifetime time.Duration, rotation, exitPolicy string) error {

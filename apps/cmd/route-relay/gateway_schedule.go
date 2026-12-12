@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"naive-proxy-stack/internal/enrollment"
+	"github.com/keshon/orven/apps/internal/enrollment"
 )
 
 const gatewayCheckInterval = 24 * time.Hour

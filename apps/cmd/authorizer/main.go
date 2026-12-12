@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"naive-proxy-stack/internal/enrollment"
-	"naive-proxy-stack/internal/nodepolicy"
+	"github.com/keshon/orven/apps/internal/enrollment"
+	"github.com/keshon/orven/apps/internal/nodepolicy"
 )
 
 var registryCredentials = regexp.MustCompile(`^u[0-9a-f]{16}:[0-9a-f]{64}$`)

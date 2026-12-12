@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"naive-proxy-stack/internal/enrollment"
+	"github.com/keshon/orven/apps/internal/enrollment"
 )
 
 func TestRotationWaitsForEveryRelayAndItsNewHandshake(t *testing.T) {

@@ -20,7 +20,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"naive-proxy-stack/internal/enrollment"
+	"github.com/keshon/orven/apps/internal/enrollment"
 )
 
 const rotationWindow = 180 * 24 * time.Hour

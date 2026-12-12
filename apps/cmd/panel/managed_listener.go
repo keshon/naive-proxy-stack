@@ -15,8 +15,8 @@ import (
 	"time"
 	"unicode"
 
-	"naive-proxy-stack/internal/enrollment"
-	"naive-proxy-stack/internal/nodepolicy"
+	"github.com/keshon/orven/apps/internal/enrollment"
+	"github.com/keshon/orven/apps/internal/nodepolicy"
 )
 
 type listenerDraft struct {

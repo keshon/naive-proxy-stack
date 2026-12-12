@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"naive-proxy-stack/internal/nodepolicy"
+	"github.com/keshon/orven/apps/internal/nodepolicy"
 )
 
 func servePolicy(listen, cert, key, path, token string) error {

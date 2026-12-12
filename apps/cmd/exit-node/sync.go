@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"naive-proxy-stack/internal/nodepolicy"
+	"github.com/keshon/orven/apps/internal/nodepolicy"
 )
 
 func syncPolicies(ctx context.Context, interval time.Duration, source nodepolicy.Source) {

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"naive-proxy-stack/internal/enrollment"
-	"naive-proxy-stack/internal/nodepolicy"
+	"github.com/keshon/orven/apps/internal/enrollment"
+	"github.com/keshon/orven/apps/internal/nodepolicy"
 )
 
 // relayListeners is owned by the policy loop. Accepted connections own

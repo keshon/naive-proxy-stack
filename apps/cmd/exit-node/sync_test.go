@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"naive-proxy-stack/internal/nodepolicy"
+	"github.com/keshon/orven/apps/internal/nodepolicy"
 )
 
 func TestPolicySyncRetainsLastAppliedRegistry(t *testing.T) {

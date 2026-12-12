@@ -20,7 +20,7 @@ import (
 	"sync"
 	"time"
 
-	"naive-proxy-stack/internal/nodepolicy"
+	"github.com/keshon/orven/apps/internal/nodepolicy"
 )
 
 var exitID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)

@@ -31,10 +31,6 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .topbar .in { padding: 0 20px; height: 52px; display: flex; align-items: center; justify-content: space-between; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 550; letter-spacing: -.01em; }
 .logo { width: 26px; height: 26px; flex: none; }
-.logo .tile { fill: var(--accent); }
-.logo .grid { fill: var(--accent-fg); opacity: .22; }
-.logo .ink { fill: none; stroke: var(--accent-fg); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.logo .dot { fill: var(--accent-fg); }
 .top-actions { display: flex; align-items: center; gap: 6px; }
 
 main { flex: 1; width: 100%; max-width: 1040px; margin: 0 auto; padding: 28px 20px 48px; }
