@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/keshon/orem-ui/apps/internal/enrollment"
+	"github.com/keshon/orem/apps/internal/enrollment"
 )
 
 func TestRotationWaitsForEveryRelayAndItsNewHandshake(t *testing.T) {

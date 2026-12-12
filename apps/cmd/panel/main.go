@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-//go:embed index.html orem-ui.svg orem-ui.svg not-found.html panel.css interaction.css panel.js relay-command.js topology.css topology-camera.js topology.js
+//go:embed index.html orem.svg orem.svg not-found.html panel.css interaction.css panel.js relay-command.js topology.css topology-camera.js topology.js
 var assets embed.FS
 
 const commandTimeout = 30 * time.Second
@@ -100,7 +100,7 @@ func main() {
 func (p *panel) handler(host, publicHost string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", serveAsset("index.html", "text/html; charset=utf-8"))
-	mux.HandleFunc("GET /orem-ui.svg", serveAsset("orem-ui.svg", "image/svg+xml"))
+	mux.HandleFunc("GET /orem.svg", serveAsset("orem.svg", "image/svg+xml"))
 	mux.HandleFunc("GET /panel.css", serveAsset("panel.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /interaction.css", serveAsset("interaction.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /panel.js", serveAsset("panel.js", "text/javascript; charset=utf-8"))

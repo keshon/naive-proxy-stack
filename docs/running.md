@@ -87,7 +87,7 @@ public 443 for the passthrough route.
 When switching modes, run `sh ctl down` first, edit `.env`, arrange the
 external Traefik if needed, and run `up`. The helper refuses to switch a recorded
 running deployment's mode without stopping it first. `down` targets only the
-OREM UI Compose project (the deployment ID is `naive-proxy-stack`), never an independently deployed Traefik.
+OREM Compose project (the deployment ID is `naive-proxy-stack`), never an independently deployed Traefik.
 
 ## Commands
 

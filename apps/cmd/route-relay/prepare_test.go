@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/keshon/orem-ui/apps/internal/enrollment"
-	"github.com/keshon/orem-ui/apps/internal/nodepolicy"
+	"github.com/keshon/orem/apps/internal/enrollment"
+	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
 
 func TestPrepareRelayIdentityEnrollsAndAuthenticatesWithoutActivation(t *testing.T) {

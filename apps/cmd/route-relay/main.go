@@ -18,7 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/keshon/orem-ui/apps/internal/enrollment"
+	"github.com/keshon/orem/apps/internal/enrollment"
 )
 
 const connectTimeout = 8 * time.Second

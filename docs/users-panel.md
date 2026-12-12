@@ -107,7 +107,7 @@ user or replace their proxy credentials. See [subscription imports](clients.md#s
 
 ## UI preview
 
-Open the [UI kit preview](uikit/orem-ui.html) in a browser to try the
+Open the [UI kit preview](uikit/orem.html) in a browser to try the
 Users page with sample accounts. Add `?relay=off` for direct-only or `?routes=parallel` for parallel entries.
 The default example includes a chain. Add `?routes=long` to preview eight relays. Changes in the preview are reset when you refresh the page.
 The [route editor example](uikit/topology-reconnect.html) demonstrates the graph

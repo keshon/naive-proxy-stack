@@ -15,7 +15,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/keshon/orem-ui/apps/internal/nodepolicy"
+	"github.com/keshon/orem/apps/internal/nodepolicy"
 )
 
 func validRelayUpstream(upstream string) bool {

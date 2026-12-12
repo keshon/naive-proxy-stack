@@ -20,7 +20,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/keshon/orem-ui/apps/internal/enrollment"
+	"github.com/keshon/orem/apps/internal/enrollment"
 )
 
 const rotationWindow = 180 * 24 * time.Hour

@@ -1,13 +1,13 @@
-# OREM UI
+# OREM
 
-![OREM UI logo](apps/cmd/panel/orem-ui.svg)
+![OREM logo](apps/cmd/panel/orem.svg)
 
-OREM UI manages NaïveProxy routes across relays and exits, with a web panel and a command-line tool. Deploy it with Docker Compose, Caddy and Traefik. Traefik passes TLS
+OREM manages NaïveProxy routes across relays and exits, with a web panel and a command-line tool. Deploy it with Docker Compose, Caddy and Traefik. Traefik passes TLS
 through to Caddy, which serves a public website and an authenticated forward
 proxy on the same hostname. The stack uses HTTP/2 over TCP, with automatic
 Let's Encrypt certificates and private client configuration files.
 
-![OREM UI Setup showing relay and exit routes in streamer mode](assets/orem-ui-setup.png)
+![OREM Setup showing relay and exit routes in streamer mode](assets/orem-setup.png)
 
 ## Quick start
 

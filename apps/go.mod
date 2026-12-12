@@ -1,3 +1,3 @@
-module github.com/keshon/orem-ui/apps
+module github.com/keshon/orem/apps
 
 go 1.25
